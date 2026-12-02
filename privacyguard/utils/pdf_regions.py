@@ -1,10 +1,39 @@
 """Vector region copying without retaining content hidden behind a clip path."""
 
+from dataclasses import dataclass
+
 import fitz
 from PyQt6.QtCore import QRectF
 
 
-def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, clip):
+@dataclass(frozen=True)
+class PdfRegionTarget:
+    """The page and geometry on which an interactive selection was made."""
+
+    document: object
+    index: int
+    entry: dict
+    geometry: tuple
+
+    @staticmethod
+    def _geometry(page):
+        return page.xref, page.rotation, tuple(page.rect), tuple(page.cropbox)
+
+    @classmethod
+    def capture(cls, document, page_data, index):
+        if 0 <= index < len(document) and index in page_data:
+            return cls(document, index, page_data[index], cls._geometry(document[index]))
+        return None
+
+    def resolve(self, document, page_data):
+        if (document is self.document and not document.is_closed
+                and page_data.get(self.index) is self.entry and self.index < len(document)
+                and self._geometry(document[self.index]) == self.geometry):
+            return self.entry
+        return None
+
+
+def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, display_clip):
     """Remove excluded content in an isolated copy before grafting its resources.
 
     show_pdf_page(clip=...) alone hides, but does not remove, original streams.
@@ -14,8 +43,17 @@ def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, c
         isolated.insert_pdf(source_doc, from_page=page_number, to_page=page_number,
                             links=False, annots=False, widgets=False)
         page = isolated[0]
-        bounds = page.rect * page.derotation_matrix
-        keep = fitz.Rect(clip) & bounds
+        rotation = page.rotation
+        visible = fitz.Rect(display_clip) & page.rect
+        if visible.is_empty or visible.is_infinite:
+            raise ValueError("Empty PDF region")
+        keep = (visible * page.derotation_matrix).normalize()
+        # Graft from an unrotated source, then explicitly restore the display
+        # orientation. The clip and redactions must use the same coordinates.
+        if rotation:
+            page.set_rotation(0)
+        bounds = page.rect
+        keep &= bounds
         if keep.is_empty:
             raise ValueError("Empty PDF region")
         excluded = (
@@ -31,7 +69,8 @@ def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, c
                               graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED)
         with fitz.open(stream=isolated.tobytes(garbage=2, clean=True, deflate=True),
                        filetype="pdf") as clean:
-            target_page.show_pdf_page(target_rect, clean, 0, clip=keep)
+            if clean[0].get_contents():
+                target_page.show_pdf_page(target_rect, clean, 0, clip=keep, rotate=-rotation)
 
 
 def crop_page_hits(entry, y_min, y_max, page_width, page_height):

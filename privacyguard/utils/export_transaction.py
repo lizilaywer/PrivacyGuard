@@ -16,7 +16,7 @@ class ExportValidationError(RuntimeError):
 def _file_identity(path):
     try:
         info = os.stat(path, follow_symlinks=False)
-        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
     except FileNotFoundError:
         return None
 
@@ -80,15 +80,18 @@ class AtomicExport:
 
 
 def save_verified_pdf(document, destination, save_kwargs, page_data, source_path=None, policy="preserve",
-                      *, source_revision=None, confirm_text_warnings=None):
+                      *, source_revision=None, confirm_text_warnings=None, progress=None):
     """Return verified mask count, or None when a user returns to review."""
     from .export_validation import verify_pdf_export
 
     with AtomicExport(destination, source_path) as output:
+        if progress:
+            progress("正在写入临时文件…")
         document.save(str(output.path), **save_kwargs)
+        verified_identity = _file_identity(output.path)
         warning_pages = [] if confirm_text_warnings is not None else None
         checked = verify_pdf_export(output.path, document, page_data, save_kwargs,
-                                    text_warning_pages=warning_pages)
+                                    text_warning_pages=warning_pages, progress=progress)
         if policy != "preserve":
             import fitz
             from .pdf_sanitize import verify_pdf_policy
@@ -98,11 +101,10 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
                     raise ExportValidationError("无法认证并复查导出文件。")
                 verify_pdf_policy(saved, policy)
         if warning_pages:
-            verified_identity = _file_identity(output.path)
             if not confirm_text_warnings(tuple(warning_pages)):
                 return None
-            if _file_identity(output.path) != verified_identity:
-                raise ExportValidationError("临时导出结果已改变，请重新导出。")
+        if _file_identity(output.path) != verified_identity:
+            raise ExportValidationError("临时导出结果已改变，请重新导出。")
         if source_revision is not None:
             source_revision.verify()
         output.commit()

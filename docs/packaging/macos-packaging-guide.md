@@ -11,7 +11,7 @@ bash packaging/macos/scripts/build_portable.sh
 ```
 
 - 使用 `venv_macos_release/bin/python3`；可通过 `PRIVACYGUARD_PYTHON` 指定另一套独立发布解释器。
-- 本轮采用 CPython 3.13.2（构建 target 13.0）及 requirements.txt 锁定运行依赖；实际包要求 macOS 14+ / Apple Silicon。
+- 以 CI 的 Python 3.11 和锁定依赖为准。解释器及所有内置二进制的最低系统要求不得高于 macOS 14，且须含 arm64；不能使用面向更高系统构建的解释器冒充兼容版本。
 - 输出 `releases/macos/PrivacyGuard-<version>-macOS-arm64-portable.zip`、SHA256、全包二进制验证 JSON。
 - 新入口不依赖 activate，不删除跨平台 dist/build，不自动下载依赖，不剥除包内运行代码，不夹带个人 config.json。
 - 配置和日志写 `~/Library/Application Support/PrivacyGuard/`；应用包保持不可变。

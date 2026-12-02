@@ -465,15 +465,14 @@ def extract_vertical_region_to_page(result_doc, src_doc, src_pno, y_min, y_max):
     y1 = max(0.0, min(float(y_max), page_h))
     if y1 - y0 < 1.0:
         raise ValueError("提取区域经页面边界钳制后高度不足 1pt")
-    # display 坐标 → 未旋转 clip（旋转页用 derotation_matrix）
     disp_clip = fitz.Rect(0, y0, page_w, y1)
-    if getattr(src_page, "rotation", 0):
-        clip = (disp_clip * src_page.derotation_matrix).normalize()
-    else:
-        clip = disp_clip
     new_page = result_doc.new_page(width=page_w, height=y1 - y0)
     from privacyguard.utils.pdf_regions import copy_visible_pdf_region
-    copy_visible_pdf_region(new_page, new_page.rect, src_doc, src_pno, clip)
+    try:
+        copy_visible_pdf_region(new_page, new_page.rect, src_doc, src_pno, disp_clip)
+    except BaseException:
+        result_doc.delete_page(new_page.number)
+        raise
     return len(result_doc) - 1
 
 
@@ -509,29 +508,15 @@ def crop_vertical_region_from_page(doc, page_idx, y_min, y_max):
     if new_h < 1.0:
         raise ValueError(f"截去后剩余高度 {new_h:.1f}pt 过小（需 ≥1pt）")
 
-    rotation = getattr(page, "rotation", 0)
     from privacyguard.utils.pdf_regions import copy_visible_pdf_region
-    # 重建页：上半部分 + 下半部分两次 show_pdf_page 贴入
-    tmp = fitz.open()
-    new_page = tmp.new_page(width=page_w, height=new_h)
-    if top_h > 0:
-        disp_top = fitz.Rect(0, 0, page_w, y0)
-        if rotation:
-            top_clip = (disp_top * page.derotation_matrix).normalize()
-        else:
-            top_clip = disp_top
-        copy_visible_pdf_region(new_page, fitz.Rect(0, 0, page_w, top_h), doc, page_idx, top_clip)
-    if bottom_h > 0:
-        disp_bottom = fitz.Rect(0, y1, page_w, page_h)
-        if rotation:
-            bottom_clip = (disp_bottom * page.derotation_matrix).normalize()
-        else:
-            bottom_clip = disp_bottom
-        copy_visible_pdf_region(new_page, fitz.Rect(0, top_h, page_w, new_h), doc, page_idx, bottom_clip)
-
-    # 原地替换：在 page_idx 后插入重建页，再删除原 page_idx 页
-    # cp133: try/finally 保证 tmp.close；insert 后 delete 失败则回滚 insert
-    try:
+    with fitz.open() as tmp:
+        new_page = tmp.new_page(width=page_w, height=new_h)
+        if top_h > 0:
+            copy_visible_pdf_region(new_page, fitz.Rect(0, 0, page_w, top_h),
+                                    doc, page_idx, fitz.Rect(0, 0, page_w, y0))
+        if bottom_h > 0:
+            copy_visible_pdf_region(new_page, fitz.Rect(0, top_h, page_w, new_h),
+                                    doc, page_idx, fitz.Rect(0, y1, page_w, page_h))
         doc.insert_pdf(tmp, start_at=page_idx + 1)
         try:
             doc.delete_page(page_idx)
@@ -539,8 +524,6 @@ def crop_vertical_region_from_page(doc, page_idx, y_min, y_max):
             # delete 失败 → 回滚 insert（删除刚插入的重建页，保留原页）
             doc.delete_page(page_idx + 1)
             raise
-    finally:
-        tmp.close()
     return new_h
 
 
@@ -561,46 +544,36 @@ def build_result_doc_from_segments(src_doc, segments):
         ValueError: 片段高度不足或 segments 结构错误
     """
     import fitz
-    if not segments:
-        return fitz.open()
+    from privacyguard.utils.pdf_regions import copy_visible_pdf_region
+
     result = fitz.open()
-    for page_segments in segments:
-        if not page_segments:
-            continue
-        # cp133: 越界检查（crop 删页后 src_pno 可能失效）
-        for seg in page_segments:
-            pno = seg.get("src_pno", -1)
-            if not isinstance(pno, int) or pno < 0 or pno >= len(src_doc):
-                raise ValueError(f"片段源页码 {pno} 越界（文档共 {len(src_doc)} 页）")
-        # 计算各片段尺寸（以第一个片段的源页宽度为结果页宽度）
-        first_src = src_doc[page_segments[0]["src_pno"]]
-        page_w = first_src.rect.width
-        # 计算每片段高度（钳制到各自源页边界）
-        seg_heights = []
-        clips = []
-        for seg in page_segments:
-            sp = src_doc[seg["src_pno"]]
-            sp_h = sp.rect.height
-            y0 = max(0.0, min(float(seg["y_min"]), sp_h))
-            y1 = max(0.0, min(float(seg["y_max"]), sp_h))
-            if y1 - y0 < 1.0:
-                raise ValueError("片段高度不足 1pt")
-            disp_clip = fitz.Rect(0, y0, page_w, y1)
-            if getattr(sp, "rotation", 0):
-                clips.append((disp_clip * sp.derotation_matrix).normalize())
-            else:
-                clips.append(disp_clip)
-            seg_heights.append(y1 - y0)
-        total_h = sum(seg_heights)
-        if total_h < 1.0:
-            raise ValueError("结果页总高度不足 1pt")
-        new_page = result.new_page(width=page_w, height=total_h)
-        cur_y = 0.0
-        for seg, clip, seg_h in zip(page_segments, clips, seg_heights):
-            from privacyguard.utils.pdf_regions import copy_visible_pdf_region
-            copy_visible_pdf_region(new_page, fitz.Rect(0, cur_y, page_w, cur_y + seg_h),
-                                    src_doc, seg["src_pno"], clip)
-            cur_y += seg_h
+    try:
+        for page_segments in segments or ():
+            if not page_segments:
+                continue
+            regions = []
+            for seg in page_segments:
+                pno = seg.get("src_pno", -1)
+                if not isinstance(pno, int) or not 0 <= pno < len(src_doc):
+                    raise ValueError(f"片段源页码 {pno} 越界（文档共 {len(src_doc)} 页）")
+                page_rect = src_doc[pno].rect
+                y0 = max(0.0, min(float(seg["y_min"]), page_rect.height))
+                y1 = max(0.0, min(float(seg["y_max"]), page_rect.height))
+                if y1 - y0 < 1.0:
+                    raise ValueError("片段高度不足 1pt")
+                regions.append((pno, fitz.Rect(0, y0, page_rect.width, y1)))
+            page_w = max(clip.width for _, clip in regions)
+            total_h = sum(clip.height for _, clip in regions)
+            new_page = result.new_page(width=page_w, height=total_h)
+            cur_y = 0.0
+            for pno, clip in regions:
+                x = (page_w - clip.width) / 2
+                target = fitz.Rect(x, cur_y, x + clip.width, cur_y + clip.height)
+                copy_visible_pdf_region(new_page, target, src_doc, pno, clip)
+                cur_y += clip.height
+    except BaseException:
+        result.close()
+        raise
     return result
 
 

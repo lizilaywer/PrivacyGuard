@@ -214,18 +214,52 @@ def run_self_test(window_factory=None, report_path=None):
                 checks["offline_ocr_real_inference"] = True
                 checks["version_resource"] = (resource_root() / "version.txt").read_text().strip() == __version__
                 if window_factory:
+                    from PyQt6.QtCore import QEventLoop, QTimer
                     from PyQt6.QtWidgets import QMessageBox
                     def unexpected_dialog(*_args, **_kwargs):
                         raise AssertionError("Unexpected error dialog in GUI smoke check")
                     app = QApplication.instance() or QApplication(["PrivacyGuard-self-test"])
                     with patch.object(QMessageBox, "critical", side_effect=unexpected_dialog):
                         window = window_factory()
-                        window._open_word_docx(str(path))
-                        if not window.word_doc or "word_image_" not in window._word_base_html:
-                            raise AssertionError("Application Word image preview was not built")
-                        app.processEvents()
-                        window.close()
-                        app.processEvents()
+                        try:
+                            window.show()
+                            window._open_word_docx(str(path))
+                            if not window.word_doc or "word_image_" not in window._word_base_html:
+                                raise AssertionError("Application Word image preview was not built")
+                            loop = QEventLoop()
+                            success = []
+                            poll = QTimer(window)
+                            poll.setInterval(100)
+                            deadline = QTimer(window)
+                            deadline.setSingleShot(True)
+                            deadline.timeout.connect(loop.quit)
+
+                            def check_image(width):
+                                if width == 40:
+                                    success.append(True)
+                                    loop.quit()
+
+                            def check_preview():
+                                if window._word_preview_ready:
+                                    window.word_preview.page().runJavaScript(
+                                        """(() => {
+                                            const image = document.querySelector('img');
+                                            if (!image) return 0;
+                                            image.loading = 'eager';
+                                            return image.naturalWidth;
+                                        })()""", check_image)
+
+                            poll.timeout.connect(check_preview)
+                            poll.start()
+                            deadline.start(6000)
+                            loop.exec()
+                            poll.stop()
+                            deadline.stop()
+                            if not success:
+                                raise AssertionError("Application Word image did not render in the native window")
+                        finally:
+                            window.close()
+                            app.processEvents()
                     checks["mainwindow_and_docx_open_close"] = True
         if not all(checks.values()):
             raise AssertionError("One or more smoke checks failed")

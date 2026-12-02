@@ -180,6 +180,22 @@ class TestPDFExportValidation(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), b"PREVIOUS_GOOD")
         self.assertEqual(list(self.path.parent.glob(".pg-export-*")), [])
 
+    def test_candidate_changed_during_progress_is_not_published(self):
+        self.path.write_bytes(b"PREVIOUS_GOOD")
+        self.doc[0].add_redact_annot(self.area)
+        self.doc[0].apply_redactions()
+
+        def progress(_message, *page):
+            if page:
+                candidate, = self.path.parent.glob(".pg-export-*")
+                info = candidate.stat()
+                os.utime(candidate, ns=(info.st_atime_ns, info.st_mtime_ns + 2_000_000_000))
+
+        with self.assertRaisesRegex(ExportValidationError, "临时导出结果已改变"):
+            save_verified_pdf(self.doc, self.path, {}, self.data, progress=progress)
+        self.assertEqual(self.path.read_bytes(), b"PREVIOUS_GOOD")
+        self.assertEqual(list(self.path.parent.glob(".pg-export-*")), [])
+
     def test_structure_errors_are_not_offered_the_text_override(self):
         called = []
         bad_masks = {6: self.data[0]}

@@ -9,7 +9,7 @@
 Built by a practicing lawyer in China, with AI assistance, for everyday document workflows.
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-40.3.4-167d89)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-40.3.5-167d89)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
@@ -45,7 +45,7 @@ Screenshots show v40.2.5 running from source on Windows with entirely fictional 
 
 Visit [Releases](https://github.com/lizilaywer/PrivacyGuard/releases) and read the platform, architecture, checksums, and known issues for each artifact. Source and published binaries may have different versions. **The historical v40.2.3 Windows artifact must not be distributed.**
 
-The macOS portable target is Apple Silicon / macOS 14+, ad-hoc signed and not notarized. It is not Intel or Universal2. Download availability is determined by release assets; [the current validation record](docs/current/UPGRADE_COMPLETION_20261119.md) states which source and native candidates were actually checked.
+[Download the v40.3.5 macOS portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.5) for Apple Silicon and macOS 14 or later. Unzip and open `PrivacyGuard.app`; Python is bundled. The app is ad-hoc signed, not notarized, and not compatible with Intel Macs. No new Windows portable build is included in this release. See the [current validation record](docs/current/STATUS.md) for tested workflows.
 
 ### Run from source (64-bit Python 3.11)
 

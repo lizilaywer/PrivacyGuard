@@ -512,7 +512,7 @@ class PageViewMixin:
         契约：MainWindow 提供 active_worker（OCRWorker | None）。
         """
         worker = getattr(self, "active_worker", None)
-        if worker is not None and getattr(worker, "isRunning", lambda: False)():
+        if worker is not None:
             QMessageBox.information(
                 self, "操作暂不可用",
                 "智能扫描正在进行中，请等待完成后再进行页面结构操作"

@@ -29,7 +29,7 @@ from privacyguard.utils.temp_manager import TempFileManager
 from privacyguard.utils.app_paths import default_config_path, resource_root
 from privacyguard.utils.document_source import SourceRevision
 from privacyguard.utils.export_transaction import ExportValidationError
-from privacyguard.utils.worker_lifecycle import defer_close_for_workers
+from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
@@ -56,7 +56,7 @@ from PyQt6.QtGui import QPixmap, QImage, QColor, QCursor, QIcon, QDesktopService
 from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker, QObject, pyqtSlot,
                           QSize, QTimer, QUrl, pyqtSignal, QThread, QEvent)
 from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtWebEngineCore import QWebEnginePage
+from privacyguard.ui.word_preview_resources import install_word_preview_pages, register_preview_scheme
 from PyQt6 import sip
 
 # 导入主题系统
@@ -65,6 +65,8 @@ from theme import Theme
 # v37.0.4: 简化配置系统 - 直接从 JSON 文件加载
 import json
 import html  # cp81: 搜索结果片段 HTML 转义
+
+register_preview_scheme()
 
 
 def read_app_version():
@@ -577,28 +579,6 @@ class _RegionOCRWorker(QThread):
             self.failed.emit()
 
 
-# === 安全审计 v40.1.4（A1）：Word 预览导航白名单页 ===
-class NoExternalNavWebPage(QWebEnginePage):
-    """仅允许本地上下文导航的 QWebEnginePage。
-
-    拒绝一切远程导航（http/https 等）——防止文档内嵌链接点击或重定向把
-    QWebEngineView 带到远程站点（外联泄露 + pyBridge 桥跨页面暴露）。
-    与 sanitize 剥离外链 href、CSP meta 构成三道防线。
-    """
-
-    _ALLOWED_SCHEMES = frozenset({"file", "about", "qrc", "data"})
-
-    def acceptNavigationRequest(self, url, nav_type, is_main_frame):
-        try:
-            scheme = url.scheme().lower()
-        except Exception:
-            return False
-        if scheme in self._ALLOWED_SCHEMES:
-            return True
-        logger.warning("[Word预览] 已拦截远程导航（scheme=%s）", scheme)
-        return False
-
-
 # === WebView Bridge：Python 与 JavaScript 通信 ===
 class WebViewBridge(QObject):
     """Python 与 JavaScript 通信的桥梁"""
@@ -974,7 +954,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._word_scroll_sync_pending_ratio = None
         self._word_scroll_sync_generation = 0
         self._word_preview_assets_dir = None
-        self._word_preview_assets_base_url = QUrl()
         self._reset_word_preview_cache()
 
         # 线程管理和临时文件管理（v24 稳定性优化）
@@ -1055,6 +1034,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def closeEvent(self, event):
         """保存窗口状态并清理临时文件"""
+        if getattr(self, "_pdf_export_running", False):
+            event.ignore()
+            return
         if defer_close_for_workers(self, event):
             return
         # cp88: 退出前 flush 会话草稿（未到节流时间的变更不丢）
@@ -1157,10 +1139,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._word_replaced_loaded_source_path = None
         self._word_preview_target_source_path = None
         self._word_replaced_target_source_path = None
-        self._word_preview_assets_base_url = QUrl()
 
     def _cleanup_word_preview_assets_dir(self):
         """清理当前 Word 预览图片临时目录。"""
+        resources = getattr(self, "_word_preview_resources", None)
+        if resources is not None:
+            resources.clear()
         asset_dir = getattr(self, "_word_preview_assets_dir", None)
         if not asset_dir:
             return
@@ -1192,7 +1176,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         else:
             asset_dir = tempfile.mkdtemp(prefix="pg_word_preview_")
         self._word_preview_assets_dir = asset_dir
-        self._word_preview_assets_base_url = QUrl.fromLocalFile(os.path.join(asset_dir, ""))
+        self._word_preview_resources.begin(asset_dir)
         return asset_dir
 
     def _build_word_html_from_docx(self, docx_path):
@@ -1210,6 +1194,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             try:
                 with image.open() as image_source, open(target_path, "wb") as output_file:
                     shutil.copyfileobj(image_source, output_file)
+                if not self._word_preview_resources.add_image(image_name):
+                    raise ValueError("Unsupported preview image format")
                 return {
                     "src": image_name,
                     "loading": "lazy",
@@ -1351,55 +1337,41 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.scroll.setStyleSheet(self.scroll_style.format(Theme.LIGHT["scroll_area"]))
 
     def _handle_dropped_files(self, file_paths):
-        """处理拖拽的文件
+        """Validate and dispatch inputs from the picker or drag-and-drop."""
+        if not file_paths or getattr(self, "_pdf_export_running", False):
+            return
+        kinds = [self.detect_file_type(path) for path in file_paths]
+        if any(kind not in {"pdf", "doc", "docx", "image"} for kind in kinds):
+            QMessageBox.warning(self, "不支持的格式", "请选择 PDF、Word 文档或图片文件。")
+            return
+        multiple = len(kinds) > 1
+        if multiple and not (all(kind == "image" for kind in kinds)
+                             or all(kind in ("doc", "docx") for kind in kinds)):
+            QMessageBox.warning(self, "不支持的混合选择", "请选择同一批图片或同一批 Word 文档。")
+            return
+        if not multiple:
+            from privacyguard.utils.document_import import check_import_candidate
+            try:
+                check_import_candidate(file_paths[0], kinds[0])
+            except ValueError as error:
+                QMessageBox.warning(self, "无法打开文件", str(error))
+                return
 
-        Args:
-            file_paths: 文件路径列表
-        """
-        # 清理之前的状态
         self._cleanup_before_open()
         self._cleanup_temp_file()
-
-        if len(file_paths) == 1:
-            # 单个文件
-            fname = file_paths[0]
-            doc_type = self.detect_file_type(fname)
-
-            try:
-                if doc_type == 'pdf':
-                    self._open_pdf_file(fname)
-                elif doc_type == 'docx':
-                    self._open_word_docx(fname)
-                elif doc_type == 'doc':
-                    self._open_word_doc(fname)
-                elif doc_type == 'image':
-                    self._open_images_merge([fname])
-                else:
-                    QMessageBox.warning(
-                        self, "不支持的格式",
-                        f"文件: {os.path.basename(fname)}\n\n"
-                        f"请选择 PDF、Word 文档或图片文件"
-                    )
-            except (IOError, OSError, ValueError, ConversionError) as e:
-                QMessageBox.critical(self, "错误", f"打开文件失败: {str(e)}")
-        else:
-            # 多个文件：支持图片合并或 Word 批量替换
-            are_all_images = all(self.detect_file_type(f) == 'image' for f in file_paths)
-            are_all_words = all(self.detect_file_type(f) in ('docx', 'doc') for f in file_paths)
-            if are_all_images:
-                try:
-                    self._open_images_merge(file_paths)
-                except (IOError, OSError, ValueError, ConversionError) as e:
-                    QMessageBox.critical(self, "错误", f"合并图片失败: {str(e)}")
-            elif are_all_words:
+        try:
+            if kinds[0] == "image":
+                self._open_images_merge(file_paths)
+            elif multiple:
                 self.start_batch_replace(file_paths=file_paths)
+            elif kinds[0] == "pdf":
+                self._open_pdf_file(file_paths[0])
+            elif kinds[0] == "docx":
+                self._open_word_docx(file_paths[0])
             else:
-                QMessageBox.warning(
-                    self, "不支持的混合拖拽",
-                    "同时拖拽多个文件时，仅支持两种场景：\n"
-                    "1. 全部是图片（自动合并为PDF）\n"
-                    "2. 全部是Word（自动启动批量替换）"
-                )
+                self._open_word_doc(file_paths[0])
+        except (OSError, ValueError, ConversionError) as error:
+            QMessageBox.critical(self, "错误", f"打开文件失败: {error}")
 
     def _show_drag_tooltip(self, file_paths, valid):
         """显示拖拽文件提示信息（可选增强）
@@ -1442,8 +1414,14 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         - 打开新文档时卡顿/未响应
         - 文件选择窗口内容不显示
         """
+        active, self.active_worker = self.active_worker, None
+        region, self._region_ocr_worker = getattr(self, "_region_ocr_worker", None), None
+        search, self._search_worker = self._search_worker, None
+        merge, self.merge_worker = getattr(self, "merge_worker", None), None
+        self.active_task_type = None
+        self._pending_error_msg = None
         self._invalidate_word_scroll_sync()
-        self._stop_worker_safely(getattr(self, '_region_ocr_worker', None), label="框选识别线程")
+        self._stop_worker_safely(region, label="框选识别线程")
         # cp67: 退出页面视图（新文档/新模式不继承旧网格）
         if getattr(self, "page_view_mode", False):
             self.set_page_view_mode(False)
@@ -1457,19 +1435,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if hasattr(self, "btn_encrypt"):
             self._refresh_encrypt_button_state()
         # cp81: 搜索状态重置：停 worker、清 OCR 缓存、收面板清结果
-        if self._search_worker is not None and self._search_worker.isRunning():
-            self._search_worker.requestInterruption()
-            self._search_worker.wait(2000)
-        self._search_worker = None
+        self._stop_worker_safely(search, label="搜索线程", retire=True)
         # P1-6: 停止进行中的图片合并线程，并递增 generation；
         # 陈旧合并完成时 _on_merge_finished 检测 generation 不匹配，不再自动覆盖新文档。
         self._merge_generation = getattr(self, "_merge_generation", 0) + 1
-        _merge_w = getattr(self, "merge_worker", None)
-        if _merge_w is not None and _merge_w.isRunning():
-            _merge_w.requestInterruption()
-            _merge_w.wait(2000)
-        self.merge_worker = None
-        self._search_ocr_cache.clear()
+        self._stop_worker_safely(merge, label="合并线程", retire=True)
+        self._search_ocr_cache = {}
         if hasattr(self, "search_panel"):
             self.search_panel.hide()
             self.search_results_list.clear()
@@ -1487,23 +1458,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._redo_stack = []
         self._refresh_undo_redo_buttons()
         self._sweep_undo_spill_files()  # v40.1.4（F2）：清栈后删除全部落盘快照
-        # 1. 停止并等待活跃的 worker 线程
-        if self.active_worker and self.active_worker.isRunning():
-            self.active_worker.requestInterruption()
-            # 等待线程结束（最多 2 秒）
-            if not self.active_worker.wait(2000):
-                # O4: 超时仍存活的线程直接丢弃会与新文档并发：
-                # 其 page_result_signal/finished_signal 会落进新文档的
-                # page_data/word_data 造成跨文档脱敏框污染。先断开全部信号，
-                # 保留引用延迟销毁，待其自然结束后 deleteLater。
-                logger.warning("[WARN] 旧扫描线程超时未结束，断开信号延迟销毁")
-                stale_worker = self.active_worker
-                try:
-                    stale_worker.disconnect()
-                except TypeError:
-                    pass
-                stale_worker.finished.connect(stale_worker.deleteLater)
-            self.active_worker = None
+        self._stop_worker_safely(active, label="旧任务", retire=True)
 
         # 2. 清理 QWebEngineView（Word 预览）
         # QWebEngineView 占用大量资源，需要正确清理
@@ -1512,7 +1467,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 # 停止加载
                 self.word_preview.stop()
                 # 清空内容
-                self.word_preview.setHtml('')
+                self.word_preview.load(QUrl("about:blank"))
                 # 隐藏
                 self.word_preview.hide()
             except Exception as e:
@@ -1520,7 +1475,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if hasattr(self, 'word_preview_replaced') and self.word_preview_replaced:
             try:
                 self.word_preview_replaced.stop()
-                self.word_preview_replaced.setHtml('')
+                self.word_preview_replaced.load(QUrl("about:blank"))
                 self.word_preview_replaced.hide()
             except Exception as e:
                 logger.warning("[清理] 清理 word_preview_replaced 时出错: %s", e)
@@ -1679,17 +1634,23 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._word_scroll_sync_last_ratios = {"original": None, "replaced": None}
         self._word_scroll_sync_generation += 1
 
-    def _stop_worker_safely(self, worker, timeout_ms=2000, label="worker"):
+    def _stop_worker_safely(self, worker, timeout_ms=2000, label="worker", *, retire=False):
         """统一安全停止后台 worker：请求中断 → 等待 → 超时则断开信号延迟销毁。
 
         用于 _cleanup_before_open / _app_exit_cleanup，避免线程在 UI 销毁后
         仍发射信号落到已删除的 Qt 对象上（QThread: Destroyed while still running
         导致退出崩溃）。
         """
-        if worker is None or sip.isdeleted(worker) or not worker.isRunning():
+        if worker is None or sip.isdeleted(worker):
+            return
+        if not worker.isRunning():
+            if retire:
+                worker.deleteLater()
             return
         worker.requestInterruption()
         if worker.wait(timeout_ms):
+            if retire:
+                worker.deleteLater()
             return
         # 超时未结束：断开全部信号，保留引用延迟销毁，待其自然结束 deleteLater
         logger.warning("[WARN] %s 超时未结束，断开信号延迟销毁", label)
@@ -2161,21 +2122,13 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 预先创建 Word 预览视图（左：原文，右：替换后）
         self.word_preview = QWebEngineView()
         self.word_preview_replaced = QWebEngineView()
-        # 安全审计 v40.1.4（A1）：换用导航白名单页，拒绝远程导航
-        for _pv in (self.word_preview, self.word_preview_replaced):
-            _pv.setPage(NoExternalNavWebPage(_pv))
-        # P1-3: WebEngine 硬化——禁止 file:// 页面经 JS 访问其他 file:// 资源，
-        # 收窄恶意脚本的攻击面（XSS 首道防线为 mammoth 输出白名单消毒）。
-        try:
-            from PyQt6.QtWebEngineCore import QWebEngineSettings
-            for _pv in (self.word_preview, self.word_preview_replaced):
-                _pv.settings().setAttribute(
-                    QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
-        except Exception as e:
-            logger.warning("[Word预览] WebEngine 本地访问加固失败（不影响功能）: %s", type(e).__name__)
+        self._word_preview_resources = install_word_preview_pages(
+            QApplication.instance(), self.word_preview, self.word_preview_replaced)
         self.word_preview_replaced.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.word_preview.loadFinished.connect(self._on_word_preview_load_finished)
-        self.word_preview_replaced.loadFinished.connect(self._on_word_replaced_load_finished)
+        self.word_preview.page().loadingChanged.connect(
+            lambda info: self._word_resource_load_changed("original", info))
+        self.word_preview_replaced.page().loadingChanged.connect(
+            lambda info: self._word_resource_load_changed("replaced", info))
 
         self.idle_workspace_container = QWidget()
         idle_outer_layout = QVBoxLayout(self.idle_workspace_container)
@@ -5038,18 +4991,13 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def _refresh_toolbar_group_visibility(self):
         """按当前模式和响应式显隐，收口工具栏分组容器。"""
-        group_map = [
-            (getattr(self, "toolbar_primary_group", None), [getattr(self, "btn_open", None)]),
-            (getattr(self, "toolbar_word_group", None), [getattr(self, "btn_settings", None), getattr(self, "btn_remove_watermark", None), getattr(self, "btn_compare_toggle", None)]),
-            (getattr(self, "toolbar_pdf_group", None), [getattr(self, "rb_black", None), getattr(self, "rb_white", None)]),
-            (getattr(self, "toolbar_edit_group", None), [getattr(self, "cb_page_view", None), getattr(self, "btn_undo", None), getattr(self, "btn_redo", None)]),
-            (getattr(self, "toolbar_utility_group", None), [getattr(self, "btn_fit_utility", None), getattr(self, "btn_feedback", None), getattr(self, "btn_more", None), getattr(self, "btn_search", None), getattr(self, "btn_encrypt", None), getattr(self, "btn_scan", None), getattr(self, "btn_save", None)]),
-        ]
-
-        for group, widgets in group_map:
-            if not group:
+        for name in ("primary", "word", "pdf", "edit", "utility"):
+            group = getattr(self, f"toolbar_{name}_group", None)
+            if group is None:
                 continue
-            group.setVisible(any(widget and not widget.isHidden() for widget in widgets))
+            layout = group.layout()
+            buttons = (layout.itemAt(i).widget() for i in range(layout.count()))
+            group.setVisible(any(button and not button.isHidden() for button in buttons))
 
     def _set_toolbar_widget_width(self, widget, min_width=0, extra=28):
         """根据当前文案为工具栏控件设置稳定宽度，避免文字被硬挤压。"""
@@ -5085,12 +5033,13 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         group.setMinimumWidth(width)
         group.setMaximumWidth(width)
 
-    def _refresh_toolbar_overflow_menu(self, is_pdf, is_word, density_mode):
+    def _refresh_toolbar_overflow_menu(self, is_pdf, is_word, density_mode, width_budget=None):
         """把低频动作收进更多菜单，避免窄窗口时挤爆工具栏。"""
         if not hasattr(self, "toolbar_more_menu"):
             return
 
         self.toolbar_more_menu.clear()
+        self._toolbar_overflow_proxies = []
         has_item = False
 
         if is_word and not self.btn_compare_toggle.isVisible():
@@ -5101,33 +5050,39 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             compare_action.setEnabled(bool(self.word_doc) and self._has_word_replacement_candidates())
             has_item = True
 
-        if is_pdf and not getattr(self, "btn_fit_utility", None).isVisible():
-            self.toolbar_more_menu.addAction("适应页面", self.fit_page)
-            has_item = True
+        if is_word and density_mode == "narrow":
+            self._highlight_filter_menu.setTitle("高亮筛选")
+            self.toolbar_more_menu.addMenu(self._highlight_filter_menu)
 
-        if is_pdf and density_mode == "narrow":
-            if has_item:
-                self.toolbar_more_menu.addSeparator()
-            # v40.1.4（用户反馈）：去水印固定在"高级设置"右侧，narrow 不再收进
-            # "更多"菜单——按 is_pdf 显隐（与 compact/wide 一致）
-            if hasattr(self, "btn_remove_watermark"):
-                self.btn_remove_watermark.setVisible(is_pdf)
-            has_item = True
-        # v40.1.4（用户反馈 #5）：取色遮罩常驻工具栏（此前 narrow 被收进"更多"
-        # 菜单导致"按钮不见了"）——所有密度模式统一按 is_pdf 显隐，与黑/白遮罩同排
-        if hasattr(self, "rb_color"):
-            self.rb_color.setVisible(is_pdf)
-            if not is_pdf and hasattr(self, "color_palette_widget"):
-                self.color_palette_widget.hide()
-            # v37.7.11 cp40: compact/wide 模式显隐去水印按钮
-            # PDF 模式显式 show（兜底从 narrow 切回 wide/compact 后按钮被 hide 过的场景）
-            if hasattr(self, "btn_remove_watermark"):
-                if is_pdf:
-                    self.btn_remove_watermark.show()
-                else:
-                    self.btn_remove_watermark.hide()
+        self.rb_color.setVisible(is_pdf)
+        self.btn_remove_watermark.setVisible(is_pdf)
+        if not is_pdf:
+            self.color_palette_widget.hide()
+        if is_pdf:
+            commands = (
+                (self.btn_settings, "高级设置", 570),
+                (self.btn_remove_watermark, "去水印", 1120),
+                (self.rb_color, "取色遮罩", 570),
+                (self.cb_page_view, "页面总览", 1120),
+                (self.btn_undo, "撤销", 570),
+                (self.btn_redo, "恢复", 1120),
+                (self.btn_reset, "重置文档", 1120),
+                (self.btn_extract, "提取区域", 1120),
+                (self.btn_crop, "截去区域", 1120),
+                (self.btn_fit_utility, "适应页面", 1120),
+                (self.btn_search, "全文搜索", 830),
+                (self.btn_review, "复核结果", 830),
+                (self.btn_bookmark, "书签", 1120),
+                (self.btn_encrypt, "导出加密", 1120),
+            )
+            for button, title, threshold in commands:
+                folded = width_budget is not None and width_budget < threshold
+                button.setVisible(not folded)
+                if folded:
+                    action = self.toolbar_more_menu.addAction(title, button.click)
+                    self._toolbar_overflow_proxies.append((action, button))
 
-        self.btn_more.setVisible(has_item)
+        self.btn_more.setVisible(has_item or not self.toolbar_more_menu.isEmpty())
 
     def _show_toolbar_more_menu(self):
         """在按钮下方手动弹出更多菜单，避免系统菜单箭头把按钮布局挤坏。"""
@@ -5139,6 +5094,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if not source_btn or not source_btn.isVisible():
             return
 
+        for action, button in self._toolbar_overflow_proxies:
+            action.setEnabled(button.isEnabled())
+            action.setCheckable(button.isCheckable())
+            action.setChecked(button.isChecked())
         popup_pos = source_btn.mapToGlobal(source_btn.rect().bottomLeft())
         self.toolbar_more_menu.popup(popup_pos)
 
@@ -5233,7 +5192,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_highlight_filter.setVisible(is_word and density_mode != "narrow")
 
 
-        self._refresh_toolbar_overflow_menu(is_pdf, is_word, density_mode)
+        from privacyguard.utils.toolbar_geometry import toolbar_width_budget
+        budget = toolbar_width_budget(self, effective_width) if is_pdf else None
+        self._refresh_toolbar_overflow_menu(is_pdf, is_word, density_mode, budget)
 
         if density_mode == "wide":
             text_button_floor = 82
@@ -7271,11 +7232,16 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.active_task_type = "batch_replace"
         self._sync_ui_mode()
 
-        self.batch_worker.progress_signal.connect(self._on_batch_replace_progress)
-        self.batch_worker.file_done_signal.connect(self._on_batch_replace_file_done)
-        self.batch_worker.file_error_signal.connect(self._on_batch_replace_file_error)
-        self.batch_worker.finished_signal.connect(self._on_batch_replace_finished)
-        self.batch_worker.start()
+        worker = self.batch_worker
+        for signal, slot in (
+            (worker.progress_signal, self._on_batch_replace_progress),
+            (worker.file_done_signal, self._on_batch_replace_file_done),
+            (worker.file_error_signal, self._on_batch_replace_file_error),
+            (worker.finished_signal, self._on_batch_replace_finished),
+        ):
+            connect_current_worker(self, "active_worker", worker, signal, slot)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
 
     def _on_batch_replace_progress(self, processed, total, current_file):
         percent = int(processed / total * 100) if total > 0 else 0
@@ -7297,7 +7263,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         logger.info("[BatchReplace] 完成: %s -> %s", input_path, output_path)
 
     def _on_batch_replace_file_error(self, index, input_path, error_msg):
-        if not self.batch_worker:
+        worker = self.batch_worker
+        if not worker:
             return
 
         self.batch_failed_count += 1
@@ -7326,12 +7293,14 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             abort_btn.setText("停止任务")
 
         choice = msg.exec()
+        if self.active_worker is not worker or sip.isdeleted(worker):
+            return
         decision = "skip" if choice == QMessageBox.StandardButton.Yes else "stop"
         if decision == "skip":
             self._append_batch_log(f"已跳过：{os.path.basename(input_path)}，继续处理后续文档。", "warning")
         else:
             self._append_batch_log("用户选择停止批量任务，正在安全结束当前流程。", "warning")
-        self.batch_worker.provide_error_decision(decision)
+        worker.provide_error_decision(decision)
 
     def _on_batch_replace_finished(self, summary):
         self.active_worker = None
@@ -7438,61 +7407,15 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         """
 
     def open_pdf(self):
-        """打开文件（支持图片多选和多 Word 批量替换）"""
-        try:
-            has_active_context = self._has_active_open_context()
-
-            # 已有文档/任务时，保持原有清理策略，避免新旧上下文互相污染。
-            if has_active_context:
-                self._cleanup_before_open()
-                self._cleanup_temp_file()
-
-            # v37.0.6: 使用原生文件对话框，更稳定
-            # 不使用 DontUseNativeDialog，让系统处理渲染
-            fnames, _ = QFileDialog.getOpenFileNames(
-                self, "选择文件", "",
-                "支持的文件 (*.pdf *.doc *.docx *.jpg *.jpeg *.png *.bmp *.tiff)"
-            )
-
-            if not fnames:
-                return
-
-            # 首次从空首页打开文件时，推迟到真正选中文件后再做清理，
-            # 避免文件对话框弹出前触发首页抖动/重排。
-            if not has_active_context:
-                self._cleanup_before_open()
-                self._cleanup_temp_file()
-
-            # 根据选择数量处理
-            if len(fnames) == 1:
-                # 单个文件，按原有逻辑处理
-                fname = fnames[0]
-                doc_type = self.detect_file_type(fname)
-                if doc_type == 'pdf':
-                    self._open_pdf_file(fname)
-                elif doc_type == 'docx':
-                    self._open_word_docx(fname)
-                elif doc_type == 'doc':
-                    self._open_word_doc(fname)
-                elif doc_type == 'image':
-                    self._open_images_merge([fname])
-                else:
-                    QMessageBox.warning(self, "不支持的格式", "请选择 PDF、Word 文档或图片文件")
-            else:
-                # 多个文件：支持图片合并或 Word 批量替换
-                are_all_images = all(self.detect_file_type(f) == 'image' for f in fnames)
-                are_all_words = all(self.detect_file_type(f) in ('doc', 'docx') for f in fnames)
-                if are_all_images:
-                    self._open_images_merge(fnames)
-                elif are_all_words:
-                    self.start_batch_replace(file_paths=fnames)
-                else:
-                    QMessageBox.warning(self, "不支持的混合选择",
-                        "同时选择多个文件时，仅支持两种场景：\n"
-                        "1. 全部是图片（自动合并为PDF）\n"
-                        "2. 全部是Word（自动启动批量替换）")
-        except (IOError, OSError, ValueError, ConversionError) as e:
-            QMessageBox.critical(self, "错误", f"打开文件失败: {str(e)}")
+        """Use the same validated dispatch for the picker and drag-and-drop."""
+        if getattr(self, "_pdf_export_running", False):
+            return
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "选择文件", "",
+            "支持的文件 (*.pdf *.doc *.docx *.jpg *.jpeg *.png *.bmp *.tif *.tiff)"
+        )
+        if paths:
+            self._handle_dropped_files(paths)
 
     def remove_case_file_watermark(self):
         """v37.7.11 cp40: 去除电子卷宗 PDF 中的律师证号+姓名水印。
@@ -8285,11 +8208,15 @@ sudo dnf install antiword
         self.btn_search_cancel.show()
         self._search_hit_count = 0
         worker = DocSearchWorker(pdf_bytes, keyword, self._search_ocr_cache, parent=self, normalize=self.search_normalize.isChecked())
-        worker.progress_signal.connect(self._on_search_progress)
-        worker.hit_signal.connect(self._on_search_hit)
-        worker.finished_signal.connect(self._on_search_finished)
-        worker.error_signal.connect(self._on_search_error)
         self._search_worker = worker
+        for signal, slot in (
+            (worker.progress_signal, self._on_search_progress),
+            (worker.hit_signal, self._on_search_hit),
+            (worker.finished_signal, self._on_search_finished),
+            (worker.error_signal, self._on_search_error),
+        ):
+            connect_current_worker(self, "_search_worker", worker, signal, slot)
+        worker.finished.connect(worker.deleteLater)
         worker.start()
 
     def _cancel_doc_search(self):
@@ -9137,64 +9064,65 @@ sudo dnf install antiword
             page_idx = canvas.page_index
         else:
             page_idx = self.current_page + (1 if canvas is self.canvas_right else 0)
-        if page_idx >= len(self.doc):
-            page_idx = self.current_page
+        from privacyguard.utils.pdf_regions import PdfRegionTarget
+        target = PdfRegionTarget.capture(self.doc, self.page_data, page_idx)
+        if target is None:
+            return
+        rect = QRectF(rect)
 
         # v40.1.4（F3 性能）：文字层直取（快）在主线程完成；无文字层时的
         # OCR 模型推理（首次含引擎加载约 0.9-1.5s）移入后台线程，完成后
         # 再弹编辑对话框——框选扫描件不再冻结界面。
         kind, payload = self._prepare_region_text(page_idx, rect)
         if kind == "text":
-            self._continue_manual_region_prompt(canvas, rect, page_idx, payload)
+            self._continue_manual_region_prompt(target, rect, payload)
             return
         if kind == "ocr":
             prior = getattr(self, "_region_ocr_worker", None)
             # v40.1.5 修复：worker 已 deleteLater 后 C++ 对象销毁，裸调 isRunning()
             # 抛 RuntimeError（真机框选复现）——sip.isdeleted 先检，已销毁视为空闲
-            if prior is not None and not sip.isdeleted(prior) and prior.isRunning():
+            if prior is not None and not sip.isdeleted(prior):
                 self._set_info_bar_message("正在识别上一个框选区域，请稍候…")
                 return
             self._set_info_bar_message("🔍 正在识别框选区域文字…")
             worker = _RegionOCRWorker(payload, parent=self)
             self._region_ocr_worker = worker
 
-            def _on_region_ocr_ok(text):
+            def complete(text=""):
+                self._region_ocr_worker = None
                 self._clear_info_bar_message()
-                self._continue_manual_region_prompt(canvas, rect, page_idx, text)
+                self._continue_manual_region_prompt(target, rect, text)
 
-            def _on_region_ocr_fail():
-                self._clear_info_bar_message()
-                self._continue_manual_region_prompt(canvas, rect, page_idx, "")
-
-            worker.finished_ok.connect(_on_region_ocr_ok)
-            worker.failed.connect(_on_region_ocr_fail)
+            connect_current_worker(self, "_region_ocr_worker", worker, worker.finished_ok, complete)
+            connect_current_worker(self, "_region_ocr_worker", worker, worker.failed, complete)
             worker.finished.connect(worker.deleteLater)
             worker.start()
             return
-        self._continue_manual_region_prompt(canvas, rect, page_idx, "")
+        self._continue_manual_region_prompt(target, rect, "")
 
-    def _continue_manual_region_prompt(self, canvas, rect, page_idx, recognized):
+    def _continue_manual_region_prompt(self, target, rect, recognized):
         """cp65 后半段：识别完成后弹窗（可编辑/可全文遮罩/替换文本）。
 
         cp74: 点“取消”视为整个行为取消——不添加任何遮罩（旧逻辑会按纯遮罩添加）。
         """
-        if not self.doc:
+        if (target.resolve(self.doc, self.page_data) is None
+                or getattr(self, "_extract_active", False) or getattr(self, "_crop_active", False)):
             return
-        # 后台 OCR 期间文档可能已切换/页数变化，重新校验
-        if page_idx >= len(self.doc):
-            page_idx = min(page_idx, max(0, len(self.doc) - 1))
 
-        # cp128: 提取模式下禁用全文遮罩（避免对原文档搜索造成逻辑混乱）
-        dlg = ManualRegionRedactDialog(self, recognized_text=recognized,
-                                       disable_search_all=getattr(self, "_extract_active", False))
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        dlg = ManualRegionRedactDialog(self, recognized_text=recognized)
+        dlg.setWindowTitle(f"手动框选脱敏 · 第 {target.index + 1} 页")
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        entry = target.resolve(self.doc, self.page_data)
+        if entry is None or getattr(self, "_closing", False):
+            return
+        if not accepted:
             # cp74: 取消 = 整个行为取消，不添加任何遮罩
             self._set_info_bar_message("已取消手动框选脱敏")
             return
 
         # cp65: 点"纯遮罩"按钮→仅遮罩框选区域，不叠加替换文本、不做全文遮罩
         if getattr(dlg, "pure_mask_only", False):
-            canvas.rects_manual.append(_make_hit(rect, ""))
+            entry["manual"].append(_make_hit(rect, ""))
             self.render_view()
             if hasattr(self, "btn_save"):
                 self.btn_save.setEnabled(True)
@@ -9208,7 +9136,7 @@ sudo dnf install antiword
                 self._start_targeted_mask_scan(terms, replace_text)
                 return
             QMessageBox.information(self, "提示", "识别文字为空，无法全文查找。已仅遮罩框选区域。")
-        canvas.rects_manual.append(_make_hit(rect, replace_text))
+        entry["manual"].append(_make_hit(rect, replace_text))
         self.render_view()
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
@@ -9297,11 +9225,14 @@ sudo dnf install antiword
                                 pdf_bytes=self.doc.tobytes() if self._pdf_modified else None,
                                 parent=self)
         self.active_worker = self.worker
-        self.worker.progress_signal.connect(self.progress.setValue)
-        self.worker.page_result_signal.connect(self._on_targeted_page_result)
-        self.worker.error_signal.connect(self._on_ocr_error)
-        self.worker.finished_signal.connect(self._on_targeted_scan_finished)
-        self.worker.finished_signal.connect(self._on_worker_finished)
+        for signal, slot in (
+            (self.worker.progress_signal, self.progress.setValue),
+            (self.worker.page_result_signal, self._on_targeted_page_result),
+            (self.worker.error_signal, self._on_ocr_error),
+            (self.worker.finished_signal, self._on_targeted_scan_finished),
+            (self.worker.finished_signal, self._on_worker_finished),
+        ):
+            connect_current_worker(self, "active_worker", self.worker, signal, slot)
         self.worker.start()
 
     def _on_targeted_page_result(self, page_num: int, rects: list):
@@ -9456,14 +9387,14 @@ sudo dnf install antiword
                                     pdf_bytes=self.doc.tobytes() if self._pdf_modified else None,
                                     parent=self)
             self.active_worker = self.worker  # 追踪线程
-            self.worker.progress_signal.connect(self.progress.setValue)
-            # v36.4: 使用线程安全的逐页结果信号
-            self.worker.page_result_signal.connect(self._on_ocr_page_result)
-            # v37.0.5: 连接错误信号
-            self.worker.error_signal.connect(self._on_ocr_error)
-            # 先连接原有的完成处理，再连接清理
-            self.worker.finished_signal.connect(self._on_ocr_finished_safe)
-            self.worker.finished_signal.connect(self._on_worker_finished)
+            for signal, slot in (
+                (self.worker.progress_signal, self.progress.setValue),
+                (self.worker.page_result_signal, self._on_ocr_page_result),
+                (self.worker.error_signal, self._on_ocr_error),
+                (self.worker.finished_signal, self._on_ocr_finished_safe),
+                (self.worker.finished_signal, self._on_worker_finished),
+            ):
+                connect_current_worker(self, "active_worker", self.worker, signal, slot)
             self.worker.start()
             # v40.1.4（用户反馈·实时）：点击"智能脱敏"即时刷新书签脱敏预览——
             # 书签标题的脱敏规则此刻已确定（高级设置关键词），不等整个扫描跑完
@@ -9481,10 +9412,12 @@ sudo dnf install antiword
                                      self.custom_keywords, self.replacement_text, parent=self,
                                      custom_keyword_rules=self.custom_keyword_rules)
             self.active_worker = self.worker  # 追踪线程
-            self.worker.progress_signal.connect(self.progress.setValue)
-            # 先连接原有的完成处理，再连接清理
-            self.worker.finished_signal.connect(self.word_scan_finished)
-            self.worker.finished_signal.connect(self._on_worker_finished)
+            for signal, slot in (
+                (self.worker.progress_signal, self.progress.setValue),
+                (self.worker.finished_signal, self.word_scan_finished),
+                (self.worker.finished_signal, self._on_worker_finished),
+            ):
+                connect_current_worker(self, "active_worker", self.worker, signal, slot)
             self.worker.start()
 
     def cancel_ocr_scan(self):
@@ -9575,7 +9508,10 @@ sudo dnf install antiword
         if hasattr(self, '_pending_error_msg') and self._pending_error_msg:
             error_msg = self._pending_error_msg
             self._pending_error_msg = None
-            QTimer.singleShot(100, lambda: self._show_deferred_error(error_msg))
+            revision = getattr(self, "_source_revision", None)
+            QTimer.singleShot(100, lambda: self._show_deferred_error(error_msg)
+                              if getattr(self, "_source_revision", None) is revision
+                              and not getattr(self, "_closing", False) else None)
 
     def _show_deferred_error(self, error_msg: str):
         """v37.0.6: 安全显示错误对话框（在线程清理完成后调用）"""
@@ -9605,8 +9541,8 @@ sudo dnf install antiword
         v37.7.17 cp47: 原地更新 ocr 列表保持 canvas 引用（canvas.rects_ocr 直接引用此 list），
         节流刷新当前可见页 canvas 让遮罩实时显示，节约资源（不重画 pix 图）。
         """
-        self._ocr_processed_pages.add(page_num)
         if page_num in self.page_data:
+            self._ocr_processed_pages.add(page_num)
             # 去重：移除重复或高度重叠的矩形
             deduped = deduplicate_rects(rects)
             if self.page_data[page_num].get("_review"):
@@ -9758,11 +9694,14 @@ sudo dnf install antiword
         """保存脱敏后的文档 - 支持 PDF 和 Word - v37.3: 安全加固，脱敏区域永久化"""
         # v36: 应用文件对话框样式
         # v37.3: PDF 脱敏安全加固 - 脱敏区域永久嵌入，不可编辑
+        if getattr(self, "_pdf_export_running", False):
+            return
         app = QApplication.instance()
         original_style = app.styleSheet()
 
         # PDF 保存
         if self.doc:
+            revision = self._source_revision
             app.setStyleSheet(self._get_file_dialog_style())
             try:
                 fname, pdf_filter = QFileDialog.getSaveFileName(self, "保存 PDF", "", "PDF Files (*.pdf);;PDF 更多导出方式 (*.pdf)")
@@ -9770,12 +9709,18 @@ sudo dnf install antiword
                 app.setStyleSheet(original_style)
 
             if fname:
+                if self._source_revision is not revision or revision is None:
+                    return
+                if self.active_worker is not None or getattr(self, "_region_ocr_worker", None) is not None:
+                    QMessageBox.information(self, "请等待识别", "请先完成或停止识别，再导出当前文档。")
+                    return
                 # cp114: 加密 PDF 若缺编辑权限，弹窗输入 owner 密码解锁
                 if not self._ensure_edit_permission():
                     return
                 from privacyguard.ui.dialogs.pdf_export_options_dialog import (
                     choose_pdf_export_policy, confirm_pdf_text_warnings,
                 )
+                from privacyguard.ui.dialogs.pdf_export_progress import PdfExportProgress
                 from privacyguard.utils.pdf_structure import PDF_ENGINE_ERRORS, pdf_export_error_message, reachable_pdf_xrefs
                 try:
                     self._source_revision.verify()
@@ -9803,10 +9748,15 @@ sudo dnf install antiword
                     if reply != QMessageBox.StandardButton.Yes:
                         return
 
+                if self._source_revision is not revision:
+                    return
                 doc_save = None
+                progress = None
+                self._pdf_export_running = True
                 try:
                     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-                    self._source_revision.verify()
+                    progress = PdfExportProgress(self)
+                    revision.verify()
                     # v37.7.11 cp40: 若已被去水印修改过，直接复用 self.doc 的字节流，
                     # 避免重新打开原文件导致水印去除效果丢失
                     if getattr(self, "_pdf_modified", False) and self.doc and not self.doc.is_closed:
@@ -9836,6 +9786,7 @@ sudo dnf install antiword
                     fill_col = (c.red() / 255.0, c.green() / 255.0, c.blue() / 255.0)
 
                     for i in range(len(doc_save)):
+                        progress.advance("正在写入脱敏遮罩…", i + 1, len(doc_save))
                         page = doc_save[i]
 
                         # v37.3.1: 修复内部编辑功能 - 使用副本避免修改原始数据
@@ -9943,6 +9894,7 @@ sudo dnf install antiword
                         except Exception:
                             pass
                         QApplication.restoreOverrideCursor()
+                        progress.hide()
                         QMessageBox.critical(
                             self, "导出失败",
                             "书签脱敏处理时出错，为防止泄漏未脱敏内容，导出已中止。\n"
@@ -9960,17 +9912,23 @@ sudo dnf install antiword
                         self.pdf_open_password, self.pdf_edit_password)
                     save_kwargs.update(encrypt_kwargs)
                     from privacyguard.utils.pdf_sanitize import prepare_pdf_output
-                    prepared = prepare_pdf_output(doc_save, pdf_policy)
+                    prepared = prepare_pdf_output(doc_save, pdf_policy, progress=progress.advance)
                     if prepared is not doc_save:
                         doc_save.close()
                         doc_save = prepared
                     from privacyguard.utils.export_transaction import save_verified_pdf
                     warned_pages = []
+
+                    def confirm_warnings(pages):
+                        progress.hide()
+                        return confirm_pdf_text_warnings(self, pages, warned_pages)
+
                     checked = save_verified_pdf(
                         doc_save, fname, save_kwargs, export_masks, self.file_path,
-                        policy=pdf_policy, source_revision=self._source_revision,
-                        confirm_text_warnings=lambda pages: confirm_pdf_text_warnings(self, pages, warned_pages),
+                        policy=pdf_policy, source_revision=revision,
+                        confirm_text_warnings=confirm_warnings, progress=progress.advance,
                     )
+                    progress.hide()
                     if checked is None:
                         QApplication.restoreOverrideCursor()
                         self._set_info_bar_message("已返回复核，未保存本次结果。")
@@ -10040,10 +9998,18 @@ sudo dnf install antiword
                             QMessageBox.warning(self, "打开失败", f"无法打开导出的文档：\n{err}")
                 except (OSError, ValueError, KeyError, *PDF_ENGINE_ERRORS) as e:
                     QApplication.restoreOverrideCursor()
+                    if progress is not None:
+                        progress.hide()
                     QMessageBox.critical(self, "导出失败", pdf_export_error_message(e))
                 finally:
-                    if doc_save:
-                        doc_save.close()
+                    try:
+                        if doc_save:
+                            doc_save.close()
+                    finally:
+                        if progress is not None:
+                            progress.hide()
+                            progress.deleteLater()
+                        self._pdf_export_running = False
         # Word 保存
         elif self.word_doc:
             app.setStyleSheet(self._get_file_dialog_style())

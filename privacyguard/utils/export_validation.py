@@ -32,7 +32,7 @@ def _chars(page):
                         yield char["c"], fitz.Rect(char["bbox"])
 
 
-def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_warning_pages=None):
+def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_warning_pages=None, progress=None):
     """Validate saved geometry, TOC, encryption and text in marked rectangles.
 
     Text explicitly requested as replacement is permitted. This does not claim
@@ -71,6 +71,8 @@ def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_w
                 raise ExportValidationError("遮罩页码与文档不一致，未保存文件。")
             checked = 0
             for index, expected in enumerate(expected_document):
+                if progress:
+                    progress("正在重新打开并逐页复查…", index + 1, len(saved))
                 page = saved[index]
                 if page.rotation != expected.rotation or any(
                     abs(a - b) > 0.01 for a, b in zip(
@@ -94,7 +96,12 @@ def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_w
                 for area, _replacement in areas:
                     allowed = "".join(str(text) for other, text in areas if other.intersects(area))
                     allowed = "".join(c for c in allowed if not c.isspace())
-                    observed = "".join(c for c, bounds in characters if bounds.intersects(area))
+                    top, bottom = area.y0, area.y1
+                    # Reject distant lines cheaply; actual overlaps still use
+                    # the original MuPDF rectangle-intersection semantics.
+                    observed = "".join(c for c, bounds in characters
+                                       if bounds.y0 < bottom and bounds.y1 > top
+                                       and bounds.intersects(area))
                     # Order matters: an anagram of a replacement is not the
                     # requested replacement. Overlapping masks can expose only
                     # a portion of adjacent replacement runs, hence subsequence.

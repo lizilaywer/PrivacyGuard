@@ -10,7 +10,7 @@ from .pdf_structure import reachable_pdf_xrefs
 POLICIES = ("preserve", "sanitize", "raster")
 
 
-def prepare_pdf_output(doc, policy="preserve", dpi=180):
+def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None):
     if policy not in POLICIES:
         raise ExportValidationError("未知的 PDF 导出方式。")
     if policy == "preserve":
@@ -19,6 +19,8 @@ def prepare_pdf_output(doc, policy="preserve", dpi=180):
         result = fitz.open()
         try:
             for page in doc:
+                if progress:
+                    progress("正在生成纯图页面…", page.number + 1, len(doc))
                 scale = dpi / 72
                 if not 72 <= dpi <= 240 or math.ceil(page.rect.width * scale) * math.ceil(page.rect.height * scale) > 24000000:
                     raise ExportValidationError("页面超出纯图导出像素上限，请先拆分或裁剪页面。")
