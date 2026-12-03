@@ -1,0 +1,348 @@
+"""Preview navigation exercises actual Qt delivery with synthetic inputs."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import fitz
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
+from PyQt6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
+from PyQt6.QtTest import QTest
+from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox
+
+from main import MainWindow, ZOOM_MIN, ZOOM_MAX
+from privacyguard.ui.dialogs.settings_dialog import SettingsDialog
+from privacyguard.utils.config import ConfigManager
+from privacyguard.utils.pdf_navigation import Gesture, PdfNavigationPreferences
+
+
+class PreferenceTests(unittest.TestCase):
+    def test_old_or_malformed_settings_fall_back_independently(self):
+        defaults = PdfNavigationPreferences()
+        self.assertEqual(PdfNavigationPreferences.from_value(None), defaults)
+        self.assertEqual(PdfNavigationPreferences.from_value({"pinch": [], "wheel": "fast", "edge": True}),
+                         PdfNavigationPreferences(wheel="fast"))
+        self.assertLess(defaults.pinch_log_delta(0.07), 0.07)
+        self.assertEqual(defaults.pinch_log_delta(float("nan")), 0)
+        self.assertAlmostEqual(defaults.wheel_delta(0, 120), 0.10)
+        self.assertLess(PdfNavigationPreferences(pinch="gentle").pinch_log_delta(0.07), defaults.pinch_log_delta(0.07))
+
+    def test_momentum_cannot_unlock_a_finished_turn(self):
+        gesture = Gesture()
+        gesture.observe(1, begin=True, phased=True)
+        gesture.turned = True
+        gesture.observe(3, momentum=True, phased=True)
+        self.assertTrue(gesture.turned)
+        gesture.observe(4, begin=True, phased=True)
+        self.assertFalse(gesture.turned)
+        self.assertEqual(gesture.step(50, 86), 0)
+        self.assertEqual(gesture.step(-50, 86), 0)
+        self.assertEqual(gesture.step(-37, 86), -1)
+
+    def test_settings_cancel_and_save_round_trip_and_word_visibility(self):
+        class LocalConfig(ConfigManager):
+            _instance = None
+
+        app = QApplication.instance() or QApplication(["pg-navigation-settings"])
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "config.json"
+            config = LocalConfig(str(path))
+            dialog = SettingsDialog(config_manager=config, doc_context="pdf", navigation_platform="darwin")
+            self.assertEqual(dialog.settings_nav.count(), 5)
+            dialog.settings_nav.setCurrentRow(4)
+            self.assertIn("浏览与手势", dialog.settings_nav.currentItem().text())
+            dialog._pdf_navigation_inputs["pinch"].setCurrentIndex(0)
+            dialog.reject()
+            self.assertFalse(path.exists())
+
+            dialog = SettingsDialog(config_manager=config, doc_context="pdf", navigation_platform="darwin")
+            chosen = {"pinch": "gentle", "wheel": "fast", "edge": "off"}
+            for key, value in chosen.items():
+                combo = dialog._pdf_navigation_inputs[key]
+                combo.setCurrentIndex(combo.findData(value))
+            dialog.save_settings()
+            LocalConfig._instance = None
+            config = LocalConfig(str(path))
+            self.assertEqual(config.get("ui.pdf_navigation"), chosen)
+            dialog = SettingsDialog(config_manager=config, doc_context="word")
+            self.assertEqual(dialog.settings_nav.count(), 2)
+            self.assertFalse(dialog._pdf_navigation_inputs["edge"].isVisibleTo(dialog))
+            self.assertEqual(dialog.pdf_navigation.to_value(), chosen)
+            dialog.reject()
+        app.processEvents()
+
+    def test_windows_settings_hide_independent_pinch_but_preserve_saved_preference(self):
+        class LocalConfig(ConfigManager):
+            _instance = None
+
+        app = QApplication.instance() or QApplication(["pg-windows-navigation-settings"])
+        with tempfile.TemporaryDirectory() as root:
+            config = LocalConfig(str(Path(root) / "config.json"))
+            config.set("ui.pdf_navigation", {"pinch": "gentle", "wheel": "balanced", "edge": "guarded"}, persist=False)
+            dialog = SettingsDialog(config_manager=config, doc_context="pdf", navigation_platform="win32")
+            self.assertEqual(set(dialog._pdf_navigation_inputs), {"wheel", "edge"})
+            labels = [label.text() for label in dialog._settings_sections[-1].findChildren(QLabel)]
+            self.assertIn("Ctrl + 滚轮缩放", labels)
+            self.assertFalse(any("⌘" in text for text in labels))
+            combo = dialog._pdf_navigation_inputs["wheel"]
+            event = QWheelEvent(QPointF(), QPointF(), QPoint(), QPoint(0, -120), Qt.MouseButton.NoButton,
+                                Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False)
+            app.sendEvent(combo, event)
+            self.assertEqual(combo.currentData(), "balanced")
+            combo.setCurrentIndex(combo.findData("fast"))
+            dialog.save_settings()
+            self.assertEqual(config.get("ui.pdf_navigation"), {"pinch": "gentle", "wheel": "fast", "edge": "guarded"})
+
+
+class PreviewInputTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication(["pg-navigation-tests"])
+        cls.root = tempfile.TemporaryDirectory(prefix="pg-nav-")
+        cls.addClassCleanup(cls.root.cleanup)
+        cls.path = Path(cls.root.name) / "sample.pdf"
+        cls.other = Path(cls.root.name) / "other.pdf"
+        with fitz.open() as pdf:
+            for _ in range(4):
+                page = pdf.new_page(width=450, height=950)
+                page.insert_text((35, 75), "PRIVATE")
+                page.insert_text((35, 160), "PUBLIC")
+            pdf.save(cls.path)
+            pdf.save(cls.other)
+
+    def setUp(self):
+        self.window = MainWindow()
+        self.addCleanup(self.close_window)
+        self.window._pdf_navigation_platform = "darwin"
+        self.window.pdf_navigation = PdfNavigationPreferences()
+        self.window.show()
+        with patch.object(self.window, "_maybe_restore_session_draft"):
+            self.window._handle_dropped_files([str(self.path)])
+        self.app.processEvents()
+        self.assertIsNotNone(self.window.doc)
+        self.set_zoom(1.0)
+
+    def close_window(self):
+        self.window.close()
+        self.window.deleteLater()
+        self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.app.processEvents()
+
+    def set_zoom(self, value):
+        self.window.zoom_level = value
+        self.window.render_view()
+        QTest.qWait(45)
+
+    def wheel(self, pixels=0, angle=0, phase=Qt.ScrollPhase.NoScrollPhase,
+              mods=Qt.KeyboardModifier.NoModifier, receiver=None, horizontal=0):
+        target = receiver or self.window.scroll.viewport()
+        pos = QPoint(30, 40)
+        event = QWheelEvent(QPointF(pos), QPointF(target.mapToGlobal(pos)), QPoint(horizontal, pixels),
+                            QPoint(0, angle), Qt.MouseButton.NoButton, mods, phase, False)
+        self.app.sendEvent(target, event)
+        return event.isAccepted()
+
+    def pinch(self, value, kind=Qt.NativeGestureType.ZoomNativeGesture, target=None):
+        viewport = (self.window.page_grid_scroll if self.window.page_view_mode else self.window.scroll).viewport()
+        target = target or viewport
+        pos = QPoint(30, 40)
+        event = QNativeGestureEvent(kind, QPointingDevice.primaryPointingDevice(), 2, QPointF(pos),
+                                    QPointF(pos), QPointF(target.mapToGlobal(pos)), value, QPointF())
+        self.app.sendEvent(target, event)
+
+    def test_small_pinch_from_low_fit_does_not_jump_and_coalesces(self):
+        self.set_zoom(0.15)
+        with patch.object(self.window, "render_view", wraps=self.window.render_view) as render:
+            self.pinch(0, Qt.NativeGestureType.BeginNativeGesture)
+            for _ in range(4):
+                self.pinch(0.025)
+            self.pinch(0, Qt.NativeGestureType.EndNativeGesture)
+            self.assertAlmostEqual(self.window.zoom_level, 0.15)
+            QTest.qWait(70)
+            self.assertLess(self.window.zoom_level, min(ZOOM_MIN, 0.17))
+            self.assertGreater(self.window.zoom_level, 0.15)
+            render.assert_called_once()
+
+    def test_bounds_do_not_cross_within_one_pinch(self):
+        self.set_zoom(ZOOM_MIN + 0.001)
+        self.pinch(0, Qt.NativeGestureType.BeginNativeGesture)
+        self.pinch(-0.12)
+        QTest.qWait(60)
+        self.assertAlmostEqual(self.window.zoom_level, ZOOM_MIN)
+        self.pinch(-0.12)
+        QTest.qWait(60)
+        self.assertFalse(self.window.page_view_mode)
+        self.pinch(0, Qt.NativeGestureType.EndNativeGesture)
+        self.pinch(0, Qt.NativeGestureType.BeginNativeGesture)
+        self.pinch(-0.12)
+        QTest.qWait(60)
+        self.assertTrue(self.window.page_view_mode)
+
+    def test_pinch_near_maximum_remains_gentle(self):
+        self.set_zoom(ZOOM_MAX)
+        self.pinch(-0.07)
+        QTest.qWait(60)
+        self.assertGreater(self.window.zoom_level, ZOOM_MAX - 0.10)
+        self.assertLess(self.window.zoom_level, ZOOM_MAX)
+
+    def test_grid_uses_accumulated_motion_and_independent_plain_scroll(self):
+        self.window.set_page_view_mode(True)
+        self.window.grid_columns = 3
+        self.window._relayout_page_grid(fast=True)
+        self.pinch(0, Qt.NativeGestureType.BeginNativeGesture)
+        cols = self.window.grid_columns
+        for _ in range(4):
+            self.pinch(0.03)
+        self.assertEqual(self.window.grid_columns, cols)
+        for _ in range(5):
+            self.pinch(0.03)
+        self.assertEqual(self.window.grid_columns, cols - 1)
+        self.wheel(pixels=-100, phase=Qt.ScrollPhase.ScrollUpdate, receiver=self.window.page_grid_scroll.viewport())
+        self.assertEqual(self.window.current_page, 0)
+
+    def test_close_cancels_grid_render_before_releasing_document(self):
+        self.window.set_page_view_mode(True)
+        self.window._grid_refresh_timer.start()
+        self.window._grid_hq_timer.start()
+        self.window.close()
+        QTest.qWait(90)
+        self.assertIsNone(self.window.doc)
+        self.assertFalse(self.window._grid_hq_timer.isActive())
+
+    def test_toolbars_do_not_zoom_and_horizontal_input_does_not_turn(self):
+        self.pinch(0.1, target=self.window.toolbar)
+        self.wheel(pixels=-110, horizontal=180, phase=Qt.ScrollPhase.ScrollUpdate)
+        QTest.qWait(45)
+        self.assertEqual(self.window.zoom_level, 1.0)
+        self.assertEqual(self.window.current_page, 0)
+
+    def test_extraction_result_wheel_does_not_turn_source(self):
+        self.window.enter_extract_mode()
+        self.window._extract_segments = [[{"src_pno": 0, "y_min": 0, "y_max": 200}],
+                                         [{"src_pno": 1, "y_min": 0, "y_max": 240}]]
+        self.window._refresh_extract_preview()
+        QTest.qWait(40)
+        self.wheel(angle=-120, receiver=self.window.canvas_right)
+        self.assertEqual(self.window._extract_view_page, 1)
+        self.assertEqual(self.window.current_page, 0)
+        self.window.exit_extract_mode()
+
+    def test_page_scroll_then_deliberate_turn_without_momentum_skip(self):
+        self.set_zoom(1.7)
+        bar = self.window.scroll.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 100)
+        bar.setValue(20)
+        self.wheel(pixels=0, phase=Qt.ScrollPhase.ScrollBegin, receiver=self.window.canvas_left)
+        self.wheel(pixels=-30, phase=Qt.ScrollPhase.ScrollUpdate, receiver=self.window.canvas_left)
+        self.assertGreater(bar.value(), 20)
+        self.assertEqual(self.window.current_page, 0)
+        bar.setValue(bar.maximum())
+        self.wheel(pixels=-15, phase=Qt.ScrollPhase.ScrollUpdate)
+        self.wheel(pixels=-110, phase=Qt.ScrollPhase.ScrollMomentum)
+        self.assertEqual(self.window.current_page, 0)
+        self.wheel(pixels=-80, phase=Qt.ScrollPhase.ScrollUpdate)
+        self.assertEqual(self.window.current_page, 1)
+        bar.setValue(bar.maximum())
+        self.wheel(pixels=-200, phase=Qt.ScrollPhase.ScrollUpdate)
+        self.wheel(pixels=-200, phase=Qt.ScrollPhase.ScrollMomentum)
+        self.assertEqual(self.window.current_page, 1)
+        self.wheel(pixels=0, phase=Qt.ScrollPhase.ScrollBegin)
+        self.wheel(pixels=-95, phase=Qt.ScrollPhase.ScrollUpdate)
+        self.assertEqual(self.window.current_page, 2)
+
+    def test_mouse_steps_ctrl_zoom_and_shift_remain_when_edge_turn_off(self):
+        canvas = self.window.canvas_left
+        self.window.pdf_navigation = PdfNavigationPreferences(wheel="gentle", edge="off")
+        bar = self.window.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self.wheel(angle=-120, receiver=canvas)
+        self.assertEqual(self.window.current_page, 0)
+        self.wheel(angle=120, mods=Qt.KeyboardModifier.ControlModifier, receiver=canvas)
+        QTest.qWait(60)
+        self.assertAlmostEqual(self.window.zoom_level, 1.05)
+        self.wheel(angle=-120, mods=Qt.KeyboardModifier.ShiftModifier, receiver=canvas)
+        self.assertEqual(self.window.current_page, 1)
+        self.window.pdf_navigation = PdfNavigationPreferences()
+        bar.setValue(bar.minimum())
+        self.wheel(angle=120, receiver=canvas)
+        QTest.qWait(40)
+        self.assertEqual(self.window.current_page, 0)
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_windows_preserves_whole_mouse_notches_and_ctrl_zoom(self):
+        self.window._pdf_navigation_platform = "win32"
+        bar = self.window.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        self.wheel(angle=-120)
+        self.assertEqual(self.window.current_page, 1)
+        bar.setValue(bar.maximum())
+        self.wheel(angle=-120)
+        self.assertEqual(self.window.current_page, 2)
+        self.pinch(0.10)
+        self.wheel(angle=120, mods=Qt.KeyboardModifier.MetaModifier)
+        QTest.qWait(60)
+        self.assertAlmostEqual(self.window.zoom_level, 1.0)
+        self.wheel(angle=40, mods=Qt.KeyboardModifier.ControlModifier)
+        self.wheel(angle=40, mods=Qt.KeyboardModifier.ControlModifier)
+        self.wheel(angle=40, mods=Qt.KeyboardModifier.ControlModifier)
+        QTest.qWait(60)
+        self.assertAlmostEqual(self.window.zoom_level, 1.10)
+        self.assertEqual(self.window.current_page, 2)
+
+    def test_windows_fractional_wheel_accumulates_and_cannot_cascade(self):
+        self.window._pdf_navigation_platform = "win32"
+        bar = self.window.scroll.verticalScrollBar()
+        clock = SimpleNamespace(now=1.0)
+        timer = SimpleNamespace(monotonic=lambda: clock.now)
+        with patch("privacyguard.ui.mixins.pdf_navigation_mixin.time", timer):
+            bar.setValue(bar.maximum())
+            for _ in range(6):
+                self.wheel(angle=-40)
+            self.assertEqual(self.window.current_page, 0)
+            self.wheel(angle=-40)
+            self.assertEqual(self.window.current_page, 1)
+            bar.setValue(bar.maximum())
+            self.wheel(angle=-120)
+            self.wheel(angle=-40)
+            self.assertEqual(self.window.current_page, 1)
+            clock.now += 1.0
+            self.wheel(angle=-120)
+            self.assertEqual(self.window.current_page, 2)
+
+    def test_drawing_and_stale_zoom_are_ignored_and_mask_export_is_unchanged(self):
+        source = self.path.read_bytes()
+        area = self.window.doc[0].search_for("PRIVATE")[0]
+        rect = QRectF(area.x0, area.y0, area.width, area.height)
+        self.window.page_data[0]["manual"].append(rect)
+        self.window.canvas_left.drawing = True
+        self.pinch(0.1)
+        self.wheel(angle=-120, mods=Qt.KeyboardModifier.ShiftModifier)
+        QTest.qWait(45)
+        self.assertAlmostEqual(self.window.zoom_level, 1.0)
+        self.assertEqual(self.window.current_page, 0)
+        self.window.canvas_left.drawing = False
+        self.pinch(0.1)
+        QTest.qWait(60)
+        self.assertGreater(self.window.zoom_level, 1.0)
+        self.assertEqual(self.window.page_data[0]["manual"], [rect])
+        self.assertEqual(self.window.canvas_left.zoom_scale, self.window.zoom_level)
+        out = Path(self.root.name) / "masked.pdf"
+        self.window._ocr_processed_pages = {0, 1, 2, 3}
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+            self.window.save_pdf()
+        with fitz.open(out) as output:
+            self.assertEqual(output[0].get_text().strip(), "PUBLIC")
+        self.assertEqual(self.path.read_bytes(), source)
+        self.set_zoom(ZOOM_MAX)
+        self.pinch(0.13)
+        QTest.qWait(45)
+        self.assertEqual(self.window.zoom_level, ZOOM_MAX)
+        self.pinch(0.1)
+        with patch.object(self.window, "_maybe_restore_session_draft"):
+            self.window._handle_dropped_files([str(self.other)])
+        zoom = self.window.zoom_level
+        QTest.qWait(60)
+        self.assertAlmostEqual(self.window.zoom_level, zoom)

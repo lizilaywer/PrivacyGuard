@@ -1,6 +1,6 @@
 """UI 组件（从 main.py 提取）。
 
-包含：_ScreenColorPickerOverlay, PageGridScrollArea, SinglePageCanvas。
+包含：_ScreenColorPickerOverlay, PdfPreviewScrollArea, SinglePageCanvas。
 """
 
 import os
@@ -106,21 +106,18 @@ class _ScreenColorPickerOverlay(QWidget):
             self.close()
 
 
-class PageGridScrollArea(QScrollArea):
-    """cp67: 页面视图滚动区：Ctrl+滚轮发列数调节信号，普通滚轮正常滚动。"""
+class PdfPreviewScrollArea(QScrollArea):
+    """Delegate PDF navigation; let Qt scroll normally when not handled."""
 
-    ctrl_wheel = pyqtSignal(int)  # +1=放大（列数减），-1=缩小（列数增）
+    def __init__(self, wheel_handler, parent=None):
+        super().__init__(parent)
+        self._wheel_handler = wheel_handler
 
     def wheelEvent(self, event: QWheelEvent):
-        # v40.1.4（用户反馈 #6）：macOS 用 ⌘(Meta)+滚轮 与 Windows Ctrl+滚轮 等效
-        mods = QApplication.keyboardModifiers()
-        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier):
-            delta = event.angleDelta().y()
-            if delta:
-                self.ctrl_wheel.emit(1 if delta > 0 else -1)
+        if self._wheel_handler(event):
             event.accept()
-            return
-        super().wheelEvent(event)
+        else:
+            super().wheelEvent(event)
 
 
 # === 单页画布 (完全复制 v7.0 的 PDFCanvas 实现) ===
@@ -128,8 +125,6 @@ class SinglePageCanvas(QLabel):
     # 保留信号以兼容双页模式
     rect_added = pyqtSignal(int, QRectF)
     rect_removed = pyqtSignal(int, int, bool)
-    zoom_request = pyqtSignal(float)
-    page_change_request = pyqtSignal(int)  # 翻页请求信号：正值=下一页，负值=上一页
     # cp65: 手动框选替换开关开启时，框选完成交给主窗口处理（OCR 识别 + 弹窗 + 可选全文遮罩）
     manual_region_prompt = pyqtSignal(QRectF)
     # cp67: 页面视图网格模式下的单击选中（page_index, ctrl多选, shift范围选）与双击定位
@@ -420,45 +415,3 @@ class SinglePageCanvas(QLabel):
             self.page_activated.emit(self.page_index)
             return
         super().mouseDoubleClickEvent(event)
-
-    # v35.1: 增强滚轮事件 - 支持缩放和翻页
-    # v37.3.6: 添加滚动阈值，防止 macOS 双指轻触误触发翻页
-    SCROLL_THRESHOLD = 10  # 滚动阈值（像素），忽略小于此值的小幅滚动
-
-    def wheelEvent(self, event: QWheelEvent):
-        # cp67: 网格模式下滚轮全部交给外层滚动区（Ctrl 调列数 / 普通滚动）
-        if getattr(self, "grid_mode", False):
-            event.ignore()
-            return
-        modifiers = QApplication.keyboardModifiers()
-        delta = event.angleDelta().y()
-
-        # v37.3.6: 忽略非常小的滚动量（macOS 双指轻触产生的噪声）
-        if abs(delta) < self.SCROLL_THRESHOLD:
-            # 小幅滚动只传递给父类处理正常滚动，不触发翻页
-            super().wheelEvent(event)
-            return
-
-        # Ctrl/Cmd + 滚轮：缩放（保持原有功能）
-        if modifiers == Qt.KeyboardModifier.ControlModifier or modifiers == Qt.KeyboardModifier.MetaModifier:
-            event.accept()
-            if delta > 0:
-                self.zoom_request.emit(0.1)
-            else:
-                self.zoom_request.emit(-0.1)
-        # Shift + 滚轮：快速翻页（一次2页）
-        elif modifiers == Qt.KeyboardModifier.ShiftModifier:
-            event.accept()
-            if delta < 0:  # 向下滚动 = 下一页
-                self.page_change_request.emit(2)
-            else:  # 向上滚动 = 上一页
-                self.page_change_request.emit(-2)
-        # 普通滚轮：触发翻页信号（由 MainWindow 判断滚动条位置）
-        else:
-            # 发送翻页请求信号，由 MainWindow 处理边缘检测
-            if delta < 0:
-                self.page_change_request.emit(1)
-            else:
-                self.page_change_request.emit(-1)
-            # 同时传递给父类以支持正常滚动
-            super().wheelEvent(event)

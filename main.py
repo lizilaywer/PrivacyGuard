@@ -47,7 +47,7 @@ from datetime import datetime  # cp87: 报告时间戳
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QGridLayout,
                              QHBoxLayout, QPushButton, QLabel, QFileDialog,
-                             QScrollArea, QMessageBox, QProgressBar, QFrame,
+                             QMessageBox, QProgressBar, QFrame,
                              QDialog, QButtonGroup, QSizePolicy, QCheckBox,
                              QTextBrowser, QLineEdit, QListWidget, QListWidgetItem,
                              QAbstractItemView, QTableWidget, QMenu,
@@ -505,8 +505,11 @@ from privacyguard.workers.search_worker import DocSearchWorker
 # === Phase 2: UI widget classes extracted to privacyguard/ui/widgets.py ===
 from privacyguard.ui.widgets import (
     _ScreenColorPickerOverlay,
+    PdfPreviewScrollArea,
     SinglePageCanvas,
 )
+from privacyguard.ui.mixins.pdf_navigation_mixin import PdfNavigationMixin
+from privacyguard.utils.pdf_navigation import GESTURE_GAP
 import privacyguard.ui.widgets as _ui_widgets_module
 
 # === 配置常量 ===
@@ -780,9 +783,11 @@ _INTERACTIVE_JS_CODE = _load_js_asset('word_preview_interactive.js')
 
 
 # === 主窗口 ===
-class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin, CropMixin, ExtractMixin, BookmarkMixin, QMainWindow):
+class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin, CropMixin, ExtractMixin,
+                 BookmarkMixin, PdfNavigationMixin, QMainWindow):
     def __init__(self):
         super().__init__()
+        self._init_pdf_navigation(config)
         self.setWindowTitle(f"{APP_NAME} v{VERSION} - Powered by li (汪立律师)")
 
         # v37.0: 从配置读取窗口尺寸，失败时使用硬编码后备
@@ -1414,6 +1419,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         - 打开新文档时卡顿/未响应
         - 文件选择窗口内容不显示
         """
+        self._reset_pdf_navigation()
         active, self.active_worker = self.active_worker, None
         region, self._region_ocr_worker = getattr(self, "_region_ocr_worker", None), None
         search, self._search_worker = self._search_worker, None
@@ -1669,6 +1675,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if getattr(self, "_exit_cleaned", False):
             return
         self._exit_cleaned = True
+        self._closing = True
+        self._reset_pdf_navigation()
+        self._grid_refresh_timer.stop()
+        self._grid_hq_timer.stop()
+        self._grid_render_timer.stop()
+        self._grid_render_queue = []
         self._invalidate_word_scroll_sync()
         # P1-5: 停止所有可能仍在运行的后台线程（不仅 active_worker）。
         # search/merge worker 不在 active_worker 里，退出时若仍在运行会触发
@@ -1682,6 +1694,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # P2: 显式关闭 fitz.Document，避免依赖 GC __del__（teardown 时序敏感，
         # 尤其当 worker 线程也曾引用 fitz 时）
         _doc = getattr(self, "doc", None)
+        self.doc = None
         if _doc is not None:
             try:
                 if not _doc.is_closed:
@@ -2030,7 +2043,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         layout.addWidget(self.color_palette_widget)
 
         # 滚动区域
-        self.scroll = QScrollArea()
+        self.scroll = PdfPreviewScrollArea(self._handle_pdf_wheel)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -2102,16 +2115,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 信号连接
         self.canvas_left.rect_added.connect(self.on_rect_added)
         self.canvas_left.rect_removed.connect(self.on_rect_removed)
-        self.canvas_left.zoom_request.connect(self.handle_zoom_request)
-        self.canvas_left.page_change_request.connect(self.handle_page_change_request)
         # cp65: 手动框选替换开关开启时的识别+弹窗流程
         self.canvas_left.manual_region_prompt.connect(
             lambda rect: self._handle_manual_region_prompt(self.canvas_left, rect))
 
         self.canvas_right.rect_added.connect(self.on_rect_added)
         self.canvas_right.rect_removed.connect(self.on_rect_removed)
-        self.canvas_right.zoom_request.connect(self.handle_zoom_request)
-        self.canvas_right.page_change_request.connect(self.handle_page_change_request)
         self.canvas_right.manual_region_prompt.connect(
             lambda rect: self._handle_manual_region_prompt(self.canvas_right, rect))
 
@@ -6167,34 +6176,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._refresh_info_bar_visibility()
 
     def eventFilter(self, obj, event):
-        """v40.1.5：macOS 触控板双指捏合缩放（Windows 为 Ctrl+滚轮）。
-
-        Qt 把捏合派发为 QNativeGestureEvent（不进 wheelEvent），且派发目标
-        随焦点漂移——qApp 级过滤器统一拦截：单页/双页视图走 handle_zoom_request
-        （与 Ctrl+滚轮同路径，含边界阻尼与页面视图切换语义）；页面视图内
-        捏合调列数（与 Ctrl+滚轮一致）。仅 PDF 模式生效。
-        """
-        if (event.type() == QEvent.Type.NativeGesture
-                and self.doc is not None
-                and getattr(self, "current_ui_mode", "") == "pdf"):
-            try:
-                # PyQt6 枚举成员名随版本为全称 ZoomNativeGesture（旧文档写 Zoom），
-                # 两名兼容取用；此前 AttributeError 被吞导致捏合无声失效
-                _zoom = getattr(Qt.NativeGestureType, "ZoomNativeGesture",
-                                getattr(Qt.NativeGestureType, "Zoom", None))
-                if _zoom is not None and event.gestureType() == _zoom:
-                    # v40.1.5 根因修复：本版 PyQt6 的 delta() 返回 QPointF（触点
-                    # 位移对象，非数值，bool 为 False → 静默跳过）；真实捏合增量
-                    # 在 value()（实测 0.07/事件量级）
-                    delta = event.value()
-                    if delta:
-                        if getattr(self, "page_view_mode", False):
-                            self._on_grid_ctrl_wheel(1 if delta > 0 else -1)
-                        else:
-                            self.handle_zoom_request(max(-0.5, min(0.5, delta * 2.0)))
-                        return True
-            except Exception as e:
-                logger.warning("[手势] 捏合缩放处理异常: %s", type(e).__name__)
+        if event.type() == QEvent.Type.NativeGesture and self._handle_pdf_native_gesture(obj, event):
+            event.accept()
+            return True
+        if event.type() == QEvent.Type.Wheel and self._route_preview_child_wheel(obj, event):
+            return True
         return super().eventFilter(obj, event)
 
     def _sync_extract_crop_size(self):
@@ -6562,15 +6548,16 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 表现为“描边与按钮不匹配/大小不等/毛边”），对所有按钮变体统一生效
         return styles.get(style_type, styles["primary"]) + "\nQPushButton { outline: none; }"
 
-    def handle_zoom_request(self, delta):
+    def handle_zoom_request(self, delta, *, new_gesture=None):
         """单页视图缩放。
 
         cp68: 新增“缩小进入页面视图”路径，带手势阻尼——同一滚轮手势内缩小到
         最小比例后停在边界；松开 Ctrl / 停止滚动后的新手势再缩小，才跨越分界
         进入页面（多页网格）视图。
         """
-        now = time.time()
-        new_gesture = (now - self._ctrl_zoom_last_ts) > self._ZOOM_GESTURE_GAP
+        now = time.monotonic()
+        if new_gesture is None:
+            new_gesture = (now - self._ctrl_zoom_last_ts) > self._ZOOM_GESTURE_GAP
         self._ctrl_zoom_last_ts = now
         # cp68: 单页视图下已到最小比例仍缩小 → 边界阻尼 + 新手势进入页面视图
         # cp131: 提取/截去模式下禁止进入页面视图（会破坏模式上下文）
@@ -6584,9 +6571,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     self.grid_columns = 2
                 self.set_page_view_mode(True)
             return
-        new_zoom = self.zoom_level + delta
-        if new_zoom < ZOOM_MIN: new_zoom = ZOOM_MIN
-        if new_zoom > ZOOM_MAX: new_zoom = ZOOM_MAX
+        # Fit-to-page may be below the manual floor; do not jump when zooming in.
+        floor = min(ZOOM_MIN, self.zoom_level)
+        new_zoom = max(floor, min(ZOOM_MAX, self.zoom_level + delta))
+        if new_zoom == self.zoom_level:
+            return
         self.zoom_level = new_zoom
         self.render_view()
         # cp131: 提取模式下缩放后同步刷新右侧结果预览（用新的 zoom_level 重渲染）
@@ -6792,6 +6781,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                             manual_replace_prompt=self.manual_replace_prompt,
                             bookmark_redact_enabled=self.bookmark_redact_enabled,
                             doc_context=doc_context,
+                            pdf_navigation=self.pdf_navigation,
                             default_rules=DEFAULT_RULES)
         if dlg.exec():
             self.active_rules = dlg.selected_rules
@@ -6807,6 +6797,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.offset_w = dlg.offset_w
             self.replacement_text = dlg.replacement_text
             self.word_replace_rules = dlg.word_replace_rules
+            self.pdf_navigation = dlg.pdf_navigation
+            self._reset_pdf_navigation()
             # cp64: 手动框选替换开关立即同步到已创建的画布（无需重渲染/重启）
             self._sync_manual_replace_prompt_to_canvases()
             # v40.1.4（用户反馈 #1）：设置变更不再自动应用到书签——书签脱敏
@@ -8069,7 +8061,7 @@ sudo dnf install antiword
 
     _GRID_CACHE_MAX = 60  # 缩略图 LRU 缓存上限（防大文档内存膨胀）
     _GRID_MIN_THUMB = 160  # 单页缩略最小宽度（列数上限由此推导）
-    _ZOOM_GESTURE_GAP = 0.45  # cp68: Ctrl+滚轮手势分割间隔（秒），超过即视为新手势
+    _ZOOM_GESTURE_GAP = GESTURE_GAP
 
     # === cp81: 全文搜索侧栏 ===
 
@@ -8946,39 +8938,6 @@ sudo dnf install antiword
         self.render_view()
         self.scroll.verticalScrollBar().setValue(0)
 
-    def handle_page_change_request(self, delta):
-        """处理滚轮翻页请求（v35.1 新增）
-
-        Args:
-            delta: 翻页数量，正值=向后翻页，负值=向前翻页
-                   1/-1 = 普通滚轮（需检测边缘）
-                   2/-2 = Shift+滚轮（快速翻页）
-        """
-        if not self.doc:
-            return
-
-        # 快速翻页（Shift+滚轮）：直接翻页，不检测边缘
-        if abs(delta) >= 2:
-            self.change_page(1 if delta > 0 else -1)
-            return
-
-        # 普通滚轮：检测滚动条位置，只在边缘时翻页
-        scroll_bar = self.scroll.verticalScrollBar()
-        at_top = scroll_bar.value() <= scroll_bar.minimum() + 10
-        at_bottom = scroll_bar.value() >= scroll_bar.maximum() - 10
-
-        # 向上滚动且在顶部 → 上一页
-        if delta < 0 and at_top and self.current_page > 0:
-            self.change_page(-1)
-            # 翻页后滚动到底部，便于连续向上翻页
-            QApplication.processEvents()
-            scroll_bar.setValue(scroll_bar.maximum())
-        # 向下滚动且在底部 → 下一页
-        elif delta > 0 and at_bottom and self.current_page < len(self.doc) - 1:
-            self.change_page(1)
-            # 翻页后滚动到顶部
-            scroll_bar.setValue(0)
-
     def keyPressEvent(self, event):
         """键盘快捷键处理（v35.1 新增）
 
@@ -9020,19 +8979,19 @@ sudo dnf install antiword
                 self.change_page(1)
         # Ctrl/Cmd + Plus: 放大
         elif key == Qt.Key.Key_Plus or key == Qt.Key.Key_Equal:
-            if modifiers in [Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.MetaModifier]:
+            if self._is_preview_zoom_modifier(modifiers):
                 self.zoom_in()
             else:
                 super().keyPressEvent(event)
         # Ctrl/Cmd + Minus: 缩小
         elif key == Qt.Key.Key_Minus:
-            if modifiers in [Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.MetaModifier]:
+            if self._is_preview_zoom_modifier(modifiers):
                 self.zoom_out()
             else:
                 super().keyPressEvent(event)
         # Ctrl/Cmd + 0: 重置缩放
         elif key == Qt.Key.Key_0:
-            if modifiers in [Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.MetaModifier]:
+            if self._is_preview_zoom_modifier(modifiers):
                 self.zoom_level = 1.0
                 self.render_view()
             else:
@@ -9449,8 +9408,8 @@ sudo dnf install antiword
                     self.batch_worker.provide_error_decision("stop")
                 # Worker会在完成后通过finished_signal通知主线程
 
-    def _on_worker_finished(self):
-        """v37.0.6: 工作线程完成后的清理 + 延迟错误显示"""
+    def _on_worker_finished(self, _result: dict):
+        """Retire the worker after its queued finished_signal(dict) is delivered."""
         # v37.0.6: 等待线程完全终止，防止死锁
         finished_worker = self.active_worker
         if finished_worker and finished_worker.isRunning():

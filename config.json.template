@@ -154,7 +154,12 @@
   "ui": {
     "theme": "auto",
     "animation_enabled": true,
-    "show_tips": true
+    "show_tips": true,
+    "pdf_navigation": {
+      "pinch": "balanced",
+      "wheel": "balanced",
+      "edge": "guarded"
+    }
   },
   "advanced": {
     "debug_mode": false,

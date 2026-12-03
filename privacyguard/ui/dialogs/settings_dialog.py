@@ -1,5 +1,7 @@
 """设置对话框 - v37.0: 支持配置持久化"""
 
+import sys
+
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QCheckBox, QComboBox, QSpinBox, QSlider,
@@ -11,6 +13,7 @@ from PyQt6.QtCore import Qt
 
 from theme import Theme
 from privacyguard.utils.security import resource_path
+from privacyguard.utils.pdf_navigation import PdfNavigationPreferences
 from privacyguard.ui.mixins.settings_layout_mixin import SettingsLayoutMixin
 from privacyguard.ui.mixins.settings_actions_mixin import SettingsActionsMixin
 from privacyguard.utils.helpers_word_rules import (
@@ -19,6 +22,12 @@ from privacyguard.utils.helpers_word_rules import (
     migrate_custom_keywords_to_rules,
 )
 
+
+
+class _NavigationComboBox(QComboBox):
+    def wheelEvent(self, event):
+        # The settings pane scrolls; the popup list still handles its own wheel input.
+        event.ignore()
 
 
 class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
@@ -32,9 +41,14 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
                  manual_replace_prompt=False,
                  bookmark_redact_enabled=False,
                  doc_context=None,
-                 default_rules=None):
+                 default_rules=None,
+                 pdf_navigation=None,
+                 navigation_platform=None):
         super().__init__(parent)
         self.config = config_manager
+        self._navigation_platform = navigation_platform or sys.platform
+        self.pdf_navigation = pdf_navigation or PdfNavigationPreferences.from_value(
+            self.config.get("ui.pdf_navigation") if self.config else None)
         # v40.1.4 修复：cp_bookmark 起 main.py open_settings 传 bookmark_redact_enabled=
         # 但本签名无此形参 → 设置对话框构造即 TypeError（打不开）。开关暂无独立 UI
         # 控件，值仅来自 config（redaction.bookmark_redact_enabled），此处透传保往返。
@@ -192,7 +206,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         self.settings_nav = QListWidget()
         self.settings_nav.setObjectName("settingsNav")
         self.settings_nav.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
-        self._settings_nav_base_titles = ["1 通用规则", "2 自定义关键词", "3 扫描与微调", "4 OCR 检测框"]
+        self._settings_nav_base_titles = ["1 通用规则", "2 自定义关键词", "3 扫描与微调", "4 OCR 检测框", "5 浏览与手势"]
         for title in self._settings_nav_base_titles:
             self.settings_nav.addItem(title)
         sidebar_layout.addWidget(self.settings_nav, stretch=1)
@@ -682,6 +696,9 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         v_ocr.addWidget(adjust_card)
         layout.addWidget(box_ocr)
 
+        box_navigation = self._create_pdf_navigation_section()
+        layout.addWidget(box_navigation)
+
         layout.addStretch(1)
         content_scroll.setWidget(content_widget)
         body_layout.addWidget(content_scroll, stretch=1)
@@ -726,7 +743,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         footer_actions.addWidget(btn_ok)
         footer_layout.addLayout(footer_actions)
         outer_layout.addWidget(footer)
-        self._settings_sections = [box_rules, box_custom, box_enhance, box_ocr]
+        self._settings_sections = [box_rules, box_custom, box_enhance, box_ocr, box_navigation]
         self._settings_nav_syncing = False
         self.settings_nav.currentRowChanged.connect(self._scroll_to_settings_section)
         self.content_scroll.verticalScrollBar().valueChanged.connect(self._sync_settings_nav_from_scroll)
@@ -737,6 +754,55 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         self._refresh_precision_summary()
         self._refresh_ocr_summary()
         self._refresh_settings_layout_density()
+
+    def _create_pdf_navigation_section(self):
+        card = QFrame()
+        card.setObjectName("settingsSectionCard")
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+        layout.addWidget(self._create_settings_section_title("5. 浏览与手势"))
+        lead = QLabel("仅调整 PDF 和图片工作台。页内滚动仍由系统控制，不改变遮罩或导出内容。")
+        lead.setObjectName("settingsSectionLead")
+        lead.setWordWrap(True)
+        layout.addWidget(lead)
+
+        levels = (("gentle", "柔和"), ("balanced", "标准（推荐）"), ("fast", "灵敏"))
+        windows = self._navigation_platform == "win32"
+        options = []
+        if not windows:
+            options.append(("pinch", "触控板双指捏合", levels))
+        options.extend((
+            ("wheel", "Ctrl + 滚轮缩放" if windows else "Ctrl / ⌘ + 滚轮缩放", levels),
+            ("edge", "页边滚动翻页", (("guarded", "稳健（推荐）"), ("quick", "灵敏"), ("off", "关闭自动翻页"))),
+        ))
+        fields = QGridLayout()
+        fields.setHorizontalSpacing(12)
+        fields.setVerticalSpacing(8)
+        fields.setColumnStretch(1, 1)
+        self._pdf_navigation_inputs = {}
+        for row, (key, title, choices) in enumerate(options):
+            combo = _NavigationComboBox()
+            for value, label in choices:
+                combo.addItem(label, value)
+            combo.setCurrentIndex(combo.findData(getattr(self.pdf_navigation, key)))
+            label = QLabel(title)
+            label.setBuddy(combo)
+            fields.addWidget(label, row, 0)
+            fields.addWidget(combo, row, 1)
+            self._pdf_navigation_inputs[key] = combo
+        layout.addLayout(fields)
+
+        if windows:
+            windows_hint = QLabel("如果触控板的捏合由 Windows 转成 Ctrl + 滚轮，也使用上面的缩放档位。")
+            windows_hint.setObjectName("settingsFieldNote")
+            windows_hint.setWordWrap(True)
+            layout.addWidget(windows_hint)
+        hint = QLabel("关闭自动翻页后，仍可用上一页 / 下一页、PageUp / PageDown 或 Shift + 滚轮翻页。")
+        hint.setObjectName("settingsFieldNote")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        return card
 
     def _apply_dialog_theme(self):
         """应用对话框浅色主题样式（v37.4.1: 修复 Windows 深色模式显示问题）"""

@@ -46,7 +46,7 @@ class SettingsActionsMixin:
             self.settings_custom_lead.setText("这里适合录入姓名、单位、案号等固定内容，命中后按遮罩/替换文本处理。")
             return
 
-        # word：隐藏 OCR 专属模块（第 3、4 区块）与 PDF canvas 专属开关
+        # Word does not use PDF OCR or PDF navigation settings.
         self.cb_manual_replace_prompt.setVisible(False)
         # v40.1.4 恢复：书签脱敏为 PDF 专属，Word 上下文一并隐藏
         if hasattr(self, "cb_bookmark_redact"):
@@ -59,7 +59,7 @@ class SettingsActionsMixin:
         for section in self._settings_sections[2:]:
             section.setVisible(False)
         self._settings_sections = self._settings_sections[:2]
-        for row in (3, 2):
+        for row in range(self.settings_nav.count() - 1, 1, -1):
             self.settings_nav.takeItem(row)
         for jump_btn in self.settings_quick_jump_buttons[2:]:
             jump_btn.setVisible(False)
@@ -417,6 +417,9 @@ class SettingsActionsMixin:
         self.offset_w = self.spin_offset_w.value()
         self.replacement_text = self.input_replacement_text.text().strip() or "[已脱敏]"
         self.word_replace_rules = normalize_word_replace_rules(self.word_replace_rules, self.replacement_text)
+        navigation = self.pdf_navigation.to_value()
+        navigation.update({key: combo.currentData() for key, combo in self._pdf_navigation_inputs.items()})
+        self.pdf_navigation = self.pdf_navigation.from_value(navigation)
 
         # v37.4.0: 保存检测框调节比例
         self.box_adjust_ratio = self.slider_adjust.value() / 100.0
@@ -435,6 +438,7 @@ class SettingsActionsMixin:
                 self.config.set("redaction.bookmark_redact_enabled", self.bookmark_redact_enabled, persist=False)
                 self.config.set("redaction.replacement_text", self.replacement_text, persist=False)
                 self.config.set("ocr.box_adjust_ratio", self.box_adjust_ratio, persist=False)
+                self.config.set("ui.pdf_navigation", self.pdf_navigation.to_value(), persist=False)
                 self.config.save()
             except Exception as e:
                 import logging as _lg

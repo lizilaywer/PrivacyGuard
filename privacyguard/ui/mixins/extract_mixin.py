@@ -75,12 +75,6 @@ class ExtractMixin:
         except TypeError:
             pass
         self.canvas_right.canvas_clicked.connect(self._on_extract_left_click)
-        # cp130: 右侧滚轮翻结果文档页（临时断开原文档翻页，连到结果页切换）
-        try:
-            self.canvas_right.page_change_request.disconnect()
-        except TypeError:
-            pass
-        self.canvas_right.page_change_request.connect(lambda d: self._change_view_page(1 if d > 0 else -1))
         # 右侧工具栏面板（信号在 main.py 面板创建时一次性连接，避免重复连接导致多次触发）
         # cp124/cp125: 浮动可拖动面板——用 centralWidget 做 parent（QMainWindow 本身会
         # 被 central widget 遮挡，v40.1.2 修复）。拖动后位置在会话内持久（_last_floating_pos），
@@ -119,12 +113,6 @@ class ExtractMixin:
         except TypeError:
             pass
         self._extract_replace_target = None
-        # cp130: 恢复右侧滚轮翻原文档页
-        try:
-            self.canvas_right.page_change_request.disconnect()
-        except TypeError:
-            pass
-        self.canvas_right.page_change_request.connect(self.handle_page_change_request)
         self.extract_side_panel.hide()
         # cp125: 清除浮动面板记忆位置 → 下次进入恢复默认位置
         self.extract_side_panel._last_floating_pos = None

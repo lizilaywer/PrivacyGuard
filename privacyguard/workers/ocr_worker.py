@@ -1152,6 +1152,7 @@ class OCRWorker(QThread):
                     if not image_clip_rects and not page_text.strip() and page.get_contents():
                         image_clip_rects = [(page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)]
 
+                    text_hit_count = len(rects) + len(literal_hits)
                     image_hit_count = 0
                     if image_clip_rects:
                         # v37.7.9 cp37 F19-B: 过滤低置信度 OCR 行
@@ -1221,9 +1222,9 @@ class OCRWorker(QThread):
                         else:
                             self._pn_char_lines_cache[i] = [(c, b, t, []) for c, b, t, _ in char_lines]
 
-                    if image_clip_rects or (page_text.strip() and rects):
+                    if image_clip_rects or text_hit_count:
                         logger.info("[OCR] 页面 %s: 文本命中 %s, 图片块 %s, 图片OCR命中 %s",
-                                    i, len(rects) - image_hit_count,
+                                    i, text_hit_count,
                                     len(image_clip_rects), image_hit_count)
 
                     # v37.5.0/cp60: 印章 + 签名手印检测（共用整页渲染）

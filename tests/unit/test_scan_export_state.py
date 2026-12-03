@@ -5,9 +5,11 @@ from types import MethodType, SimpleNamespace
 from unittest.mock import Mock, patch
 
 import fitz
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QObject, QRectF, pyqtSignal
+from PyQt6.QtWidgets import QApplication
 
 from main import MainWindow, QMessageBox, _make_hit
+from privacyguard.utils.worker_lifecycle import connect_current_worker
 
 
 class TestScanExportState(unittest.TestCase):
@@ -52,7 +54,29 @@ class TestScanExportState(unittest.TestCase):
     def finish(self):
         with patch.object(QMessageBox, "information"):
             MainWindow._on_ocr_finished_safe(self.model, {})
-        MainWindow._on_worker_finished(self.model)
+        MainWindow._on_worker_finished(self.model, {})
+
+    def test_queued_completion_releases_worker_and_restores_controls(self):
+        class FinishedWorker(QObject):
+            finished_signal = pyqtSignal(dict)
+            isRunning = Mock(return_value=False)
+            isInterruptionRequested = Mock(return_value=False)
+
+        app = QApplication.instance() or QApplication(["pg-scan-completion-test"])
+        worker = FinishedWorker()
+        self.model.active_worker = worker
+        self.model.active_task_type = "scan"
+        connect_current_worker(self.model, "active_worker", worker, worker.finished_signal,
+                               MethodType(MainWindow._on_worker_finished, self.model))
+        with patch("sys.excepthook") as exception_hook:
+            worker.finished_signal.emit({})
+            self.assertIs(self.model.active_worker, worker)
+            app.processEvents()
+            exception_hook.assert_not_called()
+        self.assertIsNone(self.model.active_worker)
+        self.assertIsNone(self.model.active_task_type)
+        self.model.btn_scan.setEnabled.assert_called_with(True)
+        self.model.btn_cancel_scan.setVisible.assert_called_with(False)
 
     def scan_empty_pages(self):
         for page in self.model.page_data:

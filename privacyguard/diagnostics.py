@@ -3,6 +3,7 @@
 import json
 import re
 import socket
+import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -36,6 +37,118 @@ def synthetic_sparse_pdf(*, reference_missing=False, explicitly_free=False):
     data.extend(f"13 1\n{offsets[13]:010d} 00000 n \ntrailer\n"
                 f"<< /Size 14 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     return bytes(data)
+
+
+def _verify_preview_navigation(window):
+    from PyQt6.QtCore import QPoint, QPointF, Qt
+    from PyQt6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
+    from PyQt6.QtWidgets import QApplication
+    from privacyguard.utils.pdf_navigation import PdfNavigationPreferences
+
+    window.pdf_navigation = PdfNavigationPreferences()
+    window.zoom_level = 0.15
+    window.render_view()
+    app = QApplication.instance()
+    app.processEvents()
+    pos = QPoint(20, 20)
+    if window._pdf_navigation_platform != "win32":
+        viewport = window.scroll.viewport()
+        gesture = QNativeGestureEvent(Qt.NativeGestureType.ZoomNativeGesture, QPointingDevice.primaryPointingDevice(),
+                                      2, QPointF(pos), QPointF(pos), QPointF(viewport.mapToGlobal(pos)),
+                                      0.05, QPointF())
+        app.sendEvent(viewport, gesture)
+        window._apply_preview_zoom()
+        if not 0.15 < window.zoom_level < 0.158:
+            raise AssertionError("Pinch did not zoom gently from a low fit scale")
+
+    canvas = window.canvas_left
+    def wheel_zoom(angle, modifier):
+        before = window.zoom_level
+        wheel = QWheelEvent(QPointF(pos), QPointF(canvas.mapToGlobal(pos)), QPoint(), QPoint(0, angle),
+                            Qt.MouseButton.NoButton, modifier, Qt.ScrollPhase.NoScrollPhase, False)
+        app.sendEvent(canvas, wheel)
+        window._apply_preview_zoom()
+        return window.zoom_level - before
+
+    if abs(wheel_zoom(120, Qt.KeyboardModifier.ControlModifier) - 0.1) > 1e-6 or window.current_page != 0:
+        raise AssertionError("Modifier wheel was routed incorrectly")
+    if window._pdf_navigation_platform == "win32":
+        if (abs(wheel_zoom(40, Qt.KeyboardModifier.ControlModifier) - 0.1 / 3) > 1e-6
+                or abs(wheel_zoom(120, Qt.KeyboardModifier.MetaModifier)) > 1e-6):
+            raise AssertionError("Windows precision wheel or Ctrl shortcut was routed incorrectly")
+    window._reset_pdf_navigation()
+    window.fit_page()
+
+
+def _verify_scan_completion(window, root, word_path, sample_image):
+    import cv2
+    import fitz
+    from PyQt6.QtCore import QEventLoop, QTimer
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+
+    def run_scan(label, start):
+        errors = []
+        loop = QEventLoop()
+        poll, deadline = QTimer(), QTimer()
+        poll.timeout.connect(lambda: loop.quit() if errors or window.active_worker is None else None)
+        deadline.setSingleShot(True)
+        deadline.timeout.connect(loop.quit)
+        with patch.object(sys, "excepthook", side_effect=lambda _kind, error, _trace: errors.append(error)):
+            start()
+            if window.active_worker is None:
+                raise AssertionError(f"{label}: no worker started")
+            poll.start(20)
+            deadline.start(20000)
+            try:
+                loop.exec()
+            finally:
+                poll.stop()
+                deadline.stop()
+        if errors:
+            raise AssertionError(f"{label}: {type(errors[0]).__name__}: {errors[0]}") from errors[0]
+        if (window.active_worker is not None or window.active_task_type is not None
+                or not window.btn_scan.isEnabled() or not window.btn_cancel_scan.isHidden()):
+            raise AssertionError(f"{label}: scan cleanup did not restore the controls")
+
+    source = root / "scan.pdf"
+    with fitz.open() as document:
+        page = document.new_page()
+        page.insert_text((25, 45), "Phone 13812345678")
+        page.insert_text((25, 80), "PUBLIC TARGETED")
+        page = document.new_page(width=450, height=90)
+        page.insert_image(page.rect, stream=cv2.imencode(".png", sample_image)[1].tobytes())
+        document.save(source)
+    original = source.read_bytes()
+    window.active_rules = [r"(?<!\d)1[3-9]\d{9}(?!\d)"]
+    window.custom_keywords = ""
+    window.custom_keyword_rules = []
+    window.use_enhance = False
+    window.bookmark_redact_enabled = False
+    with patch.object(QMessageBox, "information", return_value=QMessageBox.StandardButton.Ok):
+        window._handle_dropped_files([str(source)])
+        _verify_preview_navigation(window)
+        for attempt in range(2):
+            run_scan(f"PDF scan {attempt + 1}", window.btn_scan.click)
+            if window._ocr_processed_pages != {0, 1} or any(not data["ocr"] for data in window.page_data.values()):
+                raise AssertionError("PDF scan did not retain both text and image matches")
+
+        output = root / "scan-export.pdf"
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "PDF Files (*.pdf)")), \
+                patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok):
+            window.save_pdf()
+        with fitz.open(output) as document:
+            text = document[0].get_text()
+            if "13812345678" in text or "PUBLIC" not in text or source.read_bytes() != original:
+                raise AssertionError("Scan export did not remove the target or preserve the original")
+
+        run_scan("PDF targeted scan", lambda: window._start_targeted_mask_scan(["TARGETED"], ""))
+        if not window.page_data[0]["manual"]:
+            raise AssertionError("Targeted scan did not retain its manual mask")
+
+        window._handle_dropped_files([str(word_path)])
+        run_scan("Word scan", window.btn_scan.click)
+        if not any(data["ocr"] for data in window.word_data.values()):
+            raise AssertionError("Word scan did not retain replacement matches")
 
 
 def run_self_test(window_factory=None, report_path=None):
@@ -219,7 +332,8 @@ def run_self_test(window_factory=None, report_path=None):
                     def unexpected_dialog(*_args, **_kwargs):
                         raise AssertionError("Unexpected error dialog in GUI smoke check")
                     app = QApplication.instance() or QApplication(["PrivacyGuard-self-test"])
-                    with patch.object(QMessageBox, "critical", side_effect=unexpected_dialog):
+                    with (patch.object(QMessageBox, "critical", side_effect=unexpected_dialog),
+                          patch.object(QMessageBox, "warning", side_effect=unexpected_dialog)):
                         window = window_factory()
                         try:
                             window.show()
@@ -257,6 +371,9 @@ def run_self_test(window_factory=None, report_path=None):
                             deadline.stop()
                             if not success:
                                 raise AssertionError("Application Word image did not render in the native window")
+                            _verify_scan_completion(window, root, path, img)
+                            checks["pdf_preview_navigation"] = True
+                            checks["scan_completion_and_export"] = True
                         finally:
                             window.close()
                             app.processEvents()

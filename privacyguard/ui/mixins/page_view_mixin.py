@@ -19,7 +19,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import Qt, QRectF, QRect, QSize, QTimer
 
 from privacyguard.utils.security import resource_path
-from privacyguard.ui.widgets import PageGridScrollArea, SinglePageCanvas
+from privacyguard.ui.widgets import PdfPreviewScrollArea, SinglePageCanvas
 from privacyguard.utils.helpers_pdf import (
     _hit_rect,
     transform_hit_rect_for_rotation,
@@ -108,7 +108,7 @@ class PageViewMixin:
         sv.addStretch()
         row.addWidget(sidebar)
 
-        self.page_grid_scroll = PageGridScrollArea()
+        self.page_grid_scroll = PdfPreviewScrollArea(lambda event: self._handle_pdf_wheel(event, grid=True))
         self.page_grid_scroll.setWidgetResizable(True)
         self.page_grid_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.page_grid_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -120,7 +120,6 @@ class PageViewMixin:
         self.page_grid_layout.setVerticalSpacing(14)
         self.page_grid_layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
         self.page_grid_scroll.setWidget(self.page_grid_content)
-        self.page_grid_scroll.ctrl_wheel.connect(self._on_grid_ctrl_wheel)
         self.page_grid_scroll.verticalScrollBar().valueChanged.connect(
             lambda _v: self._grid_refresh_timer.start())
         row.addWidget(self.page_grid_scroll, 1)
@@ -185,7 +184,7 @@ class PageViewMixin:
                 self.render_view()
         self._refresh_page_ops_buttons()
 
-    def _on_grid_ctrl_wheel(self, step):
+    def _on_grid_ctrl_wheel(self, step, *, new_gesture=None):
         """cp67: Ctrl+滚轮调节列数。
 
         cp68 手势阻尼：同一滚轮手势内放大到 1 列后继续放大停在边界不切换；
@@ -195,8 +194,9 @@ class PageViewMixin:
         """
         if not self.page_view_mode:
             return
-        now = time.time()
-        new_gesture = (now - self._ctrl_zoom_last_ts) > self._ZOOM_GESTURE_GAP
+        now = time.monotonic()
+        if new_gesture is None:
+            new_gesture = (now - self._ctrl_zoom_last_ts) > self._ZOOM_GESTURE_GAP
         self._ctrl_zoom_last_ts = now
         if step > 0 and self.grid_columns <= 1:
             if new_gesture:

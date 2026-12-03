@@ -231,7 +231,8 @@ DEFAULT_CONFIG = {
     "ui": {
         "theme": "auto",
         "animation_enabled": True,
-        "show_tips": True
+        "show_tips": True,
+        "pdf_navigation": {"pinch": "balanced", "wheel": "balanced", "edge": "guarded"}
     },
     "advanced": {
         "debug_mode": False,
