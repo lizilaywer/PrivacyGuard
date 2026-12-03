@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import fitz
-from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
+from PyQt6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRectF, QTimer, Qt
 from PyQt6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QAbstractSlider, QApplication, QFileDialog, QLabel, QMessageBox
@@ -152,6 +152,23 @@ class PreviewInputTests(unittest.TestCase):
                                     QPointF(pos), QPointF(target.mapToGlobal(pos)), value, QPointF())
         self.app.sendEvent(target, event)
 
+    def wait_for_preview_zoom(self):
+        timer = self.window._preview_zoom_timer
+        self.assertTrue(timer.isActive(), "Expected a queued zoom frame")
+        loop = QEventLoop()
+        deadline = QTimer()
+        deadline.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
+        deadline.timeout.connect(loop.quit)
+        deadline.start(3000)
+        try:
+            loop.exec()
+        finally:
+            deadline.stop()
+            timer.timeout.disconnect(loop.quit)
+        self.assertFalse(timer.isActive(), "Timed out waiting for the zoom frame")
+        self.assertIsNone(self.window._pending_preview_zoom)
+
     def test_small_pinch_from_low_fit_does_not_jump_and_coalesces(self):
         self.set_zoom(0.15)
         with patch.object(self.window, "render_view", wraps=self.window.render_view) as render:
@@ -160,7 +177,7 @@ class PreviewInputTests(unittest.TestCase):
                 self.pinch(0.025)
             self.pinch(0, Qt.NativeGestureType.EndNativeGesture)
             self.assertAlmostEqual(self.window.zoom_level, 0.15)
-            QTest.qWait(70)
+            self.wait_for_preview_zoom()
             self.assertLess(self.window.zoom_level, min(ZOOM_MIN, 0.17))
             self.assertGreater(self.window.zoom_level, 0.15)
             render.assert_called_once()
@@ -169,21 +186,21 @@ class PreviewInputTests(unittest.TestCase):
         self.set_zoom(ZOOM_MIN + 0.001)
         self.pinch(0, Qt.NativeGestureType.BeginNativeGesture)
         self.pinch(-0.12)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertAlmostEqual(self.window.zoom_level, ZOOM_MIN)
         self.pinch(-0.12)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertFalse(self.window.page_view_mode)
         self.pinch(0, Qt.NativeGestureType.EndNativeGesture)
         self.pinch(0, Qt.NativeGestureType.BeginNativeGesture)
         self.pinch(-0.12)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertTrue(self.window.page_view_mode)
 
     def test_pinch_near_maximum_remains_gentle(self):
         self.set_zoom(ZOOM_MAX)
         self.pinch(-0.07)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertGreater(self.window.zoom_level, ZOOM_MAX - 0.10)
         self.assertLess(self.window.zoom_level, ZOOM_MAX)
 
@@ -260,7 +277,7 @@ class PreviewInputTests(unittest.TestCase):
         self.wheel(angle=-120, receiver=canvas)
         self.assertEqual(self.window.current_page, 0)
         self.wheel(angle=120, mods=Qt.KeyboardModifier.ControlModifier, receiver=canvas)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertAlmostEqual(self.window.zoom_level, 1.05)
         self.wheel(angle=-120, mods=Qt.KeyboardModifier.ShiftModifier, receiver=canvas)
         self.assertEqual(self.window.current_page, 1)
@@ -287,12 +304,12 @@ class PreviewInputTests(unittest.TestCase):
         self.assertEqual(self.window.current_page, 2)
         self.pinch(0.10)
         self.wheel(angle=120, mods=Qt.KeyboardModifier.MetaModifier)
-        QTest.qWait(60)
+        self.assertFalse(self.window._preview_zoom_timer.isActive())
         self.assertAlmostEqual(self.window.zoom_level, 1.0)
         self.wheel(angle=40, mods=Qt.KeyboardModifier.ControlModifier)
         self.wheel(angle=40, mods=Qt.KeyboardModifier.ControlModifier)
         self.wheel(angle=40, mods=Qt.KeyboardModifier.ControlModifier)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertAlmostEqual(self.window.zoom_level, 1.10)
         self.assertEqual(self.window.current_page, 2)
 
@@ -329,7 +346,7 @@ class PreviewInputTests(unittest.TestCase):
         self.assertEqual(self.window.current_page, 0)
         self.window.canvas_left.drawing = False
         self.pinch(0.1)
-        QTest.qWait(60)
+        self.wait_for_preview_zoom()
         self.assertGreater(self.window.zoom_level, 1.0)
         self.assertEqual(self.window.page_data[0]["manual"], [rect])
         self.assertEqual(self.window.canvas_left.zoom_scale, self.window.zoom_level)
@@ -343,7 +360,7 @@ class PreviewInputTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), source)
         self.set_zoom(ZOOM_MAX)
         self.pinch(0.13)
-        QTest.qWait(45)
+        self.wait_for_preview_zoom()
         self.assertEqual(self.window.zoom_level, ZOOM_MAX)
         self.pinch(0.1)
         with patch.object(self.window, "_maybe_restore_session_draft"):
