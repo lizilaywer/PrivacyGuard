@@ -45,9 +45,9 @@ Screenshots show v40.2.5 running from source on Windows with entirely fictional 
 
 Visit [Releases](https://github.com/lizilaywer/PrivacyGuard/releases) and read the platform, architecture, checksums, and known issues for each artifact. Source and published binaries may have different versions. **The historical v40.2.3 Windows artifact must not be distributed.**
 
-[Download the v40.3.5 macOS portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.5) for Apple Silicon and macOS 14 or later. Unzip and open `PrivacyGuard.app`; Python is bundled. The app is ad-hoc signed, not notarized, and not compatible with Intel Macs. No new Windows portable build is included in this release. See the [current validation record](docs/current/STATUS.md) for tested workflows.
+[Download the v40.3.7 macOS portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) for Apple Silicon and macOS 14 or later. Unzip and open `PrivacyGuard.app`; Python is bundled. The app is ad-hoc signed, not notarized, and not compatible with Intel Macs. No Windows portable build is included in this release. See the [current validation record](docs/current/STATUS.md) for tested workflows.
 
-The hosted v40.3.5 build can show a `TypeError` after scanning. It was fixed in v40.3.6. The local v40.3.7 portable build adds PDF pinch, modifier-wheel zoom, and edge page-turn preferences in Advanced Settings.
+v40.3.7 fixes the post-scan `TypeError` in v40.3.5 and adds PDF pinch, modifier-wheel zoom, and edge page-turn preferences in Advanced Settings. Its Windows source also adapts to Ctrl-wheel and high-resolution wheel input.
 
 ### Run from source (64-bit Python 3.11)
 

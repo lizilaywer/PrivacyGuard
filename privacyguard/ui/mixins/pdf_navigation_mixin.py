@@ -4,7 +4,6 @@ import math
 import sys
 import time
 
-from PyQt6 import sip
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QInputDevice
 from PyQt6.QtWidgets import QApplication, QWidget
@@ -21,6 +20,7 @@ class PdfNavigationMixin:
         self._edge_input = Gesture()
         self._result_edge_input = Gesture()
         self._pending_preview_zoom = None
+        self._previous_page_end = None
         self._preview_zoom_timer = QTimer(self)
         self._preview_zoom_timer.setSingleShot(True)
         self._preview_zoom_timer.setInterval(24)
@@ -29,6 +29,7 @@ class PdfNavigationMixin:
     def _reset_pdf_navigation(self):
         self._preview_zoom_timer.stop()
         self._pending_preview_zoom = None
+        self._clear_previous_page_end()
         self._pinch_input.reset()
         self._wheel_zoom_input.reset()
         self._edge_input.reset()
@@ -45,6 +46,7 @@ class PdfNavigationMixin:
                 getattr(self, "_extract_active", False), getattr(self, "_crop_active", False))
 
     def _queue_preview_zoom(self, amount, *, relative, first, source):
+        self._clear_previous_page_end()
         context = self._preview_zoom_context()
         pending = self._pending_preview_zoom
         if pending is not None and pending[0] == context and pending[1] == source:
@@ -103,6 +105,7 @@ class PdfNavigationMixin:
             return False
         if self._preview_navigation_blocked():
             return True
+        self._clear_previous_page_end()
         pixels, angles = event.pixelDelta(), event.angleDelta()
         axis = pixels if not pixels.isNull() else angles
         phase = event.phase()
@@ -181,15 +184,23 @@ class PdfNavigationMixin:
             return True
         self.change_page(direction)
         if direction < 0 and not explicit:
-            doc, page = self.doc, self.current_page
-
-            def show_previous_end():
-                if (not sip.isdeleted(self) and self.doc is doc and self.current_page == page and not self.page_view_mode
-                        and not self._preview_navigation_blocked()):
-                    bar.setValue(bar.maximum())
-
-            QTimer.singleShot(0, show_previous_end)
+            self._previous_page_end = self._preview_zoom_context()
+            self._sync_previous_page_end()
         return True
+
+    def _clear_previous_page_end(self, *_args):
+        self._previous_page_end = None
+
+    def _sync_previous_page_end(self, *_range):
+        if self._previous_page_end is None:
+            return
+        if (self.current_ui_mode != "pdf" or self._preview_navigation_blocked()
+                or self._previous_page_end != self._preview_zoom_context()):
+            self._clear_previous_page_end()
+            return
+        # The previous page can change the scroll range after its layout settles.
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
 
     def _is_preview_zoom_modifier(self, modifiers):
         return (modifiers == Qt.KeyboardModifier.ControlModifier

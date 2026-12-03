@@ -10,7 +10,7 @@ import fitz
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PyQt6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox
+from PyQt6.QtWidgets import QAbstractSlider, QApplication, QFileDialog, QLabel, QMessageBox
 
 from main import MainWindow, ZOOM_MIN, ZOOM_MAX
 from privacyguard.ui.dialogs.settings_dialog import SettingsDialog
@@ -270,6 +270,11 @@ class PreviewInputTests(unittest.TestCase):
         QTest.qWait(40)
         self.assertEqual(self.window.current_page, 0)
         self.assertEqual(bar.value(), bar.maximum())
+        bar.setMaximum(bar.maximum() + 48)
+        self.assertEqual(bar.value(), bar.maximum())
+        bar.triggerAction(QAbstractSlider.SliderAction.SliderSingleStepSub)
+        bar.setMaximum(bar.maximum() + 48)
+        self.assertLess(bar.value(), bar.maximum())
 
     def test_windows_preserves_whole_mouse_notches_and_ctrl_zoom(self):
         self.window._pdf_navigation_platform = "win32"

@@ -2044,6 +2044,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         # 滚动区域
         self.scroll = PdfPreviewScrollArea(self._handle_pdf_wheel)
+        bar = self.scroll.verticalScrollBar()
+        bar.rangeChanged.connect(self._sync_previous_page_end)
+        bar.actionTriggered.connect(self._clear_previous_page_end)
+        bar.sliderPressed.connect(self._clear_previous_page_end)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
@@ -8917,6 +8921,7 @@ sudo dnf install antiword
 
     def change_page(self, delta):
         if not self.doc: return
+        self._clear_previous_page_end()
         step = 2 if self.dual_view else 1
         new_page = self.current_page + (delta * step)
         if new_page < 0: new_page = 0
@@ -8927,12 +8932,14 @@ sudo dnf install antiword
 
     def go_first(self):
         if not self.doc: return
+        self._clear_previous_page_end()
         self.current_page = 0
         self.render_view()
         self.scroll.verticalScrollBar().setValue(0)
 
     def go_last(self):
         if not self.doc: return
+        self._clear_previous_page_end()
         self.current_page = len(self.doc) - 1
         if self.dual_view and self.current_page % 2 != 0: self.current_page -= 1
         self.render_view()
