@@ -25,7 +25,7 @@ import sys
 import fitz
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_PDF = r"C:\Users\49144\Downloads\77777777777777111222333.pdf"
+DEFAULT_PDF = os.path.expanduser(r"~\Downloads\77777777777777111222333.pdf")
 REPORT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "person_name_eval_report.txt")
 

@@ -6,7 +6,7 @@ from reportlab.pdfgen import canvas
 
 def create_test_pdf():
     """创建包含测试数据的 PDF"""
-    output_file = "/Users/a49144/Desktop/临时coding/PrivacyApp/test_sample.pdf"
+    output_file = "/Users/<用户目录>/Desktop/临时coding/PrivacyApp/test_sample.pdf"
 
     c = canvas.Canvas(output_file, pagesize=A4)
     width, height = A4
