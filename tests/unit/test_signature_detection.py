@@ -4,7 +4,7 @@
 1. 红/粉手印合成用例（实心粉色椭圆 + 潦草笔画）应检出
 2. 黑色手印（复印件）：脊线纹理合成用例应检出（阈值170 + 大核 + holes门控）
 3. 防误报：灰色手写字（笔画不闭合，holes≈0）、纯文字行、实心黑块、空白页不应检出
-4. 真实 PDF 端到端（王珍民事：黑手印；文件存在时执行）
+4. 真实 PDF 端到端（本地黑手印样本；文件存在时执行）
 """
 import os
 import types
@@ -25,8 +25,8 @@ try:
 except ImportError:
     HAS_FITZ = False
 
-# 真实黑手印样本（用户案卷，存在时跑端到端）
-_WZ_PDF = r"c:\Users\49144\Desktop\2024-09-14王珍-非法经营-法院审理(一审)-——-——\1诉讼文书及证据材料\提取自王珍民事2024-11-25 10.26.pdf"
+# 真实黑手印样本不入库：用环境变量 PRIVACYGUARD_SIGNATURE_SAMPLE 指向本地文件
+_WZ_PDF = os.environ.get("PRIVACYGUARD_SIGNATURE_SAMPLE", "")
 
 
 def make_pink_fingerprint(size=300, center=(150, 150), rx=45, ry=55):
@@ -119,9 +119,9 @@ class TestSignatureDetection(unittest.TestCase):
         self.assertEqual(len(rects), 0)
 
     @unittest.skipUnless(HAS_FITZ and os.path.exists(_WZ_PDF),
-                         "王珍样本 PDF 不存在或 fitz 未安装")
+                         "本地手印样本不存在或 fitz 未安装")
     def test_real_pdf_black_fingerprint_detected(self):
-        """cp62: 真实复印件黑手印（王珍民事）端到端应检出且位置正确。"""
+        """cp62: 真实复印件黑手印（本地样本）端到端应检出且位置正确。"""
         doc = fitz.open(_WZ_PDF)
         pix = doc[0].get_pixmap(matrix=fitz.Matrix(1.5, 1.5))
         img = cv2.imdecode(np.frombuffer(pix.tobytes("png"), np.uint8), cv2.IMREAD_COLOR)

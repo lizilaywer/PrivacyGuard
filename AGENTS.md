@@ -273,7 +273,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 
 Current verified baseline: `418` 项（v37.8.11，Windows venv_win 实测，`scripts/run_regression.ps1` discover 全量）：
 
-- 项目根目录存在真实样本 `提取自诉讼文书卷三.pdf` 及王珍样本时：`418/418` 全绿。
+- 项目根目录存在真实样本 `提取自诉讼文书卷三.pdf` 及本地手印样本（路径由环境变量 `PRIVACYGUARD_SIGNATURE_SAMPLE` 指定，真实案卷一律不入库、不写进代码）时：`418/418` 全绿。
 - 真实样本缺失时（典型干净检出）：`416 passed + 2 skipped`（跳过
   `test_real_pdf_seals_detected` 与 `test_real_pdf_black_fingerprint_detected`；
   印章/签名端到端语义由仓库内合成样本用例在任何机器上兑付）。
