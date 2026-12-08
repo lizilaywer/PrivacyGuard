@@ -392,7 +392,7 @@ $ python3 -m py_compile main.py
 
 ## 附录：改进文件信息
 
-- **文件路径：** `/Users/a49144/Desktop/临时coding/PrivacyApp/main.py`
+- **文件路径：** `/Users/<用户目录>/Desktop/临时coding/PrivacyApp/main.py`
 - **原始大小：** 28,116 字节
 - **改进后：** 28,3xx 字节
 - **净增行数：** 约10行（主要是常量定义和错误处理）

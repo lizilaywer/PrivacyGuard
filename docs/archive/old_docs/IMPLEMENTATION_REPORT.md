@@ -5,7 +5,7 @@
 **项目名称**: PrivacyGuard 脱敏卫士
 **当前版本**: v22.1 - Viewport Filter
 **修复日期**: 2026-02-09
-**项目路径**: `/Users/a49144/Desktop/临时coding/PrivacyApp`
+**项目路径**: `/Users/<用户目录>/Desktop/临时coding/PrivacyApp`
 
 ---
 
@@ -77,7 +77,7 @@ def _handle_right_click(self, click_pos):
 
 ### 自动化测试结果 ✓
 ```bash
-cd /Users/a49144/Desktop/临时coding/PrivacyApp
+cd /Users/<用户目录>/Desktop/临时coding/PrivacyApp
 bash test.sh
 ```
 
@@ -180,7 +180,7 @@ bash test.sh
 3. 更新 CHANGELOG.md
 4. 重新打包应用：
    ```bash
-   cd /Users/a49144/Desktop/临时coding/PrivacyApp
+   cd /Users/<用户目录>/Desktop/临时coding/PrivacyApp
    source venv/bin/activate
    pyinstaller PrivacyGuard.spec
    ```
@@ -197,7 +197,7 @@ bash test.sh
 
 ### 快速启动命令
 ```bash
-cd /Users/a49144/Desktop/临时coding/PrivacyApp
+cd /Users/<用户目录>/Desktop/临时coding/PrivacyApp
 source venv/bin/activate
 python main.py
 ```

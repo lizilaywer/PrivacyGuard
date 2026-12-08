@@ -3,7 +3,7 @@
 ## 版本信息
 - **版本号**: v24.0
 - **更新日期**: 2025-02-11
-- **项目路径**: `/Users/a49144/Desktop/临时coding/PrivacyApp`
+- **项目路径**: `/Users/<用户目录>/Desktop/临时coding/PrivacyApp`
 
 ---
 

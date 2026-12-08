@@ -35,14 +35,14 @@ ps aux | grep "python.*main.py"
 
 ### 方式2：重启应用
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 pkill -f "python.*main.py"
 ./venv/bin/python main.py > app_debug.log 2>&1 &
 ```
 
 ### 查看实时日志
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 tail -f app_debug.log
 ```
 
@@ -91,7 +91,7 @@ tail -f app_debug.log
 
 **诊断命令：**
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 grep "eventFilter" app_debug.log
 grep "右键" app_debug.log
 ```

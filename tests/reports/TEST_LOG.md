@@ -1,6 +1,6 @@
 # PrivacyApp 测试记录
 
-**项目路径**: `/Users/a49144/Desktop/临时coding/PrivacyApp`  
+**项目路径**: `/Users/<用户目录>/Desktop/临时coding/PrivacyApp`  
 **当前版本**: v23.3
 
 ---

@@ -151,7 +151,7 @@ spacing = Theme.SPACING_MEDIUM  # 12
 
 ### 运行程序
 ```bash
-cd /Users/a49144/Desktop/临时coding/PrivacyApp
+cd /Users/<用户目录>/Desktop/临时coding/PrivacyApp
 python3 main.py
 ```
 

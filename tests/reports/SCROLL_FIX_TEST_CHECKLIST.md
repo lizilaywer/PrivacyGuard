@@ -27,7 +27,7 @@
 
 ### 1. 启动应用
 ```bash
-cd /Users/a49144/Desktop/临时coding/PrivacyApp
+cd /Users/<用户目录>/Desktop/临时coding/PrivacyApp
 source venv/bin/activate
 python main.py
 ```

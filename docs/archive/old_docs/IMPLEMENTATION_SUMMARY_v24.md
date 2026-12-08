@@ -1,7 +1,7 @@
 # Phase 3 实现总结 - .doc 格式支持
 
 ## 项目信息
-- **项目路径**: `/Users/a49144/Desktop/临时coding/PrivacyApp`
+- **项目路径**: `/Users/<用户目录>/Desktop/临时coding/PrivacyApp`
 - **版本**: 24.0 - .doc Format Support
 - **实现日期**: 2026-02-11
 

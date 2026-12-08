@@ -1,5 +1,18 @@
 # PrivacyGuard 脱敏卫士 - 开发日志
 
+## 2026-12-08 - v40.3.7 后续修正：配置回填与本机路径清理
+
+- `SimpleConfig` 加载后为缺失的新增配置键补默认值（`main.py` 的 `_CONFIG_BACKFILL_KEYS`，仅内存、不覆盖用户值）。修复老 `config.json` 升级后两套配置不一致、回归失败并卡住打包门禁的问题；CI 是干净检出，此前测不到该路径，现补 4 项单测。
+- 测试中的可选真实手印样本改由环境变量 `PRIVACYGUARD_SIGNATURE_SAMPLE` 指定；文档与旧脚本中的本机用户目录路径替换为占位符。
+
+## 2026-12-03 - v40.3.7：PDF 浏览与手势
+
+- 捏合缩放更温和并按累计手势合并渲染；高级设置新增「浏览与手势」；向上翻页停在上一页底部。Windows 适配 Ctrl 加滚轮与精密滚轮累积。详见 CHANGELOG。
+
+## 2026-12-02 - v40.3.6：扫描结束热修复
+
+- 修复 v40.3.5 在 PDF 智能脱敏、全文查找遮罩及 Word 替换结束后弹出 `TypeError`、任务状态未清空的问题；便携包自检覆盖连续重扫与导出。详见 CHANGELOG。
+
 ## 2026-12-02 - v40.3.5：导出与预览稳定性
 
 - PDF 编辑、复核与导出使用一致的区域坐标，保留原件版本保护和原子提交。导出分阶段刷新界面，不引入并发访问同一 PDF。
@@ -1970,7 +1983,7 @@ cp55 的 Luhn 校验把身份证号也误伤了——15 位和 18 位身份证�
 
 #### 正则收紧（3 处同步）
 
-[config.json](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json) / [main.py DEFAULT_RULES](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L188) / [privacyguard/utils/config.py DEFAULT_CONFIG](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py#L50-L57) 同步更新：
+[config.json](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json) / [main.py DEFAULT_RULES](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L188) / [privacyguard/utils/config.py DEFAULT_CONFIG](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py#L50-L57) 同步更新：
 
 - 18/15 位分支均加**省级前缀白名单**：`(?:1[1-5]|2[1-3]|3[1-7]|4[1-6]|5[0-4]|6[1-5])`
   - 11-15（京津冀晋蒙）/21-23（辽吉黑）/31-37（沪苏浙皖闽鲁）/41-46（豫鄂湘粤桂琼）/50-54（渝川黔滇藏）/61-65（陕甘青宁新）
@@ -1980,7 +1993,7 @@ cp55 的 Luhn 校验把身份证号也误伤了——15 位和 18 位身份证�
 
 #### 运行时自动迁移
 
-[main.py#L153-L182](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L153-L182) 新增 `_migrate_legacy_idcard_pattern(cfg)`：
+[main.py#L153-L182](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L153-L182) 新增 `_migrate_legacy_idcard_pattern(cfg)`：
 
 - 启动时检测 config.json 中的身份证号正则是否是旧宽松版本（与 `IDCARD_PATTERN_LEGACY` 常量比较）
 - 若是，自动替换为 V2 严格版本（`IDCARD_PATTERN_V2`）并写回 config.json
@@ -1988,7 +2001,7 @@ cp55 的 Luhn 校验把身份证号也误伤了——15 位和 18 位身份证�
 
 ### 验证
 
-新增 13 个测试用例到 [tests/unit/test_idcard_pattern_v2.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_idcard_pattern_v2.py)：
+新增 13 个测试用例到 [tests/unit/test_idcard_pattern_v2.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_idcard_pattern_v2.py)：
 
 | 类别 | 用例 | 期望 |
 |------|------|------|
@@ -2021,7 +2034,7 @@ cp55 的 Luhn 校验把身份证号也误伤了——15 位和 18 位身份证�
 
 **根因**：`_on_ocr_page_result` 仅在 OCR 全部完成后由 `_on_ocr_finished_safe` 调用 `render_view()` 重绘整个页面，过程中无中间状态更新。
 
-**修复**（[main.py#L12265-L12304](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L12265-L12304)）：
+**修复**（[main.py#L12265-L12304](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L12265-L12304)）：
 
 1. `_on_ocr_page_result` 改为原地更新 OCR 结果列表（`existing.clear()` + `existing.extend(deduped)`），保持 canvas 持有的 list 引用不变
 2. 新增 `_maybe_refresh_visible_page`，节流 300ms 刷新当前可见页 canvas（仅 `canvas.update()` 重绘遮罩层，不重画 pix 图），节约资源
@@ -2036,7 +2049,7 @@ cp55 的 Luhn 校验把身份证号也误伤了——15 位和 18 位身份证�
 
 每个 per-char rect 在下游生成 1 个独立遮罩，替换时各替换一次，导致"王小明→华子"最终变成"华子 华子 华子"。
 
-**修复**（[privacyguard/ocr/text_pdf.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py)）：
+**修复**（[privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py)）：
 
 新增 `_merge_adjacent_same_line_rects(hits, y_tolerance=2.0, gap_ratio=0.5)`：
 
@@ -2097,7 +2110,7 @@ cp45 修复后用户仍反馈：部分遮罩向左偏移、左右覆盖过多。
 
 ### 修复
 
-删除 B 档算法，C 档作为默认兜底（[privacyguard/workers/ocr_worker.py#L797-L801](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py#L797-L801)）：
+删除 B 档算法，C 档作为默认兜底（[privacyguard/workers/ocr_worker.py#L797-L801](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py#L797-L801)）：
 
 - A 档保留：段数 == 文本长度 → 直接取段（精确度最高）
 - B 档删除：段数近似但不等时的累计权重 + 线性插值（根因所在）
@@ -2167,7 +2180,7 @@ pdf_h += 2 * PAD_Y
 - 编译检查：`python -m compileall -q main.py privacyguard tests` → OK
 - 回归测试：venv_win 环境下 95 测试全部通过
 
-详见 [CHANGELOG.md cp45](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp45](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -2195,19 +2208,19 @@ v3.x API 与 v1.x **不兼容**，需适配：
 
 #### 修改清单
 
-- [privacyguard/ocr/rapidocr.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/rapidocr.py) — 重构 `recognize` 适配 v3.x `RapidOCROutput`，将 ndarray box 转 `list[list[float]]`，保留 v1.x 兼容分支
-- [privacyguard/utils/config.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py) — DEFAULT_CONFIG 与 config.json 同步（cp43 遗漏的 `custom_keyword_rules`、`manual_replace_prompt` 字段；`custom_keywords` `"人"`→`"卷\n执\n违"`；`default_level` `1.5`→`1.0`）
-- [tests/unit/test_app_config.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_app_config.py) — fallback 期望 `"37.7.6"` → `"0.0.0"`
-- [tests/unit/test_convergence.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_convergence.py) — `test_main_py_version_fallback_matches_current` 改为期望 fallback == `"0.0.0"`（对齐 cp41）
-- [tests/unit/test_config_alignment.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_config_alignment.py) — `default_level` 期望 `1.5` → `1.0`（与 config.json 对齐）
-- [main.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — OCR 错误提示文案 `pip install rapidocr-onnxruntime` → `pip install rapidocr`
-- [requirements.txt](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/requirements.txt) — `rapidocr-onnxruntime==1.2.3` → `rapidocr==3.9.2`
-- [verify_dependencies.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/scripts/verify_dependencies.py) — 模块检查项 `rapidocr_onnxruntime` → `rapidocr`
-- [PrivacyGuard.spec](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/macos/config/PrivacyGuard.spec) — `collect_all('rapidocr')`、hiddenimports
-- [PrivacyGuard_windows.spec](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/PrivacyGuard_windows.spec) — 同上
-- [PrivacyGuard_windows_v2.spec](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/PrivacyGuard_windows_v2.spec) — 手动文件收集逻辑 + hiddenimports
-- [test_ocr_api.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_ocr_api.py) — 导入路径 + skipTest 文案
-- [test_package_imports.py](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_package_imports.py) — mock 拦截包名 `rapidocr_onnxruntime` → `rapidocr`
+- [privacyguard/ocr/rapidocr.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/rapidocr.py) — 重构 `recognize` 适配 v3.x `RapidOCROutput`，将 ndarray box 转 `list[list[float]]`，保留 v1.x 兼容分支
+- [privacyguard/utils/config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py) — DEFAULT_CONFIG 与 config.json 同步（cp43 遗漏的 `custom_keyword_rules`、`manual_replace_prompt` 字段；`custom_keywords` `"人"`→`"卷\n执\n违"`；`default_level` `1.5`→`1.0`）
+- [tests/unit/test_app_config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_app_config.py) — fallback 期望 `"37.7.6"` → `"0.0.0"`
+- [tests/unit/test_convergence.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_convergence.py) — `test_main_py_version_fallback_matches_current` 改为期望 fallback == `"0.0.0"`（对齐 cp41）
+- [tests/unit/test_config_alignment.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_config_alignment.py) — `default_level` 期望 `1.5` → `1.0`（与 config.json 对齐）
+- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — OCR 错误提示文案 `pip install rapidocr-onnxruntime` → `pip install rapidocr`
+- [requirements.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/requirements.txt) — `rapidocr-onnxruntime==1.2.3` → `rapidocr==3.9.2`
+- [verify_dependencies.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/scripts/verify_dependencies.py) — 模块检查项 `rapidocr_onnxruntime` → `rapidocr`
+- [PrivacyGuard.spec](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/macos/config/PrivacyGuard.spec) — `collect_all('rapidocr')`、hiddenimports
+- [PrivacyGuard_windows.spec](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/PrivacyGuard_windows.spec) — 同上
+- [PrivacyGuard_windows_v2.spec](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/PrivacyGuard_windows_v2.spec) — 手动文件收集逻辑 + hiddenimports
+- [test_ocr_api.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_ocr_api.py) — 导入路径 + skipTest 文案
+- [test_package_imports.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_package_imports.py) — mock 拦截包名 `rapidocr_onnxruntime` → `rapidocr`
 
 #### 重大修复：整个文档被黑遮/白遮
 
@@ -2227,7 +2240,7 @@ v3.x API 与 v1.x **不兼容**，需适配：
 
 ### 回退方法
 
-见 [CHANGELOG.md cp44](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 回退方法段。
+见 [CHANGELOG.md cp44](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 回退方法段。
 
 ---
 
@@ -2259,7 +2272,7 @@ v3.x API 与 v1.x **不兼容**，需适配：
 
 ### 回退方案
 
-见 [CHANGELOG.md cp44-pre](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 回退方法段。
+见 [CHANGELOG.md cp44-pre](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 回退方法段。
 
 ---
 

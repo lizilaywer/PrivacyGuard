@@ -94,7 +94,7 @@
 
 ### 快速启动
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 ./venv/bin/python main.py 2>&1 | tee app_debug.log
 ```
 

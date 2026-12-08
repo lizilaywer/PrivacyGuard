@@ -3,7 +3,7 @@
 
 set -e
 
-APP_DIR="/Users/a49144/Desktop/临时coding/PrivacyApp"
+APP_DIR="/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 cd "$APP_DIR"
 
 # 颜色定义

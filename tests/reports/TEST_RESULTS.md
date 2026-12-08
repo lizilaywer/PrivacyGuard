@@ -1,7 +1,7 @@
 # PrivacyApp 测试执行结果
 
 **执行时间:** 2026-02-08
-**项目路径:** `/Users/a49144/Desktop/临时coding/PrivacyApp`
+**项目路径:** `/Users/<用户目录>/Desktop/临时coding/PrivacyApp`
 **Python 版本:** 3.11.14
 
 ---
@@ -63,7 +63,7 @@ Python 版本: 3.11.14
 ```
 状态: 通过
 应用: PrivacyGuard.app
-路径: /Users/a49144/Desktop/临时coding/PrivacyApp/dist/
+路径: /Users/<用户目录>/Desktop/临时coding/PrivacyApp/dist/
 ```
 
 ### 7. ✅ OCR 功能测试
@@ -93,7 +93,7 @@ OCR 引擎: RapidOCR
 
 ### 源码方式启动
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 source venv/bin/activate
 python main.py
 ```
@@ -109,11 +109,11 @@ Unknown property filter (Qt 警告,不影响功能)
 
 ### 打包应用启动
 ```bash
-open "/Users/a49144/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app"
+open "/Users/<用户目录>/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app"
 ```
 
 **结果:** ✅ 应用可用
-**包路径:** /Users/a49144/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app
+**包路径:** /Users/<用户目录>/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app
 
 ---
 
@@ -333,32 +333,32 @@ time python main.py
 
 ### 运行自动化测试
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 bash test.sh
 ```
 
 ### 启动应用 (源码)
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 source venv/bin/activate
 python main.py
 ```
 
 ### 启动应用 (打包)
 ```bash
-open "/Users/a49144/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app"
+open "/Users/<用户目录>/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app"
 ```
 
 ### 重新生成测试 PDF
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 source venv/bin/activate
 python create_test_pdf.py
 ```
 
 ### 查看 OCR 识别结果
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 source venv/bin/activate
 python test_ocr_api.py
 ```

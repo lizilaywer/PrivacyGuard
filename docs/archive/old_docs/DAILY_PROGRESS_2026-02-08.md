@@ -138,30 +138,30 @@ PrivacyApp/
 
 ### 启动应用 (源码)
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 ./venv/bin/python main.py 2>&1 | tee -a app_debug.log
 ```
 
 ### 启动应用 (打包)
 ```bash
-open "/Users/a49144/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app"
+open "/Users/<用户目录>/Desktop/临时coding/PrivacyApp/dist/PrivacyGuard.app"
 ```
 
 ### 运行自动化测试
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 bash test.sh
 ```
 
 ### 快速启动脚本
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 bash quick_test.sh
 ```
 
 ### 查看实时调试日志
 ```bash
-tail -f "/Users/a49144/Desktop/临时coding/PrivacyApp/app_debug.log"
+tail -f "/Users/<用户目录>/Desktop/临时coding/PrivacyApp/app_debug.log"
 ```
 
 ---
@@ -296,7 +296,7 @@ grep "DEBUG" app_debug.log
 
 3. **启动应用**
    ```bash
-   cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+   cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
    ./venv/bin/python main.py 2>&1 | tee -a app_debug.log &
    ```
 

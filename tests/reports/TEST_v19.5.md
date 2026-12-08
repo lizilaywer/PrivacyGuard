@@ -230,13 +230,13 @@ grep -n "filter:" main.py
 
 ### 查看实时日志
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 tail -f app_debug.log
 ```
 
 ### 重启应用
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 pkill -f "python.*main.py"
 sleep 1
 ./venv/bin/python main.py > app_debug.log 2>&1 &
@@ -244,7 +244,7 @@ sleep 1
 
 ### 搜索特定日志
 ```bash
-cd "/Users/a49144/Desktop/临时coding/PrivacyApp"
+cd "/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 grep "eventFilter" app_debug.log
 grep "右键" app_debug.log
 grep "删除" app_debug.log

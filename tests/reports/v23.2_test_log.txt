@@ -18,4 +18,4 @@
 - 重叠矩形: 已去重
 
 === 快捷启动 ===
-/Users/a49144/Desktop/临时coding/启动应用.sh
+/Users/<用户目录>/Desktop/临时coding/启动应用.sh

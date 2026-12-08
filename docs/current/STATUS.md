@@ -1,5 +1,10 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## v40.3.7 后续修正（2026-12-08）
+
+- 老 `config.json` 缺少 `ui.pdf_navigation` 时，`SimpleConfig` 加载后自动补默认值（仅内存、不覆盖用户值），两套配置系统对升级用户保持一致；今后新增嵌套配置键须登记到 `main.py` 的 `_CONFIG_BACKFILL_KEYS`。
+- 可选的真实手印样本改由环境变量 `PRIVACYGUARD_SIGNATURE_SAMPLE` 指定；仓库内不再出现本机账户路径。版本号不变，功能与 v40.3.7 一致。
+
 ## v40.3.7 PDF 浏览与手势（2026-12-03）
 
 - 「高级设置 → 浏览与手势」分别控制 PDF / 图片工作台的捏合、修饰键加滚轮缩放，以及页边自动翻页。减少默认捏合幅度，保留普通页内像素滚动、鼠标滚轮和快捷键。
@@ -370,7 +375,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
   冗余 import re / word_worker None 守卫 / doc_converter 悬空路径+antiword 消毒 / image_merge stream+取消
 - **P2 质量**：移除 SettingsDialog 调试 print / 移除 OCRWorker 初始化 print
 
-详见 [CHANGELOG.md v37.8.11](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.11](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -382,7 +387,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - **cp90** 清理使用痕迹：四类痕迹白名单安全清理，WebEngine 占用延迟启动清除
 - 核心回归 319→384 项全绿
 
-详见 [CHANGELOG.md v37.8.10](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.10](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -394,7 +399,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
   语义分组；取消 zoom/nav 强制同宽
 - 核心回归 311→319 项全绿（+test_undo_redo 8）
 
-详见 [CHANGELOG.md v37.8.9](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.9](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -406,7 +411,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
   自动滚动到命中行，2.4s 淡出
 - 核心回归 297→311 项全绿（+test_doc_search 14）
 
-详见 [CHANGELOG.md v37.8.8](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.8](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -419,7 +424,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
   画布字体回退栈；既有平台分支全部复核
 - 核心回归 297 项保持全绿
 
-详见 [CHANGELOG.md v37.8.7](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.7](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -430,7 +435,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
   全程可响应），旧缓存先出过渡帧；退出/重建守卫清队
 - 核心回归 297 项保持全绿
 
-详见 [CHANGELOG.md v37.8.6](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.6](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -454,7 +459,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 
 - **核心回归基线 297 项全绿**（258→297，+39 项）；PyMuPDF 加密端到端实测
 
-详见 [CHANGELOG.md v37.8.5](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.5](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -474,7 +479,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - **核心回归基线 258 项保持全绿**；手势/跨视图/范围选离屏冒烟 16 场景全过；
   备份 `backups/cp68_view_interaction_pre/`
 
-详见 [CHANGELOG.md v37.8.4](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.4](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -496,7 +501,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - 待真机验收：模式进出、列数缩放、页面操作及导出、网格内框选（完整 MainWindow
   离屏实例化为既有环境限制，已用组件级冒烟 + 真实 fitz 链路断言覆盖）
 
-详见 [CHANGELOG.md v37.8.3](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.3](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -519,7 +524,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 
 - 新增 6 项单测；**核心回归基线 211→217 项全绿**
 
-详见 [CHANGELOG.md v37.8.2](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.2](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -545,7 +550,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 
 - 新增 8 项单测；**核心回归基线 203→211 项全绿**；三种 doc_context 冒烟验证通过
 
-详见 [CHANGELOG.md v37.8.1](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.1](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -580,7 +585,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - config 对齐测试放宽 `scan.default_level`（运行时持久化的用户选择）
 - **核心回归 203 项全绿**；编译检查 main.py/privacyguard/tests 干净
 
-详见 [CHANGELOG.md v37.8.0](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md v37.8.0](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -600,7 +605,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - OCR box 宽度限制测试：13 passed
 - 全量回归：193 tests，180 passed / 6 skipped / 3 pre-existing failures（v2/v3 OCR 精度测试，与本次修复无关）/ 4 import errors（PyQt6-WebEngine 环境缺失）
 
-详见 [CHANGELOG.md cp58](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp58](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -617,7 +622,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - **公章识别准确率有待提高**：对标准红/蓝圆形印章识别良好，但对变形严重、颜色极淡、盖在复杂文字背景上的印章仍有漏检或误判。后续版本考虑引入深度学习模型。
 - **macOS 端虚拟环境依赖待更新**：`venvmac` 内仍为 `rapidocr-onnxruntime==1.2.3`（PP-OCRv4），需在 macOS 环境下升级到 `rapidocr==3.9.2`（PP-OCRv6）后重新打包。后续更换 macOS 系统后更新。
 
-详见 [CHANGELOG.md cp51-cp56](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp51-cp56](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -630,7 +635,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 3. **自动迁移** → `_migrate_legacy_idcard_pattern(cfg)` 启动时检测旧宽松正则并自动升级，已部署用户下次启动即生效
 4. **验证** → 13 个新增测试用例覆盖真实身份证号识别 + 各类误识别源排除
 
-详见 [CHANGELOG.md cp49](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp49](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -643,7 +648,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 
 以 `提取自诉讼证据卷.pdf` 3 页诊断验证：p0 7→5、p1 7→5、p2 3→1，与文本中"王小明"出现次数完全一致。
 
-详见 [CHANGELOG.md cp47/cp48](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp47/cp48](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -655,7 +660,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 2. **修复** → 删除 B 档，C 档（像素收紧权重估算，用 seg_block_width 含间隙）作为默认兜底；A 档（段数严格等于文本长度）保留
 3. **验证** → 以 `提取自诉讼证据卷.pdf` 自行测试 41 处命中，子串定位比例正确（15/18），跨页一致，偏移从 -60pt 降至 ±5pt 内
 
-详见 [CHANGELOG.md cp46](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp46](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -667,7 +672,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 2. **多层叠加遮罩** → `_deduplicate_rects` IoU 0.7→0.5 + 新增半重叠取并集合并
 3. **左右偏移** → `_detect_text_boundaries` mean>220 阈值 0.30→0.20，避免抗锯齿边缘误判
 
-详见 [CHANGELOG.md cp45](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp45](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -679,7 +684,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - **导入路径**: `from rapidocr import RapidOCR`
 - **API 返回结构**: `RapidOCROutput` 对象（`output.boxes / output.txts / output.scores`）
 - **回退备份**: `backups/pre_rapidocr_v3_upgrade_20260723/`（回退到 v1.2.3）
-- **回退方法**: 见 [CHANGELOG.md cp44](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md)
+- **回退方法**: 见 [CHANGELOG.md cp44](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md)
 
 ---
 
@@ -700,7 +705,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - `privacyguard/utils/config.py` DEFAULT_CONFIG 与 config.json 同步（cp43 遗漏的 custom_keyword_rules/manual_replace_prompt 字段、custom_keywords、default_level）
 - 修正 3 处过期测试期望（fallback=`0.0.0`、default_level=`1.0`，对齐 cp41 版本号统一来源）
 
-详见 [CHANGELOG.md cp44](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp44](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 
@@ -712,7 +717,7 @@ PDF/Word 导出成功弹窗新增"打开文档"按钮，一键用系统默认程
 - 记录当前导入路径、调用方式、API 返回结构
 - 提供回退步骤（还原代码 + 还原依赖）
 
-详见 [CHANGELOG.md cp44-pre](file:///c:/Users/49144/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
+详见 [CHANGELOG.md cp44-pre](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) 段。
 
 ---
 

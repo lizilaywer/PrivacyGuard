@@ -151,7 +151,7 @@ PyQt6                # GUI 框架
 
 ### 运行程序
 ```bash
-cd /Users/a49144/Desktop/临时coding/PrivacyApp
+cd /Users/<用户目录>/Desktop/临时coding/PrivacyApp
 python3 main.py
 ```
 
@@ -186,7 +186,7 @@ python3 main.py
 
 ## 联系方式
 
-**项目路径**: `/Users/a49144/Desktop/临时coding/PrivacyApp`
+**项目路径**: `/Users/<用户目录>/Desktop/临时coding/PrivacyApp`
 
 **备份策略**: 每次重大修改前自动备份
 

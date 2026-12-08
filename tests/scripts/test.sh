@@ -14,7 +14,7 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
-APP_DIR="/Users/a49144/Desktop/临时coding/PrivacyApp"
+APP_DIR="/Users/<用户目录>/Desktop/临时coding/PrivacyApp"
 TEST_RESULT=0
 
 # 进入项目目录
