@@ -8,7 +8,7 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.3.7
-**Last Updated**: 2026-11-22
+**Last Updated**: 2026-12-08
 **Status**: 后续稳健升级已接入：PDF 隐藏部件清点/显式净化/纯图导出，Word 共用 XML 内容映射，位置复核与草稿，模板及逐文件计划，正则进程超时，本页补查和混合页搜索。发布验证与剩余边界见 docs/current/UPGRADE_COMPLETION_20261119.md。OCR 字符候选仍默认关闭；3.10.0 试验未证实识别收益，保留原版本与模型；v40.2.3 Windows 包仍不可分发。
 
 PrivacyGuard is a Python + PyQt6 desktop application for intelligent redaction of PDF and Word documents.
@@ -160,6 +160,10 @@ assets/icons/ — SVG 图标（undo/redo/search/bookmark/lock/page_rotate/page_i
 - Do not assume `ConfigManager` is the active runtime path unless you have explicitly switched the app over
 - `config.json` is local runtime config (git-ignored); repo keeps `config.json.template` only,
   and `SimpleConfig` initializes `config.json` from the template on first start
+- `SimpleConfig` 只读文件里已有的键，而 `ConfigManager` 会合并 `DEFAULT_CONFIG`。**新增嵌套配置键时，
+  必须同时登记到 `main.py` 的 `_CONFIG_BACKFILL_KEYS`**（启动时只补缺失、不覆盖用户值）；
+  否则老用户升级后两套配置不一致，`test_config_alignment` 失败并卡住打包门禁——
+  CI 是干净检出（无 config.json），测不到这条升级路径
 
 ### OCR dependency behavior (懒加载 OCR)
 
@@ -206,6 +210,9 @@ interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/pytho
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
 当前回归为 730 discovered / 728 passed / 2 skipped，下方旧版本数字仅作历史记录。
+Windows `venv_win` 实测（2026-12-08，v40.3.7 源码）：896 discovered / 893 passed / 3 skipped
+（2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
+没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
 
 ### Run app
 

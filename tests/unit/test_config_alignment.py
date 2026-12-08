@@ -222,6 +222,94 @@ class TestConfigAlignment(unittest.TestCase):
             "SimpleConfig.set() persist 应默认为 True")
 
 
+class TestConfigBackfill(unittest.TestCase):
+    """老 config.json 缺少新增嵌套键时的回填（v40.3.7 起 ui.pdf_navigation）。
+
+    CI 是干净检出，配置从模板生成，测不到升级路径；这里用一份不含新键的旧式文件
+    固化该路径：SimpleConfig 与 ConfigManager 读同一旧文件时也应一致。
+    """
+
+    def test_registered_keys_have_defaults(self):
+        """登记到回填清单的键必须能在 DEFAULT_CONFIG 中找到，防止登记写错却静默跳过。"""
+        import main
+        self.assertTrue(main._CONFIG_BACKFILL_KEYS)
+        for key in main._CONFIG_BACKFILL_KEYS:
+            with self.subTest(key=key):
+                self.assertIsNotNone(main._default_for(key))
+                self.assertIn(".", key)
+
+    @staticmethod
+    def _drop_last(cfg, dotted_key):
+        parts = dotted_key.split(".")
+        cfg.get(".".join(parts[:-1])).pop(parts[-1])
+
+    def test_loading_old_style_file_backfills_missing_key_in_memory(self):
+        import tempfile
+        import main
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "config.json"
+            old_style = {"ui": {"theme": "auto", "show_tips": True}, "redaction": {}}
+            path.write_text(json.dumps(old_style, ensure_ascii=False), encoding="utf-8")
+            cfg = SimpleConfig(str(path))
+            for key in main._CONFIG_BACKFILL_KEYS:
+                with self.subTest(key=key):
+                    self.assertEqual(cfg.get(key), main._default_for(key), "加载旧式文件后应补上默认值")
+                    cfg.get(key)["__probe__"] = True  # 回填的是深拷贝：改动配置不得串回默认值
+                    self.assertNotIn("__probe__", main._default_for(key))
+            self.assertEqual(cfg.get("ui.theme"), "auto", "已有值不得被改动")
+            self.assertEqual(cfg.get("ui.show_tips"), True)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), old_style,
+                             "回填只写内存，不得改动用户磁盘上的文件")
+
+    def test_backfill_helper_only_fills_gaps(self):
+        import tempfile
+        import main
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "config.json"
+            path.write_text(json.dumps({"ui": {"theme": "auto"}}), encoding="utf-8")
+            cfg = SimpleConfig(str(path))
+            for key in main._CONFIG_BACKFILL_KEYS:
+                with self.subTest(key=key):
+                    self._drop_last(cfg, key)  # 模拟尚未回填
+                    self.assertIsNone(cfg.get(key), "前置条件：键已移除")
+                    self.assertTrue(main._ensure_config_key(cfg, key, main._default_for(key)))
+                    self.assertFalse(main._ensure_config_key(cfg, key, main._default_for(key)), "重复回填应是无操作")
+            self.assertFalse(main._ensure_config_key(None, "ui.pdf_navigation", {}), "无配置对象时安全返回")
+            self.assertFalse(main._ensure_config_key(cfg, "ui.__missing__", None), "无默认值时不写入")
+
+    def test_user_value_is_never_overwritten(self):
+        import tempfile
+        import main
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "config.json"
+            path.write_text(json.dumps({"ui": {"pdf_navigation": {"edge": "off"}}}), encoding="utf-8")
+            cfg = SimpleConfig(str(path))
+            self.assertFalse(main._ensure_config_key(cfg, "ui.pdf_navigation", main._default_for("ui.pdf_navigation")))
+            self.assertEqual(cfg.get("ui.pdf_navigation"), {"edge": "off"})
+
+    def test_old_style_file_stays_aligned_with_config_manager(self):
+        """升级路径：老 config.json 没有新增键时，两套配置系统读同一文件应仍然一致。"""
+        import tempfile
+        import main
+
+        class LocalConfigManager(ConfigManager):
+            _instance = None
+
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "config.json"
+            path.write_text(json.dumps({"ui": {"theme": "auto", "animation_enabled": True, "show_tips": True}}),
+                            encoding="utf-8")
+            cfg = SimpleConfig(str(path))
+            LocalConfigManager._instance = None
+            manager = LocalConfigManager(str(path))
+            on_disk = json.loads(path.read_text(encoding="utf-8"))
+            for key in main._CONFIG_BACKFILL_KEYS:
+                with self.subTest(key=key):
+                    section = key.split(".")[0]
+                    self.assertNotIn(key.split(".")[-1], on_disk[section], "前置条件：旧式文件不含该键")
+                    self.assertEqual(cfg.get(section), manager.get(section))
+
+
 class TestVersionSource(unittest.TestCase):
     """验证版本来源唯一性。"""
 

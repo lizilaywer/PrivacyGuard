@@ -10,6 +10,7 @@ import re
 import cv2
 import numpy as np
 import time
+import copy  # v40.3.7: 配置回填时深拷贝默认值
 import shutil
 import threading  # v36.5: 线程锁支持
 import atexit  # v36.2: 用于确保临时文件清理
@@ -30,6 +31,7 @@ from privacyguard.utils.app_paths import default_config_path, resource_root
 from privacyguard.utils.document_source import SourceRevision
 from privacyguard.utils.export_transaction import ExportValidationError
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
+from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的默认值来源
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
@@ -81,6 +83,48 @@ def read_app_version():
     except OSError:
         return "0.0.0"
 
+# v40.3.7: 新增嵌套配置键回填。SimpleConfig 只读 config.json 里已有的内容，而
+# ConfigManager 会合并 DEFAULT_CONFIG；老用户的配置文件没有新键时两套配置系统对不上
+# （tests/unit/test_config_alignment.py 在升级路径上失败，并卡住打包门禁——CI 是干净
+# 检出，测不到）。参照 cp135 _ensure_preset_rule 的惯例：加载时只补缺失、不覆盖用户
+# 已有值；仅写内存，用户保存设置时自然落盘。以后新增嵌套配置键，登记到这里。
+_CONFIG_BACKFILL_KEYS = ("ui.pdf_navigation",)
+
+
+def _default_for(dotted_key):
+    """按点分路径取 DEFAULT_CONFIG 中的默认值；路径不存在返回 None。"""
+    node = DEFAULT_CONFIG
+    for part in dotted_key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def _ensure_config_key(cfg, dotted_key, value):
+    """向老 config.json 回填新增配置键（仅内存，不写盘）。已有值不覆盖。
+
+    Args:
+        cfg: SimpleConfig 实例
+        dotted_key: 点分配置键
+        value: 回填的默认值（深拷贝后写入）
+
+    Returns:
+        bool: 是否执行了回填
+    """
+    if not cfg or value is None:
+        return False
+    try:
+        if cfg.get(dotted_key) is not None:
+            return False
+        cfg.set(dotted_key, copy.deepcopy(value), persist=False)
+        logger.info("[配置迁移] 已回填配置键 %s", dotted_key)
+        return True
+    except Exception as e:
+        logger.error("[配置迁移] 回填配置键 %s 失败: %s", dotted_key, type(e).__name__)
+        return False
+
+
 class SimpleConfig:
     """简化配置管理器 - 直接从 config.json 读取"""
 
@@ -99,6 +143,12 @@ class SimpleConfig:
                     self._config = json.load(f)
         except (OSError, IOError, json.JSONDecodeError) as e:
             logger.error("[配置系统] 加载配置失败: %s", e)
+        self._backfill_missing_keys()
+
+    def _backfill_missing_keys(self):
+        """v40.3.7: 加载后为缺失的新增配置键补默认值（见 _CONFIG_BACKFILL_KEYS）。"""
+        for dotted_key in _CONFIG_BACKFILL_KEYS:
+            _ensure_config_key(self, dotted_key, _default_for(dotted_key))
 
     def _init_from_template(self):
         """config.json 缺失时从 config.json.template 生成本地配置
