@@ -14,7 +14,7 @@
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20macOS-526479)](#下载与运行)
 [![Stars](https://img.shields.io/github/stars/lizilaywer/PrivacyGuard?style=social)](https://github.com/lizilaywer/PrivacyGuard/stargazers)
 
-[下载与运行](#下载与运行) · [功能一览](#功能一览) · [使用手册](user-guides/用户使用手册.md) · [English](README_EN.md) · [反馈问题](https://github.com/lizilaywer/PrivacyGuard/issues)
+[官网](https://lizilaywer.github.io/privacyguard-site/) · [下载与运行](#下载与运行) · [功能一览](#功能一览) · [使用手册](user-guides/用户使用手册.md) · [English](README_EN.md) · [反馈问题](https://github.com/lizilaywer/PrivacyGuard/issues)
 
 </div>
 
@@ -80,11 +80,14 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 ### 直接使用
 
-前往 **[GitHub Releases](https://github.com/lizilaywer/PrivacyGuard/releases)**，按发布说明选择平台和版本。源码版本与已上传便携包可能不同，请核对发布页中的版本、架构、校验值和已知问题。
+**官网：<https://lizilaywer.github.io/privacyguard-site/>。** [官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html)汇总了两个平台的安装包、SHA-256 校验值、macOS 首次打开步骤和国内网盘线路；访问 GitHub 较慢时可以从那里下载。
 
-- **macOS**：[下载 v40.3.7 便携版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7)。适用于 Apple Silicon 和 macOS 14 或更新版本，解压后双击 `PrivacyGuard.app`，无需安装 Python。应用采用 ad-hoc 签名，未公证。
-- v40.3.7 已修复 v40.3.5 的扫描结束 `TypeError`，并支持在「高级设置 → 浏览与手势」调节 PDF 捏合、滚轮缩放和页边翻页。
-- **Windows**：v40.3.7 源码已适配 Ctrl 加滚轮和精密滚轮，此次未发布 Windows 便携包。历史 **v40.2.3 Windows 包不可分发**，请勿使用或转发。验收范围见 [当前状态](docs/current/STATUS.md)。
+也可以直接前往 **[GitHub Releases](https://github.com/lizilaywer/PrivacyGuard/releases)**，按发布说明选择平台和版本。源码版本与已上传便携包可能不同，请核对发布页中的版本、架构、校验值和已知问题。
+
+- **Windows**：[下载 v40.3.7 便携版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows)。解压后运行 `PrivacyGuard\PrivacyGuard.exe`，无需安装 Python。
+- **macOS**：[下载 v40.3.7 便携版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7)。适用于 Apple Silicon 和 macOS 14 或更新版本，解压后双击 `PrivacyGuard.app`，无需安装 Python。应用采用 ad-hoc 签名，未公证；首次打开会被系统拦下，需要到「系统设置 → 隐私与安全性」点「仍要打开」，步骤见[官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)。
+- v40.3.7 已修复 v40.3.5 的扫描结束 `TypeError`，并支持在「高级设置 → 浏览与手势」调节 PDF 捏合、滚轮缩放和页边翻页；Windows 上为 Ctrl 加滚轮缩放，并适配了精密滚轮。
+- 历史 **v40.2.3 Windows 包不可分发**，请勿使用或转发。验收范围见 [当前状态](docs/current/STATUS.md)。
 - v40.3.0 源码、便携候选包与平台验证状态见 [升级验收记录](docs/current/UPGRADE_COMPLETION_20261119.md)；只有通过原生验证的包才可分发，BuildKit 是源码资料包。
 
 ### 从源码运行（Python 3.11，64 位）

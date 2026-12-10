@@ -12,7 +12,7 @@ Built by a practicing lawyer in China, with AI assistance, for everyday document
 [![Version](https://img.shields.io/badge/version-40.3.7-167d89)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
+[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -45,7 +45,11 @@ Screenshots show v40.2.5 running from source on Windows with entirely fictional 
 
 Visit [Releases](https://github.com/lizilaywer/PrivacyGuard/releases) and read the platform, architecture, checksums, and known issues for each artifact. Source and published binaries may have different versions. **The historical v40.2.3 Windows artifact must not be distributed.**
 
-[Download the v40.3.7 macOS portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) for Apple Silicon and macOS 14 or later. Unzip and open `PrivacyGuard.app`; Python is bundled. The app is ad-hoc signed, not notarized, and not compatible with Intel Macs. No Windows portable build is included in this release. See the [current validation record](docs/current/STATUS.md) for tested workflows.
+Website (Chinese): <https://lizilaywer.github.io/privacyguard-site/>. Its [download page](https://lizilaywer.github.io/privacyguard-site/download.html) lists both installers with SHA-256 checksums, the first-launch steps for macOS, and a mirror download for mainland China.
+
+[Download the v40.3.7 Windows portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows). Unzip and run `PrivacyGuard\PrivacyGuard.exe`; Python is bundled.
+
+[Download the v40.3.7 macOS portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) for Apple Silicon and macOS 14 or later. Unzip and open `PrivacyGuard.app`; Python is bundled. The app is ad-hoc signed, not notarized, and not compatible with Intel Macs. macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. See the [current validation record](docs/current/STATUS.md) for tested workflows.
 
 v40.3.7 fixes the post-scan `TypeError` in v40.3.5 and adds PDF pinch, modifier-wheel zoom, and edge page-turn preferences in Advanced Settings. Its Windows source also adapts to Ctrl-wheel and high-resolution wheel input.
 
