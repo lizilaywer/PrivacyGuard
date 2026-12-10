@@ -1,5 +1,14 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## v40.3.7 Windows 便携版发布（2026-12-09）
+
+- Windows 便携版以独立标签 **`v40.3.7-windows`** 发布（[发布页](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows)）。版本号仍是 40.3.7；v40.3.7 在 GitHub 上是不可变发布，无法补附件，所以另起标签，且未标为最新版（「最新版」仍是 v40.3.7 的 macOS 包）。该发布同样不可变更，发现问题时需另起标签。
+- **与 macOS 版的差异**：包基于提交 `adb1169` 构建。与 v40.3.7 标签（`c28aa80`）相比，运行时代码只有 `main.py` 多一处修复——加载较旧的 `config.json` 时自动补齐新增的嵌套设置项（见下一节）；`privacyguard/`、`assets/`、依赖声明和版本号没有改动。
+- 附件 `PrivacyGuard-v40.3.7-Windows-Portable.zip`：375,463,980 字节，SHA-256 `000fef7ac7dccbac3e60dc346f52f37c2d9f976fc3f3ce99beb56ae12cda702d`，另附同名 `.sha256` 文件。解压后顶层为 `PrivacyGuard` 文件夹（5,222 个条目），运行其中的 `PrivacyGuard.exe`，无需安装 Python。
+- 系统要求 Windows 10 / 11（64 位），实测环境为 Windows 11，未在 Windows 10 实测。可执行文件没有数字签名，下载后首次运行可能出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
+- **验证**：2026-12-08 至 12-09 交付前，在干净环境、真实窗口加显卡、旧配置、中文带空格路径等条件下，解压后的内置自检均为 15 项通过；正常启动可出主窗口，退出码为 0。2026-12-10 复核：附件字节数和 SHA-256 与 GitHub 记录一致，ZIP 完整性检查通过，实测副本中的 `PrivacyGuard.exe`、版本文件与附件相同，离屏自检 15 项通过。
+- **仍未确认**：Windows 10 / 11 真机上的触控板手感（同 v40.3.7 一节）。
+
 ## v40.3.7 后续修正（2026-12-08）
 
 - 老 `config.json` 缺少 `ui.pdf_navigation` 时，`SimpleConfig` 加载后自动补默认值（仅内存、不覆盖用户值），两套配置系统对升级用户保持一致；今后新增嵌套配置键须登记到 `main.py` 的 `_CONFIG_BACKFILL_KEYS`。

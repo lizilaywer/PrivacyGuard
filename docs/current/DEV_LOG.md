@@ -1,5 +1,10 @@
 # PrivacyGuard 脱敏卫士 - 开发日志
 
+## 2026-12-09 - v40.3.7 Windows 便携版发布
+
+- Windows x64 便携包由 `packaging/windows/scripts/build_portable.py` 构建；构建门禁要求 onnxruntime 与 `requirements.txt` 的锁定版本一致。解压后运行内置自检（15 项），并从打包产物的字节码确认包含 12-08 的配置回填修复。
+- v40.3.7 是不可变发布，改以 `v40.3.7-windows` 标签单独发布（目标提交 `adb1169`，不标为最新版）。12-10 复核了附件校验值、完整性与解压自检，并补记本条与 `STATUS.md`。详见 CHANGELOG 与 `docs/current/STATUS.md`。
+
 ## 2026-12-08 - v40.3.7 后续修正：配置回填与本机路径清理
 
 - `SimpleConfig` 加载后为缺失的新增配置键补默认值（`main.py` 的 `_CONFIG_BACKFILL_KEYS`，仅内存、不覆盖用户值）。修复老 `config.json` 升级后两套配置不一致、回归失败并卡住打包门禁的问题；CI 是干净检出，此前测不到该路径，现补 4 项单测。
