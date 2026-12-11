@@ -29,7 +29,7 @@
 - 全部源文件（`.py` / `.js` / `.css`）开头加上统一的版权声明。新增 `scripts/license_headers.py`（`check` / `apply`）负责补齐；`tests/unit/test_license_notices.py` 守护声明、`NOTICE`、首页署名和打包清单，缺任何一项回归即失败。
 - 首页「开发者与支持」卡片显示「开源许可 GPL-3.0」链接和版权人署名；软件包补上 `__license__`、`__copyright__` 元数据。
 - Windows 便携包随包带 `NOTICE`，构建校验缺 `LICENSE` 或 `NOTICE` 即失败。macOS 打包此前不带许可证文件，现把两者放进 `Contents/Resources/` 并校验。可执行文件的版本资源写入版权人与许可说明。
-- 附加条款适用于本次更新及之后的版本；已发布的版本仍只按自带的 `LICENSE`。Windows 回归 907 项（904 通过，3 跳过）。
+- 附加条款适用于本次更新及之后的版本；已发布的版本仍只按自带的 `LICENSE`。Windows 回归 908 项（905 通过，3 跳过）。
 
 ## [v40.3.6] - 2026-12-02：扫描结束热修复
 

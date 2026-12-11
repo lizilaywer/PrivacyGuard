@@ -12,8 +12,10 @@
 """
 
 import codecs
+import contextlib
 import hashlib
 import importlib.util
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,8 +49,9 @@ class TestLicenseNotices(unittest.TestCase):
         self.assertGreater(len(files), 150)
 
     def test_license_text_is_the_unmodified_gpl_v3(self):
-        digest = hashlib.sha256((ROOT / "LICENSE").read_bytes()).hexdigest()
-        self.assertEqual(digest, GPL_V3_SHA256)
+        # 干净检出时 Git 可能把换行符转成 CRLF，所以按换行统一成 LF 之后的文字内容来比
+        text = (ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(hashlib.sha256(text).hexdigest(), GPL_V3_SHA256)
 
     def test_notice_states_the_additional_terms(self):
         text = _read("NOTICE")
@@ -142,6 +145,18 @@ class TestHeaderTool(unittest.TestCase):
         self.assertEqual((self.root / "tests/_diag_probe.py").read_bytes(), b"import os\n")
         self.assertEqual((self.root / "tests/__pycache__/x.py").read_bytes(), b"x = 1\n")
         self.assertEqual((self.root / "README.md").read_bytes(), b"# readme\n")
+
+    def test_messages_survive_a_console_that_cannot_show_chinese(self):
+        # 英文版 Windows 的命令行默认编码（cp1252）写不出中文，CI 的 Windows 环境就是这样
+        sink = io.BytesIO()
+        stream = io.TextIOWrapper(sink, encoding="cp1252")
+        with contextlib.redirect_stdout(stream):
+            self.assertEqual(self.tool.process(self.root, True), [])
+        stream.flush()
+        output = sink.getvalue().decode("cp1252")
+        stream.detach()
+        self.assertIn("main.py", output)
+        self.assertIn("\\u5df2\\u52a0\\u58f0\\u660e", output)  # “已加声明”的转义写法
 
 
 if __name__ == "__main__":

@@ -70,6 +70,14 @@ def with_notice(data, suffix):
     return data[:offset] + header_bytes(suffix, line_ending(body)) + data[offset:]
 
 
+def say(text):
+    """打印提示。命令行的编码写不出中文时（例如英文版 Windows 的 cp1252），退回到转义写法，不要崩溃。"""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        print(text.encode("ascii", "backslashreplace").decode("ascii"))
+
+
 def process(root, apply):
     """检查（apply=False）或补齐（apply=True）。返回仍然缺声明的文件（相对路径）。"""
     root = Path(root)
@@ -80,28 +88,28 @@ def process(root, apply):
             if has_required_notice(data.decode("utf-8")):
                 continue
         except UnicodeDecodeError:
-            print(f"[编码不是 UTF-8，需要手工处理] {path.relative_to(root)}")
+            say(f"[编码不是 UTF-8，需要手工处理] {path.relative_to(root)}")
             outstanding.append(path.relative_to(root))
             continue
         if not apply:
             outstanding.append(path.relative_to(root))
             continue
         path.write_bytes(with_notice(data, path.suffix))
-        print(f"[已加声明] {path.relative_to(root)}")
+        say(f"[已加声明] {path.relative_to(root)}")
     return outstanding
 
 
 def main(argv):
     apply = argv[1:] == ["apply"]
     if argv[1:] not in ([], ["check"], ["apply"]):
-        print(__doc__)
+        say(__doc__)
         return 2
     outstanding = process(ROOT, apply)
     if outstanding:
-        print(f"\n有 {len(outstanding)} 个文件缺版权声明：" + "".join(f"\n  {path}" for path in outstanding))
-        print("运行 python scripts/license_headers.py apply 可以补上。")
+        say(f"\n有 {len(outstanding)} 个文件缺版权声明：" + "".join(f"\n  {path}" for path in outstanding))
+        say("运行 python scripts/license_headers.py apply 可以补上。")
         return 1
-    print("所有代码文件都带着版权声明。")
+    say("所有代码文件都带着版权声明。")
     return 0
 
 

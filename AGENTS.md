@@ -225,9 +225,13 @@ interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/pytho
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
 当前回归为 730 discovered / 728 passed / 2 skipped，下方旧版本数字仅作历史记录。
-Windows `venv_win` 实测（2026-12-11，v40.3.7 源码加署名强化）：907 discovered / 904 passed / 3 skipped
+Windows `venv_win` 实测（2026-12-11，v40.3.7 源码加署名强化）：908 discovered / 905 passed / 3 skipped
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
+**反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
+检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
+`PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
+得到一份干净检出再跑回归。
 
 ### Run app
 
