@@ -1,3 +1,9 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
 import sys
 if "--pg-regex-worker" in sys.argv:
     from privacyguard.utils.regex_service import run_service
@@ -28,6 +34,7 @@ from privacyguard.utils.logger import init_logging, get_logger, _resolve_log_dir
 logger = get_logger("main")
 from privacyguard.utils.temp_manager import TempFileManager
 from privacyguard.utils.app_paths import default_config_path, resource_root
+from privacyguard.utils.license_notice import COPYRIGHT_HOLDER, COPYRIGHT_YEAR, NOTICE_URL
 from privacyguard.utils.document_source import SourceRevision
 from privacyguard.utils.export_transaction import ExportValidationError
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
@@ -2345,6 +2352,19 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.lbl_idle_support_note = QLabel("遇到问题、想看手册或支持更新，都可以直接从这里进入。")
         self.lbl_idle_support_note.setObjectName("idleSupportNote")
         self.lbl_idle_support_note.setWordWrap(True)
+        # 许可署名：NOTICE 第 1 条要求保留的署名，改版首页时不要删
+        self.lbl_idle_license_link = QLabel(f"<a href='{NOTICE_URL}'>开源许可 GPL-3.0</a>")
+        self.lbl_idle_license_link.setObjectName("idleSupportLicenseLink")
+        self.lbl_idle_license_link.setTextFormat(Qt.TextFormat.RichText)
+        self.lbl_idle_license_link.setOpenExternalLinks(True)
+        self.lbl_idle_license = QLabel(f"© {COPYRIGHT_YEAR} {COPYRIGHT_HOLDER}")
+        self.lbl_idle_license.setObjectName("idleSupportLicense")
+        self.idle_license_layout = QHBoxLayout()
+        self.idle_license_layout.setContentsMargins(0, 0, 0, 0)
+        self.idle_license_layout.setSpacing(6)
+        self.idle_license_layout.addWidget(self.lbl_idle_license_link)
+        self.idle_license_layout.addWidget(self.lbl_idle_license)
+        self.idle_license_layout.addStretch(1)
         idle_support_actions_layout = QGridLayout()
         idle_support_actions_layout.setContentsMargins(0, 0, 0, 0)
         idle_support_actions_layout.setHorizontalSpacing(8)
@@ -2372,6 +2392,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         idle_support_left_layout.addWidget(self.lbl_idle_support_meta)
         idle_support_left_layout.addWidget(self.lbl_idle_support_email)
         idle_support_left_layout.addWidget(self.lbl_idle_support_note)
+        idle_support_left_layout.addLayout(self.idle_license_layout)
         idle_support_left_layout.addStretch(1)
         idle_support_left_layout.addLayout(idle_support_actions_layout)
 
@@ -3438,6 +3459,22 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     padding: 0;
                 }}
                 QLabel#idleSupportNote {{
+                    color: {theme["text_secondary"]};
+                    font-size: 11px;
+                    line-height: 1.6;
+                    background-color: transparent;
+                    border: none;
+                    padding: 0;
+                }}
+                QLabel#idleSupportLicenseLink {{
+                    color: {theme["primary"]};
+                    font-size: 11px;
+                    font-weight: 600;
+                    background-color: transparent;
+                    border: none;
+                    padding: 0;
+                }}
+                QLabel#idleSupportLicense {{
                     color: {theme["text_secondary"]};
                     font-size: 11px;
                     line-height: 1.6;

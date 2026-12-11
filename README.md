@@ -162,4 +162,14 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 
 </details>
 
-基于 [GNU GPL v3](LICENSE) 开源。分发与修改请遵守许可证。
+## 许可与署名
+
+PrivacyGuard 以 [GNU GPL v3](LICENSE)（仅第 3 版）授权，开发者与版权人是**汪立律师**。任何人都可以免费使用、修改和再分发；GPL-3.0 不禁止商业使用，商业性的使用和分发同样要满足下面的条件：
+
+- 保留每个源文件开头的版权声明和 [NOTICE](NOTICE)；
+- 修改过的版本写明“基于 PrivacyGuard 脱敏卫士修改”，说明改了什么，并按 GPL-3.0 提供完整源码；
+- 修改版使用不同的名称和图标，不沿用“脱敏卫士 / PrivacyGuard”的品牌，除非取得书面许可。
+
+署名、来源和名称这三条依据 GPL 第 7 条加入，全文见 [NOTICE](NOTICE)，其中也列出了本软件用到的第三方组件及其许可证。
+
+如果借鉴了本软件的功能设计、界面或文档，希望（不是要求）在说明中注明出处。

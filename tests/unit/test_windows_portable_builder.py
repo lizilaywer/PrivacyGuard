@@ -1,3 +1,9 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
 """Cross-platform checks for Windows packaging gates, using synthetic PE headers."""
 
 import hashlib
@@ -45,11 +51,20 @@ class TestWindowsPortableBuilder(unittest.TestCase):
         for name in ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx",
                      "ch_ppocr_mobile_v2.0_cls_mobile.onnx"):
             (self.internal / name).write_bytes(b"synthetic model")
+        for name in ("LICENSE", "NOTICE"):
+            (self.app / name).write_text("license text", encoding="utf-8")
 
     def test_complete_x64_bundle_passes(self):
         report = builder.validate_bundle(self.app, "40.2.5")
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["binary_count"], 4)
+
+    def test_rejects_missing_or_empty_license_files(self):
+        (self.app / "NOTICE").unlink()
+        (self.app / "LICENSE").write_text("")
+        errors = builder.validate_bundle(self.app, "40.2.5")["errors"]
+        self.assertIn("Missing license file: LICENSE", errors)
+        self.assertIn("Missing license file: NOTICE", errors)
 
     def test_rejects_mixed_onnx_native_versions(self):
         source = self.root / "onnx-source"

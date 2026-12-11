@@ -1,5 +1,13 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 署名与许可标识强化（2026-12-11，版本号不变）
+
+- 许可证不变，仍是 GPL-3.0（仅第 3 版），`LICENSE` 原文未动。新增 `NOTICE`，按 GPL 第 7 条增加署名、来源、名称三条附加条款；不加与 PyQt6（GPL-3.0）、PyMuPDF（AGPL-3.0）抵触的限制，也不禁止商业使用。版权人、许可名称和链接只在 `privacyguard/utils/license_notice.py` 定义。
+- 197 个源文件开头带上版权声明（只增不改）；首页「开发者与支持」卡片加「开源许可 GPL-3.0」链接和版权人；Windows、macOS 打包都随包带 `LICENSE` 与 `NOTICE` 并校验，可执行文件的版本资源写版权人。
+- **验证**：Windows `venv_win` 全量回归 907 项（904 通过，3 跳过），比上一基线多 11 项，都是新增的守卫与打包测试；`compileall`、CI 范围内的 `ruff`、`scripts/license_headers.py check` 通过。首页署名在离屏渲染的真实窗口里核对过显示和布局，用户配置文件未被改动。
+- **未验证**：没有重新做完整的 Windows 打包构建；macOS 的打包改动（spec 与校验脚本）没有在 Mac 上实跑，下次在 Mac 上构建时才会真正执行。已发布的 v40.3.7 与 `v40.3.7-windows` 是不可变发布，包内没有 `NOTICE`，发布说明里也没有写许可证与源代码地址。
+- 比对他人代码是否抄自本软件的溯源工具单独存放在开发者本地，不进公开仓库。
+
 ## v40.3.7 Windows 便携版发布（2026-12-09）
 
 - Windows 便携版以独立标签 **`v40.3.7-windows`** 发布（[发布页](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows)）。版本号仍是 40.3.7；v40.3.7 在 GitHub 上是不可变发布，无法补附件，所以另起标签，且未标为最新版（「最新版」仍是 v40.3.7 的 macOS 包）。该发布同样不可变更，发现问题时需另起标签。

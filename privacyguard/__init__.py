@@ -1,3 +1,9 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
 """
 PrivacyGuard 脱敏卫士
 
@@ -23,6 +29,13 @@ def _read_version():
 
 __version__ = _read_version()
 __app_name__ = "PrivacyGuard 脱敏卫士"
+
+# 许可与署名信息（唯一来源见 privacyguard/utils/license_notice.py）
+from privacyguard.utils.license_notice import COPYRIGHT_LINE, LICENSE_SPDX, NOTICE_URL
+
+__license__ = LICENSE_SPDX
+__copyright__ = COPYRIGHT_LINE
+__notice_url__ = NOTICE_URL
 
 # 导出工具模块（使用绝对导入，修复 PyInstaller 打包问题）
 from privacyguard.utils import (

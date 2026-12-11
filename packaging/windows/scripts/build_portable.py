@@ -1,3 +1,9 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
 """Native Windows x64 release builder. Never cross-compile or hide a failed gate."""
 
 import hashlib
@@ -37,6 +43,10 @@ def validate_bundle(app_dir, version):
                  internal / "config.json.template", internal / "assets/js/word_preview_interactive.js"):
         if not path.is_file():
             errors.append(f"Missing file: {path.relative_to(app_dir)}")
+    # GPL 要求分发时附带许可证全文；NOTICE 是随代码的署名条款，两者缺一不可
+    for path in (app_dir / "LICENSE", app_dir / "NOTICE"):
+        if not path.is_file() or path.stat().st_size == 0:
+            errors.append(f"Missing license file: {path.relative_to(app_dir)}")
     if (internal / "version.txt").exists() and (internal / "version.txt").read_text().strip() != version:
         errors.append("Embedded version.txt differs from source")
     for path in app_dir.rglob("*"):
@@ -163,7 +173,7 @@ def build():
         shutil.rmtree(app)
     run([py, "-m", "PyInstaller", "--noconfirm", "--workpath", work,
          "--distpath", dist, "packaging/windows/config/PrivacyGuard_windows.spec"])
-    for name in ("LICENSE", "README.md"):
+    for name in ("LICENSE", "NOTICE", "README.md"):
         shutil.copy2(root / name, app / name)
     shutil.copy2(root / "packaging/windows/scripts/launcher_wrapper.bat", app / "launcher_wrapper.bat")
     system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"

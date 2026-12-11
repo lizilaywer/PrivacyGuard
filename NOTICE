@@ -1,0 +1,75 @@
+PrivacyGuard 脱敏卫士
+Copyright (C) 2026 汪立 (GitHub: lizilaywer)
+https://github.com/lizilaywer/PrivacyGuard
+
+
+许可
+----
+
+本软件按 GNU General Public License 第 3 版授权，且仅限第 3 版
+（SPDX: GPL-3.0-only）。许可证全文见与本文件同目录的 LICENSE。
+
+任何人都可以免费使用、复制、修改和再分发本软件，前提是遵守该许可证，
+包括再分发时按 GPL-3.0 提供完整的对应源码。
+
+
+第 7 条允许的附加条款
+--------------------
+
+以下条款依据 GPL 第 3 版第 7 条加入，只针对本软件自己的代码与资源。
+它们不减少、也不限制 GPL 已经授予的任何自由（包括商业使用），只涉及署名、来源和名称。
+再分发本软件或其修改版时，这些条款与 LICENSE 必须一并保留。
+
+1. 署名必须保留（第 7 条 b 项）
+   以下内容必须原样保留，不得删除、遮盖或改写：
+   - 每个源文件开头的版权声明；
+   - 本文件；
+   - 软件界面上关于开发者与开源许可的署名。
+
+2. 来源不得歪曲，修改必须标明（第 7 条 c 项）
+   修改过的版本不得声称为原创，不得隐瞒出自本软件。修改版必须显著写明
+   “基于 PrivacyGuard 脱敏卫士（原作者：汪立）修改”，概括说明改动了什么，
+   并保留本文件开头所列的来源地址。
+
+3. 名称、图标和作者名义不随代码一起授权（第 7 条 d、e 项）
+   未经版权人书面许可，修改版不得继续使用“脱敏卫士”“PrivacyGuard”作为
+   软件名称，不得沿用本软件的程序图标和品牌素材；任何人不得在宣传中
+   使用作者姓名或本项目名义，暗示作者或本项目对其产品表示认可或背书。
+
+
+第三方组件
+----------
+
+本软件包含下列第三方组件。它们按各自的许可证提供，上面针对本软件的
+附加条款不适用于它们，也不限制它们各自许可证授予的权利。
+
+  PyQt6、PyQt6-WebEngine      GPL-3.0 或商业授权（Riverbank Computing）
+                             https://www.riverbankcomputing.com/software/pyqt/
+  Qt 6 运行库                 LGPL-3.0（以独立的动态库或框架形式存放，可以替换）
+                             https://www.qt.io/licensing/open-source-lgpl-obligations
+  PyMuPDF                     AGPL-3.0 或 Artifex 商业授权
+                             https://github.com/pymupdf/PyMuPDF
+  PyInstaller 引导程序        GPL-2.0 或更新版本，带引导程序例外
+                             https://pyinstaller.org/en/stable/license.html
+
+本软件整体按 GPL-3.0 授权，与 PyMuPDF 的组合依据 GPL 第 13 条进行。
+
+上述组件的其余部分，以及 RapidOCR 与 PP-OCR 模型、ONNX Runtime、OpenCV、
+python-docx、lxml、PyYAML、NumPy、Pillow 等依赖，采用 MIT、BSD 或 Apache-2.0
+一类的宽松许可。各组件的确切版本以 requirements.txt 为准，许可证全文和源码见
+各组件的官方发布页。
+
+
+关于借鉴
+--------
+
+著作权保护的是代码和文档的表达，不保护功能与思路，所以下面这一段是请求，
+不是许可条件：如果你借鉴了本软件的功能设计、界面或文档，请在说明中注明
+“参考了 PrivacyGuard 脱敏卫士”并附上来源地址。
+
+
+适用范围
+--------
+
+本文件自 2026-12-11 起随本软件一起发布。在此之前发布的版本只按其自带的
+LICENSE 授权，不含上述附加条款。

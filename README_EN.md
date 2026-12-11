@@ -113,4 +113,12 @@ Contributions to Word XML coverage, PDF sanitization, platform testing, docs, an
 
 If PrivacyGuard helps your workflow, a **Star** helps others find it.
 
-Licensed under [GNU GPL v3](LICENSE).
+## License and attribution
+
+PrivacyGuard is licensed under [GNU GPL v3](LICENSE), version 3 only. The developer and copyright holder is **Wang Li (汪立)**. Anyone may use, modify and redistribute it free of charge, provided that:
+
+- the copyright notice at the top of every source file and the [NOTICE](NOTICE) file are kept;
+- modified versions state that they are based on PrivacyGuard, describe the changes, and provide complete source code under GPL-3.0;
+- modified versions use a different name and icon and do not present themselves as “脱敏卫士 / PrivacyGuard”, unless permitted in writing.
+
+These attribution, origin and name terms are added under section 7 of the GPL; see [NOTICE](NOTICE), which also lists the third-party components and their licenses. GPL-3.0 does not prohibit commercial use; commercial use and distribution must meet the same conditions.

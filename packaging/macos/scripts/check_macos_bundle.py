@@ -1,3 +1,9 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
 """Fail a release on incompatible Mach-O files, private config, or broken resources."""
 
 import argparse
@@ -24,7 +30,9 @@ def inspect_bundle(app, expected_version):
         errors.append("Bundle version differs from version.txt")
     required = ("Contents/MacOS/PrivacyGuard", "Contents/Resources/version.txt",
                 "Contents/Resources/config.json.template", "Contents/Resources/AppIcon.icns",
-                "Contents/Resources/assets/js/word_preview_interactive.js")
+                "Contents/Resources/assets/js/word_preview_interactive.js",
+                # GPL 要求分发时附带许可证全文；NOTICE 是随代码的署名条款
+                "Contents/Resources/LICENSE", "Contents/Resources/NOTICE")
     for rel in required:
         if not (app / rel).is_file():
             errors.append(f"Missing resource: {rel}")

@@ -1,3 +1,9 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
 from pathlib import Path
 
 
@@ -43,7 +49,8 @@ VSVersionInfo(
           StringStruct(u'FileDescription', u'PrivacyGuard 脱敏卫士'),
           StringStruct(u'FileVersion', u'{version_string}'),
           StringStruct(u'InternalName', u'PrivacyGuard'),
-          StringStruct(u'LegalCopyright', u'Copyright (C) 2026 PrivacyGuard Team'),
+          StringStruct(u'LegalCopyright', u'Copyright (C) 2026 汪立'),
+          StringStruct(u'Comments', u'Licensed under GPL-3.0-only. Source code and NOTICE: https://github.com/lizilaywer/PrivacyGuard'),
           StringStruct(u'OriginalFilename', u'PrivacyGuard.exe'),
           StringStruct(u'ProductName', u'PrivacyGuard 脱敏卫士'),
           StringStruct(u'ProductVersion', u'{version_string}')

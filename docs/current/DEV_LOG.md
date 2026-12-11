@@ -1,5 +1,11 @@
 # PrivacyGuard 脱敏卫士 - 开发日志
 
+## 2026-12-11 - 署名与许可标识强化（版本号不变）
+
+- 许可证保持 GPL-3.0（仅第 3 版）。新增 `NOTICE`（GPL 第 7 条允许的附加条款）和 `privacyguard/utils/license_notice.py`（版权人、许可、链接的唯一定义处）。`scripts/license_headers.py` 按字节给 `.py/.js/.css` 插入声明，保留 BOM、编码声明和换行风格；197 个文件只增不改。
+- 守卫分三层：`tests/unit/test_license_notices.py`（10 项）进回归；`build_portable.py` 与 `check_macos_bundle.py` 校验 `LICENSE`、`NOTICE` 随包；`AGENTS.md`、`CONTRIBUTING.md` 写明不得删除。macOS spec 补上此前缺失的许可证文件，`generate_version_info.py` 输出版权人与许可说明。
+- 首页支持卡片加许可链接与版权人，已渲染核对。Windows 回归 907 项（904 通过，3 跳过）。完整打包构建与 macOS 实跑未做，见 `STATUS.md`。
+
 ## 2026-12-09 - v40.3.7 Windows 便携版发布
 
 - Windows x64 便携包由 `packaging/windows/scripts/build_portable.py` 构建；构建门禁要求 onnxruntime 与 `requirements.txt` 的锁定版本一致。解压后运行内置自检（15 项），并从打包产物的字节码确认包含 12-08 的配置回填修复。

@@ -125,6 +125,9 @@ a = Analysis(
         (os.path.join(project_root, 'config.json.template'), '.'),
         # cp114: 版本文件（main.py:read_app_version 从 __file__ 同级读取，打包后需在 bundle 根目录）
         (os.path.join(project_root, 'version.txt'), '.'),
+        # 许可证与署名条款：GPL 要求分发时附带许可证全文，NOTICE 是随代码的附加条款
+        (os.path.join(project_root, 'LICENSE'), '.'),
+        (os.path.join(project_root, 'NOTICE'), '.'),
         # 包含 assets 目录（二维码图片等）
         (os.path.join(project_root, 'assets'), 'assets'),
     ] + _config_datas + onnx_datas + rapid_datas + bs4_datas + soupsieve_datas + lxml_datas + numpy_datas + numpy_compat_datas + msoff_datas + rapidocr_dep_datas + yaml_datas + antlr4_datas + mammoth_datas + psutil_datas + tqdm_datas + cobble_datas,
@@ -314,6 +317,7 @@ app = BUNDLE(
         'CFBundleSignature': '????',
         'CFBundleExecutable': 'PrivacyGuard',
         'CFBundleIdentifier': 'com.privacyguard.app',
+        'NSHumanReadableCopyright': 'Copyright (C) 2026 汪立 · GPL-3.0-only',
         'NSHighResolutionCapable': True,
         # v40.2.3 修正：依赖链实际要求（onnxruntime/numpy 的 arm64 wheel 为
         # macosx_14_0，PyQt6-Qt6 为 macosx_11_0）——取最严的 14.0；

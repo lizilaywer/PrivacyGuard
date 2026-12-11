@@ -33,6 +33,7 @@
 - 便携中间产物 `dist/windows-portable/PrivacyGuard`；旧安装器仍使用 `dist/PrivacyGuard`
 - 构建采用 `requirements.txt` 固定的 ONNX Runtime。脚本核对本机库的 SHA256，检查 DLL 架构、隐私、冻结自检和 ZIP CRC/SHA256。
 - Mac 提供 `Windows-BuildKit.zip` 源码资料包，Windows 可运行成品须在 Windows 执行构建，未宣称跨平台构建成功
+- 便携包随包带 `LICENSE`、`NOTICE`、`README.md`；`build_portable.py` 校验时缺 `LICENSE` 或 `NOTICE` 即失败
 
 ### macOS
 - 推荐便携构建：`packaging/macos/scripts/build_portable.sh`
@@ -44,6 +45,15 @@
 - 证书与公证凭据通过环境变量注入
 - `packaging/macos/config/PrivacyGuard.spec` 从 `version.txt` 动态读取版本号
 - 脚本通过 `python3 -m PyInstaller` 绑定当前虚拟环境，并使用 `build/.pyinstaller-cache`
+- `PrivacyGuard.spec` 把 `LICENSE` 与 `NOTICE` 放进 `Contents/Resources/`，`check_macos_bundle.py` 校验两者存在
+
+---
+
+## 发布时的许可要求
+
+- 安装包里必须有 `LICENSE`（GPL 第 3 版原文）和 `NOTICE`（署名、来源与名称条款），两个平台的打包校验都会检查。
+- 发布说明里要写明本软件按 GPL-3.0 授权，并给出这个发布对应的源代码地址（该标签在仓库里的页面）。
+  GPL 要求分发程序时让接收者能拿到对应源码和许可证。
 
 ---
 

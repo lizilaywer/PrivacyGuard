@@ -9,7 +9,7 @@
 
 ## 1. 项目定位
 
-PrivacyGuard 是基于 Python + PyQt6 的 PDF / Word 文档智能脱敏桌面工具，采用 GPL v3 许可证。
+PrivacyGuard 是基于 Python + PyQt6 的 PDF / Word 文档智能脱敏桌面工具，采用 GPL-3.0（仅第 3 版）许可证；署名、来源与名称条款见仓库根目录的 [NOTICE](NOTICE)。
 
 - 主运行入口：`main.py`（MainWindow 协调器）
 - 共享模块包：`privacyguard/`（utils / ui / workers / ocr）
@@ -122,6 +122,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 - 测试文件命名 `test_<主题>.py`，会被 `discover -s tests/unit` 自动纳入
 - 涉及真实样本（如真实印章/签名 PDF）的测试必须提供合成样本兜底，保证干净检出机器上不 skip 即可验证语义
 - 文件句柄、临时资源必须在 teardown 关闭，避免 `ResourceWarning`
+- 新建的 `.py/.js/.css` 文件要带版权声明：写完后运行 `python scripts/license_headers.py apply` 自动补齐；已有的声明不要删
 
 ### 5.3 CI 流水线
 
@@ -178,6 +179,7 @@ fix: settings nav highlight not updating on scroll to bottom (OCR section)
 - 不要使用 `git add -A` / `git add .`，按文件名添加
 - 不要 `--no-verify` 跳过钩子，除非用户明确要求
 - 不要 amend 已推送的提交，新建提交
+- 不要删除源文件开头的版权声明、`NOTICE` 和首页的许可署名；`tests/unit/test_license_notices.py` 会检查
 
 ---
 
@@ -216,6 +218,8 @@ fix: settings nav highlight not updating on scroll to bottom (OCR section)
    ```
 
 6. 等待 CI 通过，回应 review 意见
+
+提交 Pull Request，即表示你同意自己的贡献按本项目的许可证（GPL-3.0 与 `NOTICE` 中的附加条款）授权。
 
 ---
 

@@ -21,7 +21,8 @@ VSVersionInfo(
           StringStruct(u'FileDescription', u'PrivacyGuard 脱敏卫士'),
           StringStruct(u'FileVersion', u'40.3.7.0'),
           StringStruct(u'InternalName', u'PrivacyGuard'),
-          StringStruct(u'LegalCopyright', u'Copyright (C) 2026 PrivacyGuard Team'),
+          StringStruct(u'LegalCopyright', u'Copyright (C) 2026 汪立'),
+          StringStruct(u'Comments', u'Licensed under GPL-3.0-only. Source code and NOTICE: https://github.com/lizilaywer/PrivacyGuard'),
           StringStruct(u'OriginalFilename', u'PrivacyGuard.exe'),
           StringStruct(u'ProductName', u'PrivacyGuard 脱敏卫士'),
           StringStruct(u'ProductVersion', u'40.3.7.0')
