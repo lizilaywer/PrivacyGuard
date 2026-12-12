@@ -15,16 +15,27 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 - `version.txt` → 新版本号（唯一来源）
 - 运行 `python packaging/windows/scripts/generate_version_info.py` 自动生成 `version_info.txt`，禁止手工修改版本资源
 
-## 3. 文档同步（7 份）
+## 3. 文档同步（按触发事件）
 
-| 文件 | 更新内容 |
-|---|---|
-| CHANGELOG.md | 新版本段（cp 编号 + 功能/修复 + 质量 + 文件汇总） |
-| docs/current/STATUS.md | 版本/状态行 + 发布概要段 |
-| docs/current/DEV_LOG.md | 项目信息 + 日志段 |
-| AGENTS.md | Status 行 + 能力清单 + 基线数字 |
-| CLAUDE.md | Status 行 + 能力 + 基线数字 |
-| docs/current/AGENT_CONTEXT.md | 能力详解 + 检查点条目 |
+| 文件 | 更新内容 | 触发 |
+|---|---|---|
+| `version.txt` | 新版本号（唯一来源） | 版本 |
+| `packaging/windows/config/version_info.txt` | 由脚本生成，禁止手改 | 版本 |
+| `CHANGELOG.md` | 新版本段（cp 编号 + 功能/修复 + 质量 + 文件汇总） | 版本 |
+| `docs/current/STATUS.md` | 顶部新节（状态 + 发布概要 + 验证/未验证） | 版本/行为 |
+| `docs/current/DEV_LOG.md` | 顶部新条（改了什么/文件/验证/交接） | 任何改动 |
+| `docs/current/HANDOFF.md` | 分支、HEAD、未提交、未验证、下一位注意 | 任何改动 |
+| `AGENTS.md` | Status 行 + 能力清单 + 基线数字 | 版本/能力 |
+| `ARCHITECTURE.md` | 头部版本与 `as of` 数字；模块表 | 版本/模块 |
+| `CONTRIBUTING.md` | 头部版本与回归基线 | 版本 |
+| `README.md` / `README_EN.md` | 版本徽章、下载链接、功能表 | 版本/用户可见 |
+| `docs/current/AGENT_CONTEXT.md` | 能力详解 + 检查点条目 | 能力 |
+| `docs/current/PROJECT_STRUCTURE.md` | 目录树与模块清单 | 模块 |
+| `packaging/*/scripts/README.txt` | 版本与运行要求 | 版本 |
+
+> `CLAUDE.md` 是指向 `AGENTS.md` 的指针，不再维护状态行。
+> 计数类数字必须带 `as of vX.Y.Z`；没有把握就写“约”或省略。
+> 细则与模板见 `docs/AI_COLLABORATION.md` §6 / §8。
 
 ## 4. rollback_journal.md
 
@@ -44,6 +55,7 @@ git tag vX.Y.Z                  # cp89 起每次定版打 tag（回滚锚点）
 
 - `git status` 干净
 - 未推送远程（用户说 push 才 push）
+- `docs/current/HANDOFF.md` 已记录发布后的现场（HEAD、标签、未验证项）
 
 ## macOS 便携门禁（v40.2.5）
 

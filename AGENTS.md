@@ -8,8 +8,8 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.3.7
-**Last Updated**: 2026-12-11
-**Status**: 后续稳健升级已接入：PDF 隐藏部件清点/显式净化/纯图导出，Word 共用 XML 内容映射，位置复核与草稿，模板及逐文件计划，正则进程超时，本页补查和混合页搜索。发布验证与剩余边界见 docs/current/UPGRADE_COMPLETION_20261119.md。OCR 字符候选仍默认关闭；3.10.0 试验未证实识别收益，保留原版本与模型；v40.3.7 的 Windows 便携版已于 2026-12-09 以 `v40.3.7-windows` 标签单独发布（同为不可变发布，详见 docs/current/STATUS.md）；v40.2.3 Windows 包仍不可分发。2026-12-11 起署名与许可标识强化（版本号不变）：保持 GPL-3.0，`NOTICE` 按 GPL 第 7 条增加附加条款，源文件版权声明由守卫测试与打包校验把关。
+**Last Updated**: 2026-12-12
+**Status**: 后续稳健升级已接入：PDF 隐藏部件清点/显式净化/纯图导出，Word 共用 XML 内容映射，位置复核与草稿，模板及逐文件计划，正则进程超时，本页补查和混合页搜索。发布验证与剩余边界见 docs/current/UPGRADE_COMPLETION_20261119.md。OCR 字符候选仍默认关闭；3.10.0 试验未证实识别收益，保留原版本与模型；v40.3.7 的 Windows 便携版已于 2026-12-09 以 `v40.3.7-windows` 标签单独发布（同为不可变发布，详见 docs/current/STATUS.md）；v40.2.3 Windows 包仍不可分发。2026-12-11 起署名与许可标识强化（版本号不变）：保持 GPL-3.0，`NOTICE` 按 GPL 第 7 条增加附加条款，源文件版权声明由守卫测试与打包校验把关。2026-12-12 起文档治理落地：新增 `docs/AI_COLLABORATION.md`（协作规程）、`docs/current/HANDOFF.md`（交接现场）与 `docs/current/IMPROVEMENT_PLAN_20261212.md`（待评估改进清单）；`ARCHITECTURE.md` 已同步到 v40.3.7 实际结构。
 
 PrivacyGuard is a Python + PyQt6 desktop application for intelligent redaction of PDF and Word documents.
 
@@ -63,13 +63,17 @@ Full capability detail: `docs/current/AGENT_CONTEXT.md`.
 
 ## Read First (pointer routing — do NOT read whole history files)
 
-When resuming work, read only:
+When resuming work, read in this order (stop when you have what you need):
 
-1. `docs/current/STATUS.md` — top/latest section only (current state)
-2. `docs/current/DEV_LOG.md` — most recent entry only (last change context)
+0. `git branch --show-current` / `git status -sb` / `cat version.txt` — know where you are first
+1. `docs/current/HANDOFF.md` — full file (last writer's live state, < 60 lines)
+2. `docs/current/STATUS.md` — top/latest section only (current state)
+3. `docs/current/DEV_LOG.md` — most recent entry only (last change context)
 
 Then route by task type, on demand:
 
+- Multi-agent / multi-machine rules (reading order, file placement, handoff) → `docs/AI_COLLABORATION.md`
+- Improvement backlog (pending decisions) → `docs/current/IMPROVEMENT_PLAN_20261212.md`
 - Release/version sync → `CHANGELOG.md` (top entries), `version.txt`
 - Rollback/recovery → `rollback_journal.md`, `ROLLBACK_GUIDE.md`
 - UI refactor track → `docs/current/V38_UI_REFACTOR_PLAN.md`
@@ -81,39 +85,66 @@ Then route by task type, on demand:
 
 ---
 
+## Multi-agent collaboration（多 AI / 多机协作）
+
+完整的读取顺序、文件存放、修改准则、文档同步矩阵与交接模板见
+**`docs/AI_COLLABORATION.md`**。以下五条为硬性要求：
+
+1. **先读现场再动手**：`git status -sb` + `docs/current/HANDOFF.md`；不要假设分支、
+   版本或别人的工作区状态。
+2. **改完必须留痕**：`DEV_LOG.md` 顶部加一条；跨机工作必须更新 `HANDOFF.md`。
+   没有记录的改动视为未完成。
+3. **东西放对地方**：代码按本文件铁律进 `privacyguard/`；文档按
+   `docs/AI_COLLABORATION.md` §3 的命名与目录规则；禁止在根目录留临时文件。
+4. **不动别人的工作**：不 stash / reset / checkout / clean 你不认识的改动；
+   不 force-push 共享分支；本地 `main` 与发布线不做双向合并。
+5. **规程不限制发挥**：它只约束“放置、记录、交接”，不约束方案设计。
+   若某条规则挡住更好的做法，在同一批改动里修订规程并说明理由。
+
+---
+
 ## Current Technical Reality (key constraints — keep in root)
 
 ### Main architecture
 
-v37.8.11 重构后（2026-08-01），main.py 从 16,702 行降至 9,271 行（-44%）。
-v40.0.0 起（提取/截去/书签/接线）main.py 增长至 9,787 行（仍为 UI 构建/协调逻辑）。
+v37.8.11 重构后（2026-08-01），main.py 从 16,702 行降至 9,271 行（-44%）；
+v40.x 新功能接入后回升至 10,259 行（as of v40.3.7，仍为 UI 构建/协调逻辑）。
 当前架构分层：
 
 ```
-main.py (9,792 行；v40.1.4 含四维审计修复 + 主页重设计)
-├── SimpleConfig — 运行时配置（模块级）
-├── MainWindow(PageViewMixin, WordPreviewMixin, SettingsActionsMixin, CropMixin, ExtractMixin, BookmarkMixin, QMainWindow) — 主窗口协调器
+main.py (10,259 行；as of v40.3.7)
+├── SimpleConfig — 运行时配置（模块级，含 _CONFIG_BACKFILL_KEYS）
+├── MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin,
+│              CropMixin, ExtractMixin, BookmarkMixin, PdfNavigationMixin, QMainWindow)
 │   ├── setup_ui / 工具栏 / 密度布局 / 主题 — UI 构建与响应式
 │   ├── 文件打开/关闭 / 模式切换 — 核心流程协调
-│   └── OCR 编排 / 撤销重做 / 会话草稿 / 提取截去 / 书签 — 运行时状态管理
+│   └── OCR 编排 / 撤销重做 / 会话草稿 / 复核 / 提取截去 / 书签 — 运行时状态管理
 ├── WebViewBridge(QObject) — JS-Python 桥接
-└── OCRWorker / WordWorker — 薄兼容包装器
+└── OCRWorker / WordWorker / _RegionOCRWorker — Worker 薄包装
 
-privacyguard/
-├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 共享纯函数按域拆 6 模块
-├── ui/dialogs/ — 10 个 Dialog 类（Settings/TraceClean/WordRules/ImageList/PasswordOpen/ManualRegion/Encrypt/Feedback/Donate/...）
-├── ui/widgets.py — SinglePageCanvas / PageGridScrollArea / ColorPickerOverlay
-├── ui/panels/ — ExtractSidePanel / BookmarkSidePanel（独立 QWidget 子类，铁律规则3）
-├── ui/mixins/ — PageViewMixin / WordPreviewMixin / SettingsLayoutMixin / SettingsActionsMixin / CropMixin / ExtractMixin / BookmarkMixin
-├── workers/ — OCR / Word / 图片合并 / 批量替换 / 全文搜索
-├── ocr/ — text_pdf / mixed_pdf / rapidocr 引擎
-└── utils/ — config / security / doc_converter / temp_manager / exceptions / trace_cleaner
+privacyguard/（97 文件 / 20,723 行，as of v40.3.7）
+├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 纯函数按域拆 6 模块
+├── utils/export_{transaction,validation}.py — 临时文件 → 校验 → 原子发布
+├── utils/pdf_{inventory,sanitize,structure,regions,navigation}.py — 清点/净化/结构/区域
+├── utils/word_parts.py / word_crypto.py — Word XML 覆盖 / 加密文档解密
+├── utils/{review_decisions,text_candidates,guarded_regex,html_sanitize}.py — 复核/候选/安全
+├── ui/dialogs/ — 13 个 Dialog 模块（Settings/TraceClean/WordRules/ImageList/PasswordOpen/
+│                 ManualRegion/Encrypt/Feedback/Donate/PdfExportOptions/PdfExportProgress/
+│                 BatchFilePlan/WordCoverage）
+├── ui/widgets.py — SinglePageCanvas / PdfPreviewScrollArea / _ScreenColorPickerOverlay
+├── ui/panels/ — ExtractSidePanel / BookmarkSidePanel / RedactionReviewPanel
+├── ui/mixins/ — 10 个 Mixin（8 个用于 MainWindow；SettingsLayout/TemplateActions 用于弹窗）
+├── workers/ — OCR / Word / 图片合并 / 批量替换 / 全文搜索 / 单页补查
+├── ocr/ — text_pdf / mixed_pdf / rapidocr / person_name / seal / signature / 候选
+└── utils/ — config / security / temp_manager / exceptions / trace_cleaner / app_paths
 
-privacyguard/session_store.py — cp88 会话草稿（崩溃恢复）
-privacyguard/word_crypto.py — cp113 加密 Word 检测/解密
+privacyguard/session_store.py — 会话草稿（崩溃恢复）
+privacyguard/report.py — 脱敏报告纯函数
+privacyguard/diagnostics.py — 离线自检
 
-assets/js/word_preview_interactive.js — Word 预览交互脚本（514 行）
-assets/icons/ — SVG 图标（undo/redo/search/bookmark/lock/page_rotate/page_insert/page_extract/page_crop/fit_page/reset.svg 等）
+assets/js/word_preview_interactive.js — Word 预览交互脚本（522 行，as of v40.3.7）
+assets/icons/ — SVG 图标（undo/redo/search/bookmark/lock/page_rotate/page_insert/
+               page_extract/page_crop/fit_page/reset.svg 等）
 ```
 
 ### Architecture rules for new features（铁律）
@@ -203,18 +234,25 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 
 ## Main Files
 
-- `main.py` - active application runtime (9,787 lines; MainWindow + thin wrappers)
+- `main.py` - active application runtime (10,259 lines, as of v40.3.7; MainWindow + thin wrappers)
 - `theme.py` - UI theme definitions
 - `version.txt` - single version source
 - `config.json.template` - repo config template (runtime `config.json` is git-ignored)
-- `privacyguard/utils/helpers_{pdf,word_rules,word_doc,word_preview,ui}.py` - 57 shared free
-  functions 按域拆为 5 模块；消费方直接按域导入（v37.8.11 P0-3 已移除 helpers.py 再导出垫片）
-- `privacyguard/ui/dialogs/` - 10 Dialog classes (Settings/TraceClean/WordRules/ImageList/Feedback/Donate/ManualRegion/Encrypt/PasswordOpen)
-- `privacyguard/ui/widgets.py` - SinglePageCanvas / PageGridScrollArea / ColorPickerOverlay
-- `privacyguard/workers/` - OCR / Word / image-merge / batch-replace / search workers
-- `privacyguard/ocr/text_pdf.py` / `mixed_pdf.py` - shared PDF hit collection / mixed-PDF OCR
-- `privacyguard/utils/` - config, doc converter, exceptions, temp manager, security
-- `assets/js/word_preview_interactive.js` - Word preview interactive JavaScript (Phase 3)
+- `privacyguard/utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py` - 共享纯函数
+  按域拆为 6 模块；消费方直接按域导入（v37.8.11 P0-3 已移除 helpers.py 再导出垫片）
+- `privacyguard/utils/export_{transaction,validation}.py` - 导出临时文件、重开校验、原子发布
+- `privacyguard/utils/pdf_{inventory,sanitize,structure,regions,navigation}.py` - 清点/净化/结构/区域
+- `privacyguard/utils/word_parts.py` / `word_crypto.py` - Word XML 部件覆盖 / 加密文档解密
+- `privacyguard/ui/dialogs/` - 13 Dialog modules (Settings/TraceClean/WordRules/ImageList/
+  PasswordOpen/ManualRegion/Encrypt/Feedback/Donate/PdfExportOptions/PdfExportProgress/
+  BatchFilePlan/WordCoverage)
+- `privacyguard/ui/widgets.py` - SinglePageCanvas / PdfPreviewScrollArea / _ScreenColorPickerOverlay
+- `privacyguard/ui/panels/` - ExtractSidePanel / BookmarkSidePanel / RedactionReviewPanel
+- `privacyguard/workers/` - OCR / Word / image-merge / batch-replace / search / inspection workers
+- `privacyguard/ocr/text_pdf.py` / `mixed_pdf.py` / `person_name.py` - hit collection /
+  mixed-PDF OCR / title-anchored person names
+- `privacyguard/utils/` - config, doc converter, exceptions, temp manager, security, review
+- `assets/js/word_preview_interactive.js` - Word preview interactive JavaScript (522 lines)
 
 ---
 
@@ -224,7 +262,8 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-当前回归为 730 discovered / 728 passed / 2 skipped，下方旧版本数字仅作历史记录。
+当前 Windows `venv_win` 实测（2026-12-11，v40.3.7）：908 discovered / 905 passed / 3 skipped；
+`tests/integration` 16 项不参与默认 discover。下方旧版本数字仅作历史记录。
 Windows `venv_win` 实测（2026-12-11，v40.3.7 源码加署名强化）：908 discovered / 905 passed / 3 skipped
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
@@ -250,7 +289,8 @@ Windows `venv_win` 实测（2026-12-11，v40.3.7 源码加署名强化）：908 
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前基线 576（v40.1.4，全绿；含 13 项路径安全入 CI + 19 项迁移纯函数 + 2 项 star-import 守卫 + 7 项构造契约 [worker×6+设置对话框]）：
+新测试文件自动纳入，清单永不漂移）；当前基线 908（v40.3.7，2026-12-11 实测；
+含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash
 # Windows
@@ -340,6 +380,10 @@ MainWindow 剩余代码为 UI 构建/布局/协调逻辑，按版本节奏渐进
 
 **后续优化路线图**：`docs/current/OPTIMIZATION_ROADMAP.md`（P0–P3 增量与工程化计划，
 含垫片迁移、用户手册、类型注解、批量规则增强、覆盖率与性能基准等）。
+
+**改进候选清单**：`docs/current/IMPROVEMENT_PLAN_20261212.md`（2026-12-12 架构评估，
+逐项待决策：导出元数据、校验位候选、高 DPI、冒烟测试、导出编排搬迁、依赖治理等）。
+实施前先在评估记录里写下结论，再按 `docs/AI_COLLABORATION.md` 的流程开任务分支。
 
 Checkpoints & rollback references: `docs/current/AGENT_CONTEXT.md`, `rollback_journal.md`,
 `ROLLBACK_GUIDE.md`, `restore_checkpoint.sh`.

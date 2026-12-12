@@ -2,8 +2,10 @@
 
 > 欢迎为 PrivacyGuard 贡献代码、文档或问题反馈。本文档说明开发环境、代码规范、提交规范与发布流程。
 > 任何编码前，请先阅读 [AGENTS.md](AGENTS.md)（项目开发指南，单一事实来源）。
+> 多人 / 多机 / AI 接力前，先读 [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)
+> 与 [docs/current/HANDOFF.md](docs/current/HANDOFF.md)。
 
-最后更新：2026-11-02 ｜ 当前基线：v40.2.5 ｜ Windows 回归：741（738 passed + 3 skipped）；详见 [本轮审查](docs/current/REPOSITORY_AUDIT_20261102.md)。
+最后更新：2026-12-12 ｜ 当前基线：v40.3.7 ｜ Windows 回归：908（905 passed + 3 skipped，2026-12-11）；详见 [当前状态](docs/current/STATUS.md)。
 
 ---
 

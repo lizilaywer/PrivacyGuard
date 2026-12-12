@@ -1,5 +1,14 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 文档治理与多 AI 协作规程（2026-12-12，版本号不变）
+
+- 新增 `docs/AI_COLLABORATION.md`：多 AI / 多机协作规程（会话读取顺序、文件存放与命名、修改准则、文档同步矩阵、交接模板、分支模型与跨平台坑）。
+- 新增 `docs/current/HANDOFF.md`：交接现场（分支 / HEAD / 版本 / 未提交改动 / 未验证项 / 下一位注意）。
+- 新增 `docs/current/IMPROVEMENT_PLAN_20261212.md`：2026-12-12 架构评估的改进候选清单，逐项待决策。其中本地 NER 项与 2026-12-10「不接入大模型或小模型」的用户决策冲突，默认搁置；无模型的锚点扩充作为替代路线记录在案。
+- 重写 `ARCHITECTURE.md` 到 v40.3.7 实际结构（`main.py` 10,259 行、8 个 MainWindow Mixin、13 个 Dialog 模块、3 个面板）；同步 `AGENTS.md`、`PROJECT_STRUCTURE.md`、`RELEASE_CHECKLIST.md`、`CONTRIBUTING.md` 头部。
+- **验证**：只改文档，未改代码、未跑回归、未构建安装包；`git diff --stat` 核对范围。文档中的行数/测试数均标注 `as of v40.3.7`。
+- **未验证**：`PROJECT_STRUCTURE.md` 的打包目录树未逐项对照磁盘；`ARCHITECTURE.md` 的数据流描述基于代码阅读，未实跑复现。
+
 ## 署名与许可标识强化（2026-12-11，版本号不变）
 
 - 许可证不变，仍是 GPL-3.0（仅第 3 版），`LICENSE` 原文未动。新增 `NOTICE`，按 GPL 第 7 条增加署名、来源、名称三条附加条款；不加与 PyQt6（GPL-3.0）、PyMuPDF（AGPL-3.0）抵触的限制，也不禁止商业使用。版权人、许可名称和链接只在 `privacyguard/utils/license_notice.py` 定义。

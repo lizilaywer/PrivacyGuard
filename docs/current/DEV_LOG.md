@@ -1,5 +1,13 @@
 # PrivacyGuard 脱敏卫士 - 开发日志
 
+## 2026-12-12 - 文档治理：协作规程、交接文件与改进评估计划（版本号不变）
+
+- 新增 `docs/AI_COLLABORATION.md`（读取顺序、文件存放、修改准则、文档同步矩阵、交接模板、分支模型）与 `docs/current/HANDOFF.md`（交接现场）。
+- 新增 `docs/current/IMPROVEMENT_PLAN_20261212.md`：2026-12-12 架构评估的改进候选，逐项标注现状、做法、收益、代价、验收与决策问题；NER 项因与 2026-12-10 用户决策冲突而默认搁置。
+- 重写 `ARCHITECTURE.md` 到 v40.3.7 实际结构；同步 `AGENTS.md`（读取顺序、Main Files、基线数字、协作硬规则）、`PROJECT_STRUCTURE.md`、`RELEASE_CHECKLIST.md`、`CONTRIBUTING.md` 头部；`STATUS.md` 顶部加对应摘要。
+- 验证：仅文档改动，未运行代码回归、未改 `version.txt`、未构建安装包；`git diff --stat` 核对改动范围为上述文档。
+- 交接：本轮改动已提交为 docs 提交；远端同步状态见 `HANDOFF.md`。
+
 ## 2026-12-11 - 署名与许可标识强化（版本号不变）
 
 - 许可证保持 GPL-3.0（仅第 3 版）。新增 `NOTICE`（GPL 第 7 条允许的附加条款）和 `privacyguard/utils/license_notice.py`（版权人、许可、链接的唯一定义处）。`scripts/license_headers.py` 按字节给 `.py/.js/.css` 插入声明，保留 BOM、编码声明和换行风格；197 个文件只增不改。

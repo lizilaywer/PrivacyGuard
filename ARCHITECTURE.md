@@ -1,9 +1,12 @@
 # 架构说明 | PrivacyGuard 脱敏卫士
 
 > 本文档描述 PrivacyGuard 的分层架构、模块职责、关键设计决策与扩展规则。
-> 编码前必读 [AGENTS.md](AGENTS.md)（开发指南，单一事实来源）与 [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）。
+> 编码前必读 [AGENTS.md](AGENTS.md)（开发指南，单一事实来源）、
+> [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
+> [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-最后更新：2026-08-02 ｜ 当前基线：v37.8.11 ｜ main.py：9,271 行（已从 16,702 行重构 -44%）
+最后更新：2026-12-12 ｜ 当前基线：v40.3.7 ｜
+`main.py` 10,259 行 ｜ `privacyguard/` 97 个文件 / 20,723 行（as of v40.3.7）
 
 ---
 
@@ -13,27 +16,25 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py  —  MainWindow 协调器（9,271 行）                    │
+│  main.py — MainWindow 协调器（10,259 行，as of v40.3.7）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
 │         │ Mixin 接入            │ 实例化 + 信号接线           │
 │         ▼                      ▼                            │
-│  ┌──────────────┐       ┌──────────────┐                   │
-│  │ PageViewMixin│       │ WebViewBridge│ JS-Python 桥接     │
-│  │ WordPreview  │       └──────────────┘                   │
-│  │ SettingsMixin│                                          │
-│  └──────────────┘                                          │
+│  ┌──────────────────────┐   ┌──────────────┐                │
+│  │ 8 个 MainWindow Mixin │   │ WebViewBridge│ JS-Python 桥接  │
+│  └──────────────────────┘   └──────────────┘                │
 └─────────────────────────────────────────────────────────────┘
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/  —  共享模块包                                 │
+│  privacyguard/ — 共享模块包（97 文件 / 20,723 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
-│  │60 函数 │ widgets│ QThread  │ 引擎+算法 │ trace_cleaner │  │
-│  │ config │ dialogs│ 信号通信  │ 懒加载    │               │  │
-│  │security│ mixins │          │          │               │  │
+│  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
+│  │ config │dialog  │ 信号通信  │ 懒加载    │ diagnostics    │  │
+│  │security│panels  │          │          │               │  │
 │  └────────┴────────┴──────────┴──────────┴───────────────┘  │
 └─────────────────────────────────────────────────────────────┘
                           │
@@ -45,10 +46,12 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ### 设计原则
 
-1. **协调器不写算法**：`main.py` 只负责 UI 构建、布局、菜单/工具栏、快捷键、信号接线和模块调用编排
-2. **新功能独立模块**：超过 50 行的非 UI 布局代码不应写在 `main.py`（见 §6 扩展规则）
-3. **单一真实来源**：同类逻辑只保留一份活动实现，禁止 `main.py` 与 `privacyguard/*` 平行副本
-4. **懒加载重依赖**：OCR 等重依赖延迟到真正使用时才初始化
+1. **协调器不写算法**：`main.py` 只负责 UI 构建、布局、菜单/工具栏、快捷键、
+   信号接线和模块调用编排。
+2. **新功能独立模块**：超过 50 行的非 UI 布局代码不应写在 `main.py`（见 §6）。
+3. **单一真实来源**：同类逻辑只保留一份活动实现，禁止 `main.py` 与
+   `privacyguard/*` 平行副本。
+4. **懒加载重依赖**：OCR 等重依赖延迟到真正使用时才初始化。
 
 ---
 
@@ -56,100 +59,132 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ### 2.1 表现层 — `main.py`
 
-`MainWindow(PageViewMixin, WordPreviewMixin, QMainWindow)` 是应用主窗口协调器，职责：
+`main.py` 顶层只有六个类（as of v40.3.7）：
+
+| 类 | 职责 |
+|---|---|
+| `SimpleConfig` | 运行时配置（模块级单例 `config`），含老配置回填 `_CONFIG_BACKFILL_KEYS` |
+| `OCRWorker(_ModularOCRWorker)` | 薄兼容包装，算法在 `privacyguard/ocr/` |
+| `_RegionOCRWorker(QThread)` | 局部区域 OCR（框选后识别） |
+| `WebViewBridge(QObject)` | Word 预览 JS-Python 桥接（增删遮罩、滚动同步） |
+| `WordWorker(_ModularWordWorker)` | 薄兼容包装，算法在 `workers/word_worker.py` |
+| `MainWindow(...)` | 主窗口协调器，继承 8 个 Mixin + `QMainWindow` |
+
+`MainWindow` 的职责域：
 
 | 职责域 | 说明 |
-|--------|------|
-| UI 构建 | 工具栏、密度布局、主题、响应式适配 |
+|---|---|
+| UI 构建 | 工具栏、密度布局、主题、响应式适配、首页 |
 | 流程协调 | 文件打开/关闭、PDF/Word 模式切换 |
-| Worker 编排 | 实例化 OCRWorker/WordWorker，接线信号槽 |
-| 状态管理 | 撤销重做栈、会话草稿、配置读写 |
-| JS 桥接 | `WebViewBridge(QObject)` 处理 Word 预览交互 |
+| Worker 编排 | 实例化 OCR/Word/Search 等 Worker，接线信号槽 |
+| 状态管理 | 撤销重做栈、会话草稿、配置读写、复核状态 |
+| JS 桥接 | 持有 `WebViewBridge`，处理 Word 预览交互 |
 
-**铁律**：`main.py` 只允许新增信号接线、菜单/工具栏按钮、快捷键绑定、对独立模块的调用编排。
+**铁律**：`main.py` 只允许新增信号接线、菜单/工具栏按钮、快捷键绑定、
+对独立模块的调用编排。
 
 ### 2.2 Mixin 层 — `privacyguard/ui/mixins/`
 
-仅当功能与 MainWindow 状态深度耦合且无法用信号解耦时，才使用 Mixin。每个 Mixin 必须在类 docstring 写明接口契约（需要 MainWindow 提供哪些属性和方法）。
+Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”的场景。
+每个 Mixin 必须在类 docstring 写明接口契约（需要宿主提供哪些属性和方法）。
+**注意：契约只是文字，没有静态检查**，新增 Mixin 前先考虑独立 Panel/Worker。
 
-| Mixin | 方法数 | 职责 |
-|-------|--------|------|
-| `PageViewMixin` | 25 | PDF 页面视图、网格、旋转/插入空白页/插入文件/删除、缩放 |
-| `WordPreviewMixin` | 27 | Word 双栏预览、高亮融合、增量刷新 |
-| `SettingsLayoutMixin` | — | 设置对话框布局密度与响应式 |
-| `SettingsActionsMixin` | — | 设置对话框规则/关键词/OCR 操作 |
+| Mixin | 行数 | 宿主 | 职责 |
+|---|---|---|---|
+| `PageViewMixin` | 778 | MainWindow | PDF 页面视图、网格、旋转/插页/删页、缩放 |
+| `WordPreviewMixin` | 947 | MainWindow | Word 双栏预览、高亮、增量刷新 |
+| `ReviewMixin` | 361 | MainWindow | 复核栏、按位置复核、草稿、页内补查 |
+| `ExtractMixin` | 517 | MainWindow | 纵向区域提取、侧栏、回炉打开 |
+| `BookmarkMixin` | 328 | MainWindow | 书签面板、书签脱敏、导出写回 |
+| `PdfNavigationMixin` | 236 | MainWindow | 翻页、捏合/滚轮、页边翻页 |
+| `CropMixin` | 119 | MainWindow | 纵向区域截去 |
+| `SettingsActionsMixin` | 454 | MainWindow + SettingsDialog | 规则/关键词/OCR 操作 |
+| `SettingsLayoutMixin` | 767 | SettingsDialog | 设置对话框布局密度与响应式 |
+| `TemplateActionsMixin` | 110 | WordReplaceRulesDialog | 规则模板导入/导出 |
+
+行数为 as of v40.3.7。
 
 ### 2.3 共享模块层 — `privacyguard/`
 
-详见 §3 模块清单。
+见 §3。依赖方向是单向的：`main.py → privacyguard`。
+例外：`ui/mixins/word_preview_mixin.py` 在函数内 `from main import WebViewBridge`
+（延迟导入规避循环依赖）。这是已知的技术债，新增代码不要效仿。
 
 ### 2.4 外部依赖层
 
 | 依赖 | 用途 | 加载策略 |
-|------|------|---------|
-| PyQt6 | GUI 框架 + WebEngine（Word 预览） | 启动即加载 |
-| PyMuPDF (fitz) | PDF 解析、文本搜索、遮罩、加密 | 按需 |
-| RapidOCR (onnxruntime) | 图片/扫描件 OCR | **懒加载**，仅 OCR 执行时初始化 |
+|---|---|---|
+| PyQt6 / PyQt6-WebEngine | GUI 框架 + Word 预览 | 启动即加载 |
+| PyMuPDF (fitz) | PDF 解析、文本搜索、遮罩、净化、加密 | 按需 |
+| RapidOCR + onnxruntime | 图片/扫描件 OCR（PP-OCRv6，CPU） | **懒加载**，仅 OCR 执行时初始化 |
 | OpenCV | 图像处理、印章/签名检测 | 按需 |
-| python-docx / mammoth | Word 文档解析与改写 | 按需 |
+| python-docx / mammoth / msoffcrypto | Word 解析、预览、加密文档解密 | 按需 |
 
 ---
 
 ## 3. 模块清单
 
-### 3.1 `privacyguard/utils/` — 共享工具与纯函数
+### 3.1 `privacyguard/utils/` — 纯函数与基础设施
 
-| 文件 | 职责 |
-|------|------|
-| `helpers_{pdf,word_rules,word_doc,word_preview,ui}.py` | 60 个共享纯函数按域拆为 5 模块（v37.8.11 P3-1；原 `helpers.py` 已移除） |
-| `config.py` | `ConfigManager` 配置入口（共享实现，运行时可选用 `SimpleConfig`） |
-| `security.py` | `validate_safe_path`（`commonpath` 安全实现）、`resource_path` |
-| `doc_converter.py` | Word 文档格式转换 |
-| `temp_manager.py` | `TempFileManager` 临时文件管理 |
-| `exceptions.py` | 异常类层级（`PrivacyAppError` 基类及子类） |
-| `logger.py` | 统一日志框架（`init_logging` / `get_logger`，控制台 + 文件滚动） |
+| 分组 | 文件 | 职责 |
+|---|---|---|
+| 配置/路径 | `config.py`、`app_paths.py`、`document_source.py`、`document_import.py` | 配置工具（`ConfigManager` 非活动路径）、冻结路径、文档来源 |
+| 日志/异常 | `logger.py`、`exceptions.py`、`worker_lifecycle.py` | 统一日志、异常层级、Worker 生命周期 |
+| 安全 | `security.py`、`temp_manager.py`、`guarded_regex.py`、`regex_service.py`、`html_sanitize.py`、`license_notice.py` | 路径校验、临时文件、正则子进程超时、HTML 消毒、许可常量 |
+| PDF | `helpers_pdf.py`、`pdf_inventory.py`、`pdf_sanitize.py`、`pdf_structure.py`、`pdf_regions.py`、`pdf_navigation.py`、`watermark.py` | 命中/几何/加密、隐藏部件清点、三档导出策略、引用遍历、区域提取、导航、水印 |
+| Word | `helpers_word_rules.py`、`helpers_word_doc.py`、`helpers_word_preview.py`、`word_parts.py`、`word_crypto.py`、`doc_converter.py` | 规则匹配、docx 读写、预览、XML 部件覆盖、解密、格式转换 |
+| 导出 | `export_transaction.py`、`export_validation.py` | 临时文件 → 校验 → 原子发布；PDF/Word 逐项复核 |
+| 复核/候选 | `review_decisions.py`、`text_candidates.py`、`literal_keywords.py`、`rule_templates.py` | 复核决策持久化、候选几何、字面关键词、模板 |
+| UI 辅助 | `helpers_ui.py`、`helpers_bookmark.py`、`toolbar_geometry.py` | 无 Qt 依赖的 UI 计算、书签转换、工具栏几何 |
 
 ### 3.2 `privacyguard/ocr/` — OCR 引擎与检测算法
 
 | 文件 | 职责 |
-|------|------|
-| `base.py` | `BaseOCREngine` / `OCRResult` / `CharInfo` 抽象基类 |
-| `manager.py` | `OCREngineManager` 引擎管理 |
-| `rapidocr.py` | `RapidOCREngine`（懒加载，单引擎架构） |
-| `text_pdf.py` | 文本型 PDF 命中收集、`box_adjust` 应用 |
-| `mixed_pdf.py` | 混合 PDF：文本层 + 嵌入图片块 OCR |
-| `seal_detection.py` | 印章检测（多特征评分融合，cp52，2026-08-01 从 ocr_worker 外提） |
-| `signature_detection.py` | 签名手印检测（红/黑双路径 + 暖色门控，cp60） |
-
-**懒加载契约**：`privacyguard/__init__.py` 通过 `__getattr__` 懒导入 Workers 与 OCR 引擎，`import privacyguard` 不依赖 OCR 运行环境。OCR 失败只在 OCR 真正被调用时暴露。
+|---|---|
+| `base.py` / `manager.py` | 引擎抽象、结果数据结构、引擎管理 |
+| `rapidocr.py` | `RapidOCREngine`（懒加载、进程级单例、类级锁、CPU） |
+| `model_paths.py` | 三个 ONNX 模型显式本地路径（缺失即报错，不下载） |
+| `text_pdf.py` | 文本型 PDF 命中收集、校验位复核（Luhn/USCC/VIN）、坐标应用 |
+| `mixed_pdf.py` | 混合 PDF：文本层 + 图片块 OCR + 坐标回映 + 保守整块覆盖 |
+| `person_name.py` | 称谓锚定人名（纯规则，默认关闭，零初始化开销） |
+| `seal_detection.py` | 印章检测（颜色 + 形状 + 五角星 + OCR 文字多特征评分） |
+| `signature_detection.py` | 签名手印（红/黑双路径 + 暖色门控） |
+| `financial_candidates.py` | 文本层“银行账号/发票号”候选（复核栏输入） |
+| `local_inspection.py` | 本页补查候选 |
+| `char_alignment.py` / `pdf_keyword_hits.py` / `search_content.py` | 字符对齐、关键词命中、全文搜索内容 |
 
 ### 3.3 `privacyguard/workers/` — 后台线程
 
-所有 Worker 继承 `QThread`，通过 `pyqtSignal` 与 MainWindow 通信，MainWindow 仅负责实例化和接线。
+所有 Worker 继承 `QThread`，通过 `pyqtSignal` 与 MainWindow 通信。
 
 | 文件 | 职责 | 关键信号 |
-|------|------|---------|
-| `ocr_worker.py` | PDF OCR + 印章 + 签名检测（薄包装，算法在 `ocr/`） | `finished_signal` / `progress_signal` / `page_result_signal` / `error_signal` |
+|---|---|---|
+| `ocr_worker.py`（1,376 行） | PDF OCR + 印章 + 签名检测编排 | `finished_signal` / `progress_signal` / `page_result_signal` / `error_signal` |
 | `word_worker.py` | Word 智能脱敏 | `finished_signal` / `error_signal` |
 | `batch_replace_worker.py` | 批量 Word 替换 | `progress_signal` / `finished_signal` |
-| `search_worker.py` | 全文搜索（cp81，文本层/扫描页 OCR/Word 块搜索） | `result_signal` |
+| `search_worker.py` | 全文搜索（文本层/扫描页 OCR/Word 块） | `result_signal` |
 | `image_merge.py` | 多图合并 PDF | `finished_signal` |
+| `inspection_worker.py` | 单页补查 | 结果信号 |
 
 ### 3.4 `privacyguard/ui/` — UI 组件
 
-| 文件/目录 | 职责 |
-|----------|------|
-| `widgets.py` | `SinglePageCanvas` / `PageGridScrollArea` / `ColorPickerOverlay` |
-| `dialogs/` | 10 个 Dialog（Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen） |
+| 路径 | 内容 |
+|---|---|
+| `widgets.py` | `SinglePageCanvas`（QLabel + QPainter 叠加遮罩）、`PdfPreviewScrollArea`、`_ScreenColorPickerOverlay` |
+| `dialogs/`（13 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage |
+| `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`（独立 QWidget，信号解耦） |
 | `mixins/` | 见 §2.2 |
+| `office_style.py` | 补充弹窗的共享浅色样式 |
+| `word_preview_resources.py` | Word 预览的私有 WebEngine scheme、请求拦截、导航限制 |
 
 ### 3.5 顶层业务模块
 
 | 文件 | 职责 |
-|------|------|
-| `report.py` | cp87 脱敏报告纯函数（规则分类 + 逐页详情） |
-| `session_store.py` | cp88 会话恢复（崩溃安全的遮罩草稿 + doc-bytes 快照） |
-| `trace_cleaner.py` | cp90 清理使用痕迹（草稿/临时/预览缓存/日志 + 白名单 realpath 守卫） |
+|---|---|
+| `report.py` | 脱敏报告纯函数（规则分类 + 逐页详情） |
+| `session_store.py` | 会话恢复（崩溃安全的遮罩草稿 + doc-bytes 快照） |
+| `trace_cleaner.py` | 清理使用痕迹（白名单 realpath 守卫） |
+| `diagnostics.py` | 离线自检（网络禁用、隐藏内容、导出校验等） |
 
 ---
 
@@ -157,252 +192,199 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ### 4.1 版本源单一化
 
-`version.txt` 是版本号唯一来源：
-
 ```
-version.txt  ──►  main.py (read_app_version)
-             ──►  privacyguard.__version__ (_read_version)
-             ──►  packaging/windows/config/version_info.txt (generate_version_info.py 生成)
+version.txt ──► main.py (read_app_version)
+            ──► privacyguard.__version__ (_read_version)
+            ──► packaging/windows/config/version_info.txt（由脚本生成）
 ```
 
-CI 流水线校验四处一致性，任一不一致将导致 CI 失败。禁止硬编码版本号、禁止手动编辑 `version_info.txt`。
+CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.txt`。
 
 ### 4.2 配置双路径
 
-- 运行时当前使用 `main.py` 中的 `SimpleConfig`
-- 共享配置工具另存于 `privacyguard/utils/config.py`（`ConfigManager`）
-- 除非已显式切换，不要假设 `ConfigManager` 是活动运行路径
-- `config.json` 是本地运行配置（git-ignore），仓库只保留 `config.json.template`，`SimpleConfig` 首次启动时从模板初始化
+- 运行时使用 `main.py` 的 `SimpleConfig`。
+- `privacyguard/utils/config.py` 的 `ConfigManager` 不是活动路径，主要被测试引用。
+- 新增嵌套配置键必须登记 `main.py` 的 `_CONFIG_BACKFILL_KEYS`（只补缺失、
+  不覆盖用户值）；否则老用户升级后两套配置不一致，打包门禁失败。
+- `config.json` 是本地运行配置（git-ignored），仓库只保留模板。
 
 ### 4.3 OCR 懒加载
 
-- `privacyguard` 包导入是懒加载
-- `RapidOCR` 只在实际 OCR 执行时初始化
-- 禁止在 `privacyguard/__init__.py` 或 `privacyguard/workers/__init__.py` 添加包级 eager OCR 导入
+- `privacyguard` 包导入是懒加载。
+- RapidOCR 只在实际 OCR 执行时初始化。
+- 禁止在 `privacyguard/__init__.py` 或 `workers/__init__.py` 加包级 eager 导入。
 
-### 4.4 混合 PDF 处理流程
+### 4.4 混合 PDF 处理
 
-混合 PDF 页面不能当作纯文本或纯扫描处理。活动路径：
+混合页不能当纯文本或纯扫描处理。活动路径：
 
 1. 文本层命中收集
-2. 通过 `page.get_text("dict")` 发现嵌入图片块
+2. `page.get_text("dict")` 发现嵌入图片块
 3. 图片块 OCR
 4. 局部 OCR box 偏移回页面坐标
+5. 合并去重；OCR/渲染失败的图片块按保守策略整块覆盖
 
 共享逻辑在 `privacyguard/ocr/mixed_pdf.py`。
 
-**回归排查优先级**：文本层 vs 图片块切分、图片 clip 提取有效性、OCR box 偏移回页面坐标、合并后去重。
+### 4.5 统一日志
 
-### 4.5 统一日志框架
-
-v37.8.11 P0-3 引入 `privacyguard/utils/logger.py`：
-
-- `init_logging()` 幂等初始化根 logger（控制台 + 文件双通道，按大小滚动）
-- `get_logger(name)` 获取命名 logger
-- 日志级别由 `PG_LOG_LEVEL` 环境变量控制
-- 全项目 `print` 调试输出已替换为 `logger` 调用
-- 日志目录解析见 `_resolve_log_dir()`
+`privacyguard/utils/logger.py`：幂等初始化、控制台 + 文件滚动、
+`PG_LOG_LEVEL` 控制级别；命中字符串在日志中做首尾掩码。
 
 ### 4.6 撤销重做
 
-- 快照栈深度 20（`push_undo_snapshot`）
-- doc-bytes 快照可恢复已删除页面
-- `Ctrl+Z` / `Ctrl+Y` 触发
-- 遮罩编辑与页面结构操作共享同一快照栈
+- 快照栈深度 20，遮罩编辑与页面结构操作共享同一栈。
+- doc-bytes 快照可恢复已删除页面。
+- `Ctrl+Z` / `Ctrl+Y`。
+
+### 4.7 导出事务与三档策略（v40.2.8 / v40.3.0）
+
+- 临时文件写在目标同目录（0600）→ 保存 → 重开逐项校验 →
+  fsync → 校验目标与父目录身份 → `os.replace` 原子发布。
+- 三档策略：`preserve`（默认，保持版式）、`sanitize`（删 XMP/Info/JS/附件/
+  OpenAction，重建书签）、`raster`（纯图重建，丢失文字层）。
+- `sanitize` 遇到表单/图层/隐藏文字/结构/签名时拒绝执行，要求改用纯图。
+- 导出后重开逐字符校验遮罩区无残留（`export_validation.py`）。
+
+### 4.8 复核与候选（v40.3）
+
+- 复核栏（`RedactionReviewPanel`）按位置列出规则命中、手工遮罩与候选，
+  支持定位、确认/排除、撤销，决策持久化到草稿。
+- 低置信内容（账票字段、本页补查）只作为候选，不自动遮罩。
+- 这是后续任何“检测增强”的推荐接入点：**模型或启发式只产出候选**。
+
+### 4.9 正则安全
+
+- 用户自定义正则可在受控子进程中执行并限时（`guarded_regex.py`）。
+- 历史自定义扫描正则不在该保护范围，文档已提示避免复杂规则。
+
+### 4.10 许可与署名
+
+- 版权声明由 `scripts/license_headers.py` 统一插入，测试与打包双重校验。
+- 版权人、许可名称、链接只在 `privacyguard/utils/license_notice.py` 定义。
 
 ---
 
 ## 5. 核心数据流
 
-### 5.1 PDF 智能脱敏流程
+### 5.1 PDF 智能脱敏 → 复核 → 导出
 
 ```
-用户打开 PDF
+打开 PDF → MainWindow 渲染页面（SinglePageCanvas / 网格）
    │
+   ▼ 点击“智能脱敏”
+OCRWorker(QThread)
+   ├─ 文本型页：text_pdf 命中收集 → 正则 → 校验位复核 → 命中矩形
+   ├─ 扫描/图片页：预处理 → RapidOCR → 框收缩/边界
+   ├─ 混合页：mixed_pdf 合并文本层与图片块
+   ├─ 印章：seal_detection
+   └─ 签名手印：signature_detection
+   │ page_result_signal(页码, 矩形列表)
    ▼
-MainWindow 渲染页面（SinglePageCanvas / PageGridScrollArea）
+MainWindow 应用偏移/渲染遮罩 → 入撤销栈 → 可进复核栏逐条确认
    │
-   ▼ 用户点击"智能脱敏"
-   │
-OCRWorker(QThread) 启动
-   │
-   ├─► 文本型页面：text_pdf.collect_text_pdf_hit_boxes
-   │     └─► 规则正则匹配 → page.search_for → 命中矩形（去重）
-   │
-   ├─► 扫描/图片页面：preprocess_image → RapidOCR → _shrink_box → _detect_text_boundaries
-   │
-   ├─► 混合页面：mixed_pdf 文本层 + 图片块 OCR 合并
-   │
-   ├─► 印章检测：seal_detection.detect_seals（多特征评分）
-   │
-   └─► 签名手印检测：signature_detection.detect_signatures（暖色门控）
-   │
-   ▼ page_result_signal(页码, 矩形列表)
-   │
-MainWindow 接收 → 应用 box_adjust_ratio → 渲染遮罩 → 入撤销栈
-   │
-   ▼ 用户点击"导出"
-   │
-PyMuPDF 应用遮罩 + AES-256 加密 → 导出 PDF + 脱敏报告（report.py）
+   ▼ 导出
+choose_pdf_export_policy（preserve / sanitize / raster）
+   → prepare_pdf_output
+   → AtomicExport：临时文件 → 重开校验（几何/TOC/加密/遮罩区文字）
+   → 原子提交 → 报告（report.py）
 ```
 
-### 5.2 Word 脱敏流程
+### 5.2 Word 脱敏
 
 ```
-用户打开 .docx/.doc
-   │
-   ▼ doc_converter 转换 .doc → .docx
-   │
-WordPreviewMixin 渲染双栏（左原文 / 右替换后预览，QWebEngineView）
-   │
-   ▼ 用户选择规则替换 / 智能脱敏 / 手动精确
-   │
-WordWorker(QThread) 或同步处理
-   │
-   ├─► 规则匹配：helpers.build_word_rule_matches
-   ├─► OCR 替换：helpers.resolve_word_ocr_replacements
-   ├─► 优先级合并：helpers.merge_word_matches_with_priority
-   └─► 应用到 docx：helpers.replace_matches_in_paragraph / cell
-   │
-   ▼ 增量更新右侧预览（data-key 定位 DOM，局部替换，非全量 setHtml）
-   │
-用户导出 → python-docx 保存 .docx
+打开 .docx/.doc → doc_converter 转 .docx（旧格式）
+   → WordPreviewMixin 双栏：mammoth → 消毒 HTML → QWebEngineView
+   → 规则/关键词/OCR/手动 → WordWorker 或同步处理
+   → word_parts 覆盖正文/表格/页眉页脚/脚注尾注/批注/文本框/
+     隐藏文字/修订/字段/属性
+   → 增量刷新右侧预览（data-key 局部替换）
+   → 导出：save_verified_docx 逐 part 复核后原子提交
 ```
 
 ---
 
 ## 6. 扩展规则
 
-新增功能时按类型选择放置位置（铁律，详见 [AGENTS.md](AGENTS.md)）：
+| 新增内容 | 放置位置 | 要求 |
+|---|---|---|
+| Worker | `privacyguard/workers/xxx_worker.py` | `pyqtSignal` 通信；MainWindow 只接线 |
+| Dialog | `privacyguard/ui/dialogs/xxx_dialog.py` | 构造参数进、信号/属性出 |
+| Panel | `privacyguard/ui/panels/xxx_panel.py` | 独立 QWidget，信号交互 |
+| 纯逻辑 | `privacyguard/utils/` 或 `privacyguard/ocr/` | 独立单元测试 |
+| Mixin | `privacyguard/ui/mixins/xxx_mixin.py` | 仅限深度耦合；docstring 写契约 |
+| 服务编排 | `privacyguard/services/`（如需） | 不依赖 Qt，可单测 |
 
-### 6.1 新增 Worker
-
-```python
-# privacyguard/workers/xxx_worker.py
-class XxxWorker(QThread):
-    progress_signal = pyqtSignal(int)
-    finished_signal = pyqtSignal(dict)
-    error_signal = pyqtSignal(str)
-
-    def __init__(self, ...):
-        super().__init__()
-        ...
-
-    def run(self):
-        try:
-            ...
-            self.progress_signal.emit(percent)
-            self.finished_signal.emit(result)
-        except Exception as e:
-            self.error_signal.emit(str(e))
-```
-
-`main.py` 仅负责实例化与 `connect` 信号槽。
-
-### 6.2 新增 Dialog
-
-```python
-# privacyguard/ui/dialogs/xxx_dialog.py
-class XxxDialog(QDialog):
-    def __init__(self, parent=None, data=None):
-        super().__init__(parent)
-        ...
-    # 通过属性或信号返回结果
-```
-
-通过构造参数接收数据、通过信号或属性返回结果。
-
-### 6.3 新增纯逻辑
-
-放入 `privacyguard/utils/` 或 `privacyguard/ocr/`，编写独立单元测试 `tests/unit/test_xxx.py`。
-
-### 6.4 新增 Mixin
-
-仅当功能与 MainWindow 状态深度耦合且无法用信号解耦时使用。类 docstring 必须写明接口契约。
+判断标准：超过 50 行且不是 UI 布局代码，几乎一定不该写在 `main.py`。
 
 ---
 
 ## 7. 测试架构
 
-### 7.1 测试组织
-
 ```
 tests/
-├── unit/           # 单元测试（参与 unittest discover，CI 与回归基线来源）
-│   ├── test_luhn_validation.py
-│   ├── test_seal_detection.py
-│   ├── test_mixed_pdf_ocr.py
-│   ├── test_logger.py          # v37.8.11 新增
-│   └── ...                     # 当前 418 项基线
-└── legacy/          # 失效/陈旧测试（不参与 discover，仅保留历史）
+├── unit/          # 70 文件 / 908 项（as of v40.3.7），参与 discover
+├── integration/   # 3 文件 / 16 项，含一处真实 MainWindow 实例化
+└── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```
 
-### 7.2 执行方式
-
-```powershell
-# Windows 全量回归
-powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
-# macOS / Linux
-./scripts/run_regression.sh
-```
-
-`unittest discover` 自动发现 `tests/unit` 全部用例，新测试文件自动纳入，清单永不漂移。
-
-### 7.3 基线说明
-
-当前基线 `418`（v37.8.11）：
-
-- 真实样本存在时：`418/418` 全绿
-- 真实样本缺失时（典型干净检出）：`416 passed + 2 skipped`（跳过 `test_real_pdf_seals_detected` 与 `test_real_pdf_black_fingerprint_detected`，印章/签名端到端语义由合成样本用例兑付）
-
-### 7.4 CI 流水线
-
-`.github/workflows/ci.yml`（`windows-latest`）：
-
-1. 依赖安装（`pip install -r requirements.txt`）
-2. `compileall` 语法检查
-3. `unittest discover -s tests/unit`（`QT_QPA_PLATFORM=offscreen`）
-4. 版本一致性校验
+- 框架：标准库 `unittest`；GUI 用 `QT_QPA_PLATFORM=offscreen`。
+- 回归入口：`scripts/run_regression.ps1` / `.sh`（compileall + discover）。
+- CI：Windows + macOS 矩阵，Python 3.11，ruff + compileall + unittest +
+  版本一致性。
+- 已知缺口：只有一处集成测试会实例化真主窗口；无覆盖率度量；无端到端
+  “打开→扫描→导出→重开”冒烟（改进计划 P4）。
 
 ---
 
-## 8. 文档路由
+## 8. 文档与协作路由
 
-按任务类型路由，不要回看整段历史：
-
-| 任务 | 优先读 |
-|------|--------|
-| 恢复工作 | `docs/current/STATUS.md`（顶部）→ `docs/current/DEV_LOG.md`（最近一条） |
-| 发布/版本同步 | `CHANGELOG.md`（顶部）→ `version.txt` |
-| 回滚/恢复 | `rollback_journal.md` → `ROLLBACK_GUIDE.md` → `restore_checkpoint.sh` |
-| UI 重构轨道 | `docs/current/V38_UI_REFACTOR_PLAN.md` |
-| main.py 拆分 | `docs/current/MAIN_PY_REFACTOR_PLAN.md` |
-| 整改待办与历史 | `docs/current/PRIORITY_REMEDIATION_PLAN.md` |
-| 背景与运行时数据结构 | `docs/current/AGENT_CONTEXT.md` |
+| 需要什么 | 读哪里 |
+|---|---|
+| 协作规程（读取顺序/存放/交接） | `docs/AI_COLLABORATION.md` |
+| 交接现场 | `docs/current/HANDOFF.md` |
+| 当前状态 | `docs/current/STATUS.md` 顶部 |
+| 变更日志 | `docs/current/DEV_LOG.md` 最新 |
+| 改进候选（待决策） | `docs/current/IMPROVEMENT_PLAN_20261212.md` |
+| 发布检查 | `docs/current/RELEASE_CHECKLIST.md` |
+| 安全边界 | `SECURITY.md`、`docs/current/RELEASE_AUDIT_20261024.md` |
 | 打包 | `docs/packaging/README.md` |
-| 贡献流程 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
 
-## 9. 架构演进记录
+## 9. 已知边界与差距（as of v40.3.7）
+
+这些是事实记录，不代表已排期；是否处理见改进计划。
+
+- **导出默认保留元数据**：只有 Info/XMP 时静默走 `preserve`，属性随文件外发（P1）。
+- **校验位失败即丢弃**：OCR 错字可能导致真实卡号漏遮（P2）。
+- **高分屏渲染**：未乘设备像素比，150% 缩放下页面发虚（P3）。
+- **主题**：`auto` 配置未生效，深色为死代码（P5）。
+- **检测能力**：人名/机构为纯规则；按用户 2026-12-10 决策，不接入模型（P8 搁置）。
+- **运行时**：Python 3.11 已进入仅安全修复阶段；PyMuPDF 1.27.1 落后大版本（P7d/P7e）。
+- **工程化**：无 `pyproject.toml`/锁文件、无依赖漏洞扫描、无类型检查（P7a–c）。
+- **架构**：`main.py` 约 1 万行，导出编排仍在 UI 层（P6）。
+- **测试**：缺主窗口端到端冒烟（P4）。
+
+---
+
+## 10. 演进记录
 
 | 里程碑 | 时间 | 变更 |
-|--------|------|------|
-| v36.5 模块化拆分 | 2026-02 | 从 main.py 提取 `privacyguard/` 包 |
-| v37.0 配置持久化 | 2026-02 | SettingsDialog 接入 ConfigManager |
-| v37.7.x 高级特性上行 | 2026-03 | 印章/签名检测、CJK 字符权重、检测框收缩 |
-| v37.8.11 安全审计 + 重构 | 2026-08-01 | main.py 16,702→9,287 行（-44%）；P0 安全 3 项 + P1 稳定 8 项 + P2 质量 2 项；印章/签名算法外提到 `ocr/`；settings_dialog 拆分为 Mixin；统一日志框架 |
-
-完整拆分记录：`docs/current/MAIN_PY_REFACTOR_PLAN.md`。
+|---|---|---|
+| v36.5 模块化拆分 | 2026-02 | 从 `main.py` 提取 `privacyguard/` 包 |
+| v37.8.11 安全审计 + 重构 | 2026-08-01 | `main.py` 16,702→9,271 行；印章/签名算法外提；统一日志 |
+| v40.0 提取/截去/书签 | 2026-09 | 新 Mixin 与侧栏；`main.py` 回升至约 9.8k 行 |
+| v40.1.4–v40.2.6 | 2026-08–11 | 四维审计、主页重设计、人名规则、`main.py` 至 10,259 行 |
+| v40.2.8 / v40.3.0 | 2026-11 | 导出校验 + 原子发布；净化/纯图策略；复核栏与候选；模板与逐文件计划 |
+| v40.3.7 | 2026-12 | 跨平台手势、扫描清理、许可署名强化（版本号不变） |
+| 文档治理 | 2026-12-12 | 本文件重写；新增协作规程、交接文件、改进评估计划 |
 
 ---
 
-## 10. 后续优化方向
+## 11. 文档维护规则
 
-1. 每文件单独规则映射（Phase 2，per-file rule mapping）
-2. 批量规则集模板管理（batch rule-set templates）
-3. 替换后预览按来源筛选高亮（rule / manual / ocr）
-4. `helpers.py` 57 函数按域拆分（P3-1）
-5. worker 线程生命周期测试补全 + ruff 纳入 CI（P2-3）
-
-详见 `docs/current/PRIORITY_REMEDIATION_PLAN.md` 与 `docs/current/STATUS.md`。
+- 本文件中的行数、文件数、测试数都带 `as of vX.Y.Z`；版本变化时由发布流程更新。
+- 新增/移动模块必须同步本文 §3 与 `docs/current/PROJECT_STRUCTURE.md`。
+- 文档与代码冲突时以代码为准，并在 `DEV_LOG.md` 记录修正。
+- 协作与交接细节不在本文重复，见 `docs/AI_COLLABORATION.md`。

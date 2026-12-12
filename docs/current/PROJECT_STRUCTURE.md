@@ -1,6 +1,9 @@
 # PrivacyGuard 当前项目结构说明
 
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
+> 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
+
+最后更新：2026-12-12 ｜ 基线：v40.3.7
 
 ---
 
@@ -8,66 +11,91 @@
 
 ```text
 PrivacyGuard/
-├── main.py
-├── theme.py
-├── version.txt
-├── config.json
-├── config.json.template
-├── README.md
-├── AGENTS.md
-├── CLAUDE.md
+├── main.py                  # 活动运行时（MainWindow 协调器）
+├── theme.py                 # 浅色主题常量与字体栈
+├── version.txt              # 版本唯一来源
+├── config.json.template     # 配置模板（运行时 config.json 为本地文件，git-ignored）
+├── requirements.txt         # 运行时依赖（精确 pin）
+├── requirements-dev.txt     # 打包/质量工具
+├── ruff.toml                # lint 配置（E9 + F）
+├── README.md / README_EN.md
+├── AGENTS.md                # 开发指南（单一事实来源）
+├── CLAUDE.md                # 指向 AGENTS.md 的指针
 ├── CONTRIBUTING.md
 ├── ARCHITECTURE.md
 ├── CHANGELOG.md
-├── rollback_journal.md
-├── restore_checkpoint.sh
-├── ROLLBACK_GUIDE.md
+├── SECURITY.md / NOTICE / LICENSE
+├── ROLLBACK_GUIDE.md / rollback_journal.md / restore_checkpoint.sh
+├── WINDOWS_BUILD_README.md / BUILD_WINDOWS_PORTABLE.bat
+└── HOME_REDESIGN_PREVIEW.html   # 设计预览稿，运行时未加载
 ```
 
 ---
 
-## 当前代码目录
+## 代码目录
 
 ```text
-privacyguard/
-├── __init__.py
-├── report.py              # cp87 脱敏报告纯函数
-├── session_store.py       # cp88 会话恢复
-├── trace_cleaner.py       # cp90 清理使用痕迹
+privacyguard/                    # 97 个 .py / 20,723 行（as of v40.3.7）
+├── __init__.py                  # 懒加载导出
+├── report.py                    # 脱敏报告纯函数
+├── session_store.py             # 会话草稿与结构快照
+├── trace_cleaner.py             # 痕迹清理（白名单守卫）
+├── diagnostics.py               # 离线自检
 ├── ocr/
-│   ├── __init__.py
-│   ├── base.py
-│   ├── manager.py
-│   ├── mixed_pdf.py       # 混合 PDF 文本层 + 图片块 OCR
-│   ├── rapidocr.py        # RapidOCR 引擎（懒加载）
-│   └── text_pdf.py        # 文本型 PDF 命中收集
+│   ├── base.py / manager.py     # 引擎抽象与管理
+│   ├── rapidocr.py              # RapidOCR 引擎（懒加载）
+│   ├── model_paths.py           # 本地模型路径
+│   ├── text_pdf.py              # 文本型 PDF 命中 + 校验位
+│   ├── mixed_pdf.py             # 混合 PDF
+│   ├── person_name.py           # 称谓锚定人名（纯规则）
+│   ├── seal_detection.py        # 印章
+│   ├── signature_detection.py   # 签名手印
+│   ├── financial_candidates.py  # 账票候选
+│   ├── local_inspection.py      # 单页补查
+│   ├── char_alignment.py / pdf_keyword_hits.py / search_content.py
+│   └── __init__.py
 ├── ui/
-│   ├── widgets.py         # SinglePageCanvas / PageGridScrollArea / ColorPickerOverlay
-│   ├── dialogs/           # 9 个 Dialog（Settings/TraceClean/WordRules/ImageList/Feedback/Donate/ManualRegion/Encrypt）
-│   └── mixins/            # PageViewMixin(22方法) / WordPreviewMixin(27方法)
+│   ├── widgets.py               # SinglePageCanvas / PdfPreviewScrollArea / 取色
+│   ├── office_style.py          # 补充弹窗共享样式
+│   ├── word_preview_resources.py# Word 预览私有 scheme 与请求拦截
+│   ├── dialogs/                 # 13 个 Dialog 模块
+│   ├── panels/                  # Extract / Bookmark / RedactionReview
+│   └── mixins/                  # 10 个 Mixin（8 个用于 MainWindow）
 ├── utils/
-│   ├── helpers_pdf.py         # PDF 命中/几何/页面（17 函数）
-│   ├── helpers_word_rules.py  # Word 规则规范化/匹配（14 函数）
-│   ├── helpers_word_doc.py    # Word docx 操作（7 函数）
-│   ├── helpers_word_preview.py # Word 预览（6 函数 + 3 常量）
-│   ├── helpers_ui.py          # UI 辅助（13 函数）
-│   ├── config.py
-│   ├── security.py        # validate_safe_path
-│   ├── doc_converter.py
-│   ├── temp_manager.py
-│   └── exceptions.py
+│   ├── helpers_pdf.py           # PDF 命中/几何/加密
+│   ├── helpers_word_rules.py    # Word 规则
+│   ├── helpers_word_doc.py      # docx 读写
+│   ├── helpers_word_preview.py  # Word 预览
+│   ├── helpers_ui.py            # 无 Qt 的 UI 计算
+│   ├── helpers_bookmark.py      # 书签转换
+│   ├── word_parts.py / word_crypto.py
+│   ├── pdf_inventory.py / pdf_sanitize.py / pdf_structure.py / pdf_regions.py / pdf_navigation.py
+│   ├── export_transaction.py / export_validation.py
+│   ├── review_decisions.py / text_candidates.py / literal_keywords.py / rule_templates.py
+│   ├── guarded_regex.py / regex_service.py / html_sanitize.py
+│   ├── config.py / app_paths.py / security.py / temp_manager.py
+│   ├── logger.py / exceptions.py / worker_lifecycle.py
+│   ├── doc_converter.py / document_import.py / document_source.py
+│   ├── watermark.py / toolbar_geometry.py / license_notice.py
+│   └── __init__.py
 └── workers/
-    ├── ocr_worker.py      # OCR + 印章 + 签名手印检测
+    ├── ocr_worker.py            # OCR + 印章 + 签名编排
     ├── word_worker.py
     ├── batch_replace_worker.py
-    ├── search_worker.py   # cp81 全文搜索
-    └── image_merge.py
+    ├── search_worker.py
+    ├── inspection_worker.py
+    ├── image_merge.py
+    └── __init__.py
 ```
 
-说明：
-- `main.py`（9,271 行）是活动运行时主入口，承载 MainWindow 协调逻辑；2026-08-01 完成渐进式重构（-44%）。
-- `privacyguard/` 提供共享模块；新功能必须作为独立模块开发（见 AGENTS.md 架构铁律）。
-- OCR 固定为 RapidOCR 单引擎，懒加载，`import privacyguard` 不依赖 OCR 运行环境。
+```text
+assets/
+├── icons/                       # SVG 图标
+├── js/word_preview_interactive.js
+├── logo/                        # 图标生成脚本与素材
+├── showcase/                    # README 截图
+└── wx_qrcode.png
+```
 
 ---
 
@@ -75,26 +103,36 @@ privacyguard/
 
 ```text
 docs/
+├── AI_COLLABORATION.md          # 多 AI / 多机协作规程
 ├── current/
-│   ├── STATUS.md
-│   ├── DEV_LOG.md
-│   ├── AGENT_CONTEXT.md
+│   ├── STATUS.md                # 当前状态（新在上）
+│   ├── DEV_LOG.md               # 变更日志（新在上）
+│   ├── HANDOFF.md               # 交接现场
+│   ├── AGENT_CONTEXT.md         # 背景与运行时细节
+│   ├── IMPROVEMENT_PLAN_20261212.md
+│   ├── PROJECT_STRUCTURE.md     # 本文件
+│   ├── RELEASE_CHECKLIST.md
 │   ├── OPTIMIZATION_ROADMAP.md
 │   ├── PRIORITY_REMEDIATION_PLAN.md
 │   ├── MAIN_PY_REFACTOR_PLAN.md
 │   ├── V38_UI_REFACTOR_PLAN.md
-│   ├── PROJECT_STRUCTURE.md
-│   └── RELEASE_CHECKLIST.md
-├── guides/
-│   ├── USER_GUIDE.md
-│   ├── CLAUDE_CODE_TIPS.md
-│   └── TESTING_GUIDE.md
-├── packaging/
-│   ├── README.md
-│   ├── windows-packaging-guide.md
-│   └── macos-packaging-guide.md
-├── diary/
-└── archive/
+│   ├── RELEASE_AUDIT_20261024.md
+│   ├── REPOSITORY_AUDIT_20261102.md
+│   ├── REDACTION_UPGRADE_PLAN_20261118.md
+│   ├── UPGRADE_COMPLETION_20261119.md
+│   └── *_EVIDENCE_*.json / audit_inventory_*.json
+├── guides/                      # USER_GUIDE / TESTING_GUIDE / CLAUDE_CODE_TIPS
+├── packaging/                   # 双平台打包指南
+├── diary/                       # 过程日记（非必需）
+├── features/                    # UI 概念稿
+├── marketing/                   # 对外展示材料
+└── archive/                     # 历史归档，只进不出
+```
+
+```text
+user-guides/
+├── 用户使用手册.md
+└── v40.3安全升级快速说明.md
 ```
 
 ---
@@ -104,42 +142,42 @@ docs/
 ```text
 packaging/
 ├── README.md
-├── DUAL_OCR_PACKAGING.md
+├── OCR_PACKAGING.md
 ├── macos/
-│   ├── assets/
-│   ├── config/
-│   ├── docs/
-│   └── scripts/
+│   ├── assets/PrivacyGuard.icns
+│   ├── config/PrivacyGuard.spec + entitlements.plist
+│   ├── docs/MACOS_BUILD_GUIDE.md
+│   └── scripts/                 # build_portable / build_complete / sign / notarize / check
 └── windows/
-    ├── archive/
-    ├── assets/
-    ├── config/
-    ├── docs/
-    └── scripts/
+    ├── assets/icon.ico
+    ├── config/                  # spec / .iss / hooks / version_info.txt（生成）
+    ├── docs/WINDOWS_BUILD_GUIDE.md
+    └── scripts/                 # 四步 bat / build_portable.py / 依赖校验 / 诊断
 ```
 
 说明：
-- 当前 active 打包说明以 `docs/packaging/*.md` 为主。
-- `packaging/*/docs/*.md` 保留为目录内索引。
-- Windows 默认版本资源由 `packaging/windows/scripts/generate_version_info.py` 自动生成。
+
+- 打包说明以 `docs/packaging/*.md` 为主；`packaging/*/docs/*.md` 为目录内索引。
+- `version_info.txt` 由 `packaging/windows/scripts/generate_version_info.py` 生成，禁止手改。
 
 ---
 
-## 构建与发布目录
+## 构建与发布目录（本地生成，不入库）
 
 ```text
-backups/iteration_checkpoints/
-build/
-dist/
-releases/macos/
+backups/iteration_checkpoints/   # 本地检查点
+build/  dist/                    # PyInstaller 产物
+releases/macos/                  # 便携包与校验（二进制被 .gitignore 排除）
 releases/windows/
 ```
 
 ---
 
-## 当前版本信息
+## 当前版本信息（as of v40.3.7）
 
-- **当前版本**: v37.8.11
-- **版本标识**: `37.8.11`（安全审计修复 + main.py 重构 Phase 1-4c）
-- **最后更新**: 2026-08-01
-- **main.py 行数**: 9,271（已从 16,702 行重构 -44%）
+- **版本**：v40.3.7（`version.txt` 为唯一来源）
+- **运行时**：Python 3.11 x64（Windows `venv_win` / macOS `venv_macos_release`）
+- **`main.py`**：10,259 行
+- **`privacyguard/`**：97 个文件 / 20,723 行
+- **测试**：`tests/unit` 908 项（70 文件）、`tests/integration` 16 项、
+  `tests/legacy` 34 项（不参与 discover）
