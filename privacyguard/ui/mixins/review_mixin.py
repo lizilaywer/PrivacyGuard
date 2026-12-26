@@ -58,6 +58,34 @@ class ReviewMixin:
             self.review_panel.clear_preview()
             self.review_dock.hide()
 
+    def invalidate_pdf_positions(self):
+        """Drop all positions owned by a previous page layout, including hidden panels."""
+        self._inspection_candidates = []
+        self._inspection_fingerprint = None
+        self._inspection_status = ""
+        self._review_pdf_fingerprints = {}
+        self._review_signature = None
+        self._search_hit_count = 0
+        if hasattr(self, "search_results_list"):
+            self.search_results_list.clear()
+        if hasattr(self, "lbl_search_status"):
+            self.lbl_search_status.setText("")
+        if hasattr(self, "_search_flash_timer"):
+            self._search_flash_timer.stop()
+            self._clear_search_flash()
+        if hasattr(self, "review_panel"):
+            self.review_panel.clear_preview()
+            self.review_panel.tree.clear()
+            if self.review_dock.isVisible():
+                self.refresh_review()
+
+    def _review_position_current(self, row):
+        if "page" not in row:
+            return self.word_doc is not None
+        generation = getattr(self, "_document_generation", 0)
+        return (self.doc is not None and row.get("_generation", generation) == generation
+                and row["page"] in self.page_data and 0 <= row["page"] < len(self.doc))
+
     def _review_layout_changed(self, *_args):
         QTimer.singleShot(0, self._refresh_toolbar_responsiveness)
         QTimer.singleShot(60, self._enforce_toolbar_min_width)
@@ -135,13 +163,17 @@ class ReviewMixin:
         if len(rows) > 5000:
             rows.sort(key=lambda r: (r["source"] != "_pending", not r.get("check_bounds")))
             status += f"\n本清单显示前 5000/{len(rows)} 项；其余可在页面复核。"
+        if self.doc is not None:
+            generation = getattr(self, "_document_generation", 0)
+            for row in rows[:5000]:
+                row["_generation"] = generation
         signature = repr((rows[:5000], status))
         if signature != self._review_signature:
             self._review_signature = signature
             self.review_panel.set_rows(rows[:5000], status)
 
     def review_locate(self, row):
-        if self.review_busy():
+        if self.review_busy() or not self._review_position_current(row):
             return
         if row["source"] == "candidate" and not self._inspection_page_current(row):
             return
@@ -161,7 +193,7 @@ class ReviewMixin:
             self.word_preview.page().runJavaScript(script)
 
     def review_decide(self, row, state):
-        if self.review_busy() or state not in ("confirmed", "excluded", "restore"):
+        if self.review_busy() or not self._review_position_current(row) or state not in ("confirmed", "excluded", "restore"):
             return
         if row["source"] in ("status", "rule"):
             return

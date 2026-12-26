@@ -234,9 +234,70 @@ class PreviewInputTests(unittest.TestCase):
         self.assertEqual(len(manual), 1)
         self.assertEqual(_hit_rect(manual[0]), QRectF(0, 0, 42, 29))
 
+    def test_redraw_after_reset_reenables_actual_export_button(self):
+        w = self.window
+        w.manual_replace_prompt = False
+        self.set_zoom(1.0)
+        self.draw_private(w.canvas_left)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            w.btn_reset.click()
+        self.assertFalse(w.page_data[0]["manual"])
+        self.assertFalse(w.btn_save.isEnabled())
+        self.draw_private(w.canvas_left)
+        self.assertTrue(w.btn_save.isEnabled())
+        target = Path(self.root.name) / "reset-and-draw.pdf"
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+              patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Yes),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+            w.btn_save.click()
+        with fitz.open(target) as result:
+            self.assertEqual(result[0].get_text().strip(), "PUBLIC")
+            self.assertIn("PRIVATE", result[1].get_text())
+
+    def test_page_changes_invalidate_old_search_results_and_review_events(self):
+        w = self.window
+        for idx in (1, 2, 3):
+            w.page_data[idx]["ocr"].append(QRectF(33, 60, 63, 21))
+        w._capture_undo_state()
+        w._inspection_status = "old page"
+        w._inspection_candidates = [dict(page=3, geometry=[24, 40, 18, 19], source="candidate",
+                                         state="pending", label="old row", fingerprint="old")]
+        w.toggle_review()
+        w.refresh_review()
+        tree = w.review_panel.tree
+        def rows():
+            return [tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) for i in range(tree.topLevelItemCount())]
+        old = {row["page"]: row for row in rows() if row["source"] == "ocr"}
+        w._append_search_result(("pdf", 3, (33, 60, 63, 21)), "", "PRIVATE", "", "4")
+        w.review_locate(old[3])
+        self.assertIsNotNone(w.canvas_left.flash_rect)
+        w.set_page_view_mode(True)
+        w.grid_selected_pages = {1}
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            w._delete_selected_pages()
+        self.assertEqual(len(w.doc), 3)
+        self.assertEqual(w.search_results_list.count(), 0)
+        self.assertEqual(w._inspection_candidates, [])
+        self.assertFalse(w._inspection_status)
+        self.assertIsNone(w.canvas_left.flash_rect)
+        self.assertFalse(any(row["page"] >= 3 for row in rows()))
+        current = w.current_page
+        w.review_locate(old[3])
+        self.assertEqual(w.current_page, current)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as confirm:
+            w.review_decide(old[1], "excluded")
+            confirm.assert_not_called()
+        self.assertEqual(len(w.page_data[1]["ocr"]), 1)
+        w.undo()
+        self.assertEqual(len(w.doc), 4)
+        w.review_locate(next(row for row in rows() if row["page"] == 3 and row["source"] == "ocr"))
+        self.assertEqual(w.current_page, 3)
+
     def test_grid_mask_is_undoable_and_grid_releases_references(self):
         w = self.window
         w.manual_replace_prompt = False
+        w.btn_save.setEnabled(False)
         with patch.object(SinglePageCanvas, "devicePixelRatioF", return_value=1.5):
             w.set_page_view_mode(True)
             QTest.qWait(65)
@@ -252,6 +313,7 @@ class PreviewInputTests(unittest.TestCase):
             self.assertAlmostEqual(fast.devicePixelRatio(), 1.5)
             previous = len(w._undo_stack)
             self.draw_private(canvas)
+            self.assertTrue(w.btn_save.isEnabled())
             self.assertEqual(len(w._undo_stack), previous + 1)
             w.set_page_view_mode(False)
             self.assertTrue(canvas.pixmap().isNull())

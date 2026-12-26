@@ -8324,6 +8324,7 @@ sudo dnf install antiword
             return
         if structural:
             advance_generation(self)
+            ReviewMixin.invalidate_pdf_positions(self)
         snap = self._build_undo_snapshot(structural)
         push_undo_snapshot(self._undo_stack, snap, self._UNDO_MAX)
         self._redo_stack.clear()
@@ -8453,8 +8454,7 @@ sudo dnf install antiword
 
     def _refresh_derived_state_after_restore(self):
         """v40.1.4 P2-1: 清除旧结构搜索结果，覆盖页与书签从快照准确恢复。"""
-        self._inspection_candidates = []
-        self._inspection_fingerprint = None
+        ReviewMixin.invalidate_pdf_positions(self)
         self.grid_selected_pages = set()
         try:
             worker = getattr(self, "_search_worker", None)
@@ -8462,10 +8462,6 @@ sudo dnf install antiword
                 worker.requestInterruption()
                 retire_pdf_worker(worker)
             self._search_worker = None
-            if hasattr(self, "search_results_list"):
-                self.search_results_list.clear()
-            if hasattr(self, "lbl_search_status"):
-                self.lbl_search_status.setText("")
         except Exception:
             pass
 
@@ -8792,6 +8788,8 @@ sudo dnf install antiword
             # cp122-fix 接线修复：同步 canvas.page_index 供 vertical_region_selected
             # 信号使用。此前缺失此赋值导致截去/提取跨页时信号始终发射 page_idx=0，
             # 截去/提取错误地作用在第 1 页。修复行在重构中丢失，此处补回。
+            if canvas.page_index != page_idx:
+                canvas.clear()
             canvas.page_index = page_idx
             page = self.doc[page_idx]
             from privacyguard.ui.pdf_preview import render_page
@@ -8822,6 +8820,8 @@ sudo dnf install antiword
         """由于使用共享列表引用，canvas 已直接修改列表，这里只需刷新视图"""
         # self.page_data[page_idx]['manual'].append(rect)  # 不需要，canvas 已经添加
         self.render_view()
+        if hasattr(self, "btn_save"):
+            self.btn_save.setEnabled(True)
         self._capture_undo_state()  # cp83: 框选添加遮罩后快照
 
     def on_rect_removed(self, page_idx, rect_idx, is_manual):
