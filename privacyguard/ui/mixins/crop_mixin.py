@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import QMessageBox
 
 from privacyguard.utils.helpers_pdf import crop_vertical_region_from_page
 from privacyguard.utils.pdf_regions import crop_page_hits
+from privacyguard.utils.pdf_page_edit import PageEdit
 
 
 class CropMixin:
@@ -89,7 +90,11 @@ class CropMixin:
         if reply != QMessageBox.StandardButton.Yes:
             return
         try:
-            new_h = crop_vertical_region_from_page(self.doc, page_idx, y_min, y_max)
+            with PageEdit(self) as edit:
+                new_h = crop_vertical_region_from_page(edit.doc, page_idx, y_min, y_max)
+                edit.pages[page_idx] = mapped_hits
+                edit.checked.discard(page_idx)
+                edit.commit(remap=True)
         except ValueError as e:
             QMessageBox.warning(self, "截去失败", str(e))
             return
@@ -97,10 +102,6 @@ class CropMixin:
             QMessageBox.warning(self, "截去失败", f"{type(e).__name__}: {e}")
             return
         # Retained content must retain its masks, including masks crossing the cut.
-        self.page_data[page_idx] = mapped_hits
-        from privacyguard.utils.pdf_workspace import remap_bookmarks
-        remap_bookmarks(self)
-        getattr(self, '_ocr_processed_pages', set()).discard(page_idx)
         if hasattr(self, '_search_ocr_cache'):
             self._search_ocr_cache.clear()
         # 更新状态
@@ -118,4 +119,4 @@ class CropMixin:
         # cp133: 只在变更后记一次快照（与旋转/删除等结构操作一致；before 快照由撤销栈自然提供）
         # cp133-fix: 此前误调用两次导致撤销栈压入两份相同快照，用户需按 Ctrl+Z 两次才能
         # 撤销一次截去；删除重复调用。
-        self._capture_undo_state(structural=True)
+        self._capture_undo_state(structural=True, prepared=edit.serialized)

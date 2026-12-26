@@ -286,18 +286,19 @@ def collect_text_hits(page_text, keyword, context_chars=18, max_hits_per_page=50
     return hits
 
 
-def shift_page_data_for_insert(page_data, insert_at):
+def shift_page_data_for_insert(page_data, insert_at, count=1):
     """cp67: 在 insert_at 位置插入新页后重排 page_data 页码键。
 
-    ≥insert_at 的键整体 +1，新页插入空条目；条目对象保持原引用（共享列表不断）。
+    ≥insert_at 的键整体 +count，新页分别插入空条目；条目对象保持原引用（共享列表不断）。
 
     Returns:
         dict: 重排后的新字典
     """
     new_data = {}
     for idx, entry in page_data.items():
-        new_data[idx + 1 if idx >= insert_at else idx] = entry
-    new_data[insert_at] = {'ocr': [], 'manual': []}
+        new_data[idx + count if idx >= insert_at else idx] = entry
+    for idx in range(insert_at, insert_at + count):
+        new_data[idx] = {'ocr': [], 'manual': []}
     return new_data
 
 
@@ -313,9 +314,9 @@ def shift_page_data_for_delete(page_data, indices):
     return new_data
 
 
-def shift_page_set_for_insert(pages, insert_at):
+def shift_page_set_for_insert(pages, insert_at, count=1):
     """cp67: 插页后重排页码集合（如 _ocr_processed_pages）；新页不自动加入。"""
-    return {p + 1 if p >= insert_at else p for p in pages}
+    return {p + count if p >= insert_at else p for p in pages}
 
 
 def shift_page_set_for_delete(pages, indices):

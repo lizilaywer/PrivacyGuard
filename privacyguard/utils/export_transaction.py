@@ -85,12 +85,13 @@ class AtomicExport:
                 pass  # retain restrictive mode on an occupied temporary file
 
 
-def save_report_copy(document, text):
+def save_report_copy(document, text, *, extraction=False):
     """A report has no overwrite dialog. Reserve a new name exclusively."""
     source = Path(document)
+    kind = "提取报告" if extraction else "脱敏报告"
     for n in range(1, 10001):
         suffix = "" if n == 1 else f" ({n})"
-        target = source.with_name(f"{source.stem}_脱敏报告{suffix}.txt")
+        target = source.with_name(f"{source.stem}_{kind}{suffix}.txt")
         try:
             fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         except FileExistsError:

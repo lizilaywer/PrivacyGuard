@@ -234,6 +234,161 @@ class PreviewInputTests(unittest.TestCase):
         self.assertEqual(len(manual), 1)
         self.assertEqual(_hit_rect(manual[0]), QRectF(0, 0, 42, 29))
 
+    def test_failed_multi_page_and_bookmark_edits_leave_all_state_untouched(self):
+        w = self.window
+        w.page_data[3]["manual"].append(QRectF(33, 60, 63, 21))
+        w._ocr_processed_pages = {1, 3}
+        w._capture_undo_state()
+        w.set_page_view_mode(True)
+        w.grid_selected_pages = {0, 2}
+        live = w.doc
+        revision = w._document_generation
+        undo_len = len(w._undo_stack)
+        original_delete = fitz.Document.delete_page
+        changed = []
+
+        def fail_late(doc, idx):
+            if changed:
+                raise RuntimeError("second deletion failed")
+            changed.append(idx)
+            return original_delete(doc, idx)
+
+        with (patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+              patch.object(QMessageBox, "critical") as refused,
+              patch.object(fitz.Document, "delete_page", fail_late)):
+            w._delete_selected_pages()
+            self.assertEqual(changed, [2])
+            refused.assert_called_once()
+        with (patch("privacyguard.utils.pdf_workspace.remap_bookmarks", side_effect=ValueError("bookmark")),
+              patch.object(QMessageBox, "warning") as refused):
+            w._insert_blank_page_after_selected()
+            refused.assert_called_once()
+        self.assertIs(w.doc, live)
+        self.assertEqual(len(w.doc), 4)
+        self.assertEqual(w.grid_selected_pages, {0, 2})
+        self.assertEqual(w._ocr_processed_pages, {1, 3})
+        self.assertEqual(w.page_data[3]["manual"], [QRectF(33, 60, 63, 21)])
+        self.assertEqual(w._document_generation, revision)
+        self.assertEqual(len(w._undo_stack), undo_len)
+        self.assertFalse(w._pdf_modified)
+        w._insert_blank_page_after_selected()
+        self.assertEqual(len(w.doc), 5)
+        self.assertEqual(w._ocr_processed_pages, {1, 4})
+        w.undo()
+        self.assertEqual(len(w.doc), 4)
+        self.assertEqual(w._ocr_processed_pages, {1, 3})
+
+    def test_cancelled_permissions_do_not_disturb_reading_and_authorized_edits(self):
+        from main import PasswordOpenDialog
+        from PyQt6.QtWidgets import QDialog, QInputDialog
+
+        w = self.window
+        source = Path(self.root.name) / "permissions.pdf"
+        with fitz.open(self.path) as doc:
+            doc.set_toc([[1, "Last", 4]])
+            doc.save(source, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="open-test",
+                     owner_pw="edit-test", permissions=fitz.PDF_PERM_PRINT)
+
+        def read_only(dialog):
+            dialog.input_password.setText("open-test")
+            dialog._action = "open"
+            return QDialog.DialogCode.Accepted
+
+        with (patch.object(PasswordOpenDialog, "exec", read_only),
+              patch.object(w, "_maybe_restore_session_draft", return_value=False)):
+            w._handle_dropped_files([str(source)])
+        self.assertFalse(w.doc.permissions & fitz.PDF_PERM_MODIFY)
+        with (patch.object(QInputDialog, "getText", side_effect=[("test-error", True), ("", False)]),
+              patch.object(QMessageBox, "warning") as refused):
+            w.btn_extract.click()
+            refused.assert_called_once()
+            self.assertFalse(w.btn_extract.isChecked())
+            self.assertFalse(getattr(w, "_extract_active", False))
+        w.set_page_view_mode(True)
+        w.grid_selected_pages = {3}
+        with (patch.object(QInputDialog, "getText", side_effect=[("open-test", True), ("", False)]),
+              patch.object(QMessageBox, "warning") as refused):
+            w._rotate_selected_pages(90)
+            refused.assert_called_once()
+        self.assertEqual(w.doc[3].rotation, 0)
+        self.assertEqual(w._pdf_auth_password, "open-test")
+        self.assertFalse(w.doc.permissions & fitz.PDF_PERM_MODIFY)
+        self.assertEqual(w.doc.get_toc(), [[1, "Last", 4]])
+        self.assertEqual([p.get_text().split() for p in w.doc], [["PRIVATE", "PUBLIC"]] * 4)
+        with patch.object(QInputDialog, "getText", return_value=("edit-test", True)) as prompt:
+            w._rotate_selected_pages(90)
+            self.assertEqual(w.doc[3].rotation, 90)
+            w.undo()
+            self.assertEqual(w.doc[3].rotation, 0)
+            w.redo()
+            self.assertEqual(w.doc[3].rotation, 90)
+            w.enter_extract_mode()
+            self.assertTrue(w._extract_active)
+            w.exit_extract_mode()
+            prompt.assert_called_once()
+        self.assertEqual([p.get_text().split() for p in w.doc], [["PRIVATE", "PUBLIC"]] * 4)
+        self.assertEqual(w.doc.get_toc(), [[1, "Last", 4]])
+        with fitz.open(source) as original:
+            self.assertTrue(original.authenticate("open-test"))
+            self.assertEqual(original[3].rotation, 0)
+
+    def test_insertion_checks_copy_permission_before_altering_page_order(self):
+        from PyQt6.QtWidgets import QInputDialog
+
+        w = self.window
+        source = Path(self.root.name) / "no-copy.pdf"
+        with fitz.open() as doc:
+            doc.new_page().insert_text((20, 30), "ADDED")
+            doc.save(source, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="",
+                     owner_pw="edit-test", permissions=fitz.PDF_PERM_PRINT)
+        w.set_page_view_mode(True)
+        w.grid_selected_pages = {0}
+        with (patch.object(QFileDialog, "getOpenFileNames", return_value=([str(source)], "PDF")),
+              patch.object(QMessageBox, "warning"),
+              patch.object(QInputDialog, "getText", side_effect=[("", False), ("edit-test", True)])):
+            w._insert_file_after_selected()
+            self.assertEqual(len(w.doc), 4)
+            w._insert_file_after_selected()
+            self.assertEqual(len(w.doc), 5)
+            self.assertEqual(w.doc[1].get_text().strip(), "ADDED")
+
+    def test_extraction_confirm_only_unsaved_changes_and_keep_existing_report(self):
+        w = self.window
+        w.btn_extract.click()
+        self.addCleanup(w.exit_extract_mode)
+        w._on_extract_region_selected(0, 20, 200)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as refuse:
+            w.btn_crop.click()
+            self.assertTrue(w.btn_extract.isChecked())
+            self.assertFalse(w.btn_crop.isChecked())
+            w._handle_dropped_files([str(self.other)])
+            self.assertEqual(w.file_path, str(self.path))
+            self.assertFalse(w.close())
+            self.assertEqual(refuse.call_count, 3)
+            self.assertTrue(w._extract_active)
+        target = Path(self.root.name) / "extract.pdf"
+        old = target.with_name("extract_提取报告.txt")
+        old.write_text("preserve", encoding="utf-8")
+        w.page_data[0]["_pending"] = [dict(rect=QRectF(33, 60, 63, 21))]
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(target), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as confirm,
+              patch.object(QMessageBox, "information"),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok),
+              patch.object(QMessageBox, "clickedButton",
+                           lambda box: next(btn for btn in box.buttons() if btn.text() == "导出报告"))):
+            w._finish_extract()
+            confirm.assert_called_once()
+            self.assertIn("提取的是原文", confirm.call_args.args)
+        self.assertEqual(old.read_text(encoding="utf-8"), "preserve")
+        self.assertTrue(target.with_name("extract_提取报告 (2).txt").is_file())
+        self.assertFalse(w._extract_has_unsaved())
+        with patch.object(QMessageBox, "question") as prompt:
+            self.assertTrue(w._confirm_discard_extraction())
+            prompt.assert_not_called()
+        w._on_extract_region_selected(1, 60, 210)
+        self.assertTrue(w._extract_has_unsaved())
+        w.page_data[0]["_pending"] = []
+
     def test_redraw_after_reset_reenables_actual_export_button(self):
         w = self.window
         w.manual_replace_prompt = False

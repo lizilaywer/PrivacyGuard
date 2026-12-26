@@ -97,7 +97,7 @@ def _shift(toc, insert_at, count, deleted):
     return result
 
 
-def remap_bookmarks(window, *, insert_at=None, count=0, deleted=()):
+def remap_bookmarks(window, *, document, insert_at=None, count=0, deleted=()):
     """Rebase both the original and edited panel against one structural operation."""
     if not getattr(window, "_toc_loaded", False):
         return
@@ -107,17 +107,16 @@ def remap_bookmarks(window, *, insert_at=None, count=0, deleted=()):
     original = _shift(source, insert_at, count, deleted)
     current = _shift(visible, insert_at, count, deleted)
     # A page rebuilt by cropping has a new xref even when its number is unchanged.
-    actual = window.doc.get_toc(simple=True)
+    edited = getattr(window, "toc_edited", False)
+    actual = document.get_toc(simple=True)
     if actual != original:
         if len(actual) == len(original) and all(x[:2] == y[:2] for x, y in zip(actual, original)):
             for i, (now, desired) in enumerate(zip(actual, original)):
                 if now[2] != desired[2] and desired[2] > 0:
-                    window.doc.set_toc_item(i, kind=fitz.LINK_GOTO, pno=desired[2])
+                    document.set_toc_item(i, kind=fitz.LINK_GOTO, pno=desired[2])
         else:
-            window.toc_edited = True
-    window._toc_original = original
-    window._toc_effective = current
-    window.bookmark_panel.load_toc(current)
+            edited = True
+    return original, current, edited
 
 
 def write_bookmarks(window, destination):
@@ -155,10 +154,15 @@ def validate_restore(window, snap, *, disk=False, data=None):
             raise ValueError("缺少页面快照")
     candidate = fitz.open(stream=data, filetype="pdf") if data else window.doc
     try:
-        if data and candidate.needs_pass:
+        if data:
+            required = bool(candidate.needs_pass)
+            expected = getattr(window, "_source_had_password", None)
+            if expected is not None and required != expected:
+                raise ValueError("快照与原文的打开密码状态不一致")
             password = getattr(window, "_pdf_auth_password", "")
-            if not password or not candidate.authenticate(password):
-                raise ValueError("快照未解锁")
+            if required or (password and not candidate.permissions & fitz.PDF_PERM_MODIFY):
+                if not password or not candidate.authenticate(password):
+                    raise ValueError("快照未解锁")
         if data and candidate.is_repaired:
             raise ValueError("快照需要修复")
         total = len(candidate)

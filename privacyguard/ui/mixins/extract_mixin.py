@@ -28,7 +28,7 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from privacyguard.utils.helpers_pdf import build_result_doc_from_segments, build_extract_report
 from privacyguard.utils.helpers_ui import open_path_in_system
-from privacyguard.utils.export_transaction import save_verified_pdf
+from privacyguard.utils.export_transaction import save_report_copy, save_verified_pdf
 from privacyguard.utils.pdf_structure import pdf_export_error_message
 
 
@@ -42,10 +42,16 @@ class ExtractMixin:
         # cp133: 防重入（重复调用会清空已提取片段）
         if getattr(self, "_extract_active", False):
             return
+        if not self._ensure_edit_permission(for_copy=True):
+            self.btn_extract.blockSignals(True)
+            self.btn_extract.setChecked(False)
+            self.btn_extract.blockSignals(False)
+            return
         # cp133: 退出页面视图（网格 canvas 无 vertical_select_mode，框选会失效）
         if getattr(self, "page_view_mode", False):
             self.set_page_view_mode(False)
         # 片段模型：[[片段dict,...], ...]，外层=结果页，内层=该页片段
+        self._extract_saved = False
         self._extract_segments = [[]]
         self._extract_selected = -1     # 选中片段的全局序号（-1=未选中）
         self._extract_view_page = 0     # 当前查看的结果页序号
@@ -93,6 +99,17 @@ class ExtractMixin:
         self._set_info_bar_message(
             "⬆ 提取模式：左侧拖拽纵向区域提取，默认拼接到当前结果页底部；"
             "右侧工具栏可新页/导出/删除/移序/替换")
+
+    def _confirm_discard_extraction(self):
+        """Use the same choice when changing modes, replacing the source, or closing."""
+        if not self._extract_has_unsaved():
+            return True
+        reply = QMessageBox.question(
+            self, "退出提取模式",
+            "当前有未导出的提取内容，退出后将丢失。\n确定退出？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        return reply == QMessageBox.StandardButton.Yes
 
     def exit_extract_mode(self):
         """退出提取模式：隐藏分屏 + 面板，清理状态。"""
@@ -186,6 +203,7 @@ class ExtractMixin:
 
     def _rebuild_result_doc(self):
         """根据 _extract_segments 重建结果文档。"""
+        self._extract_saved = False
         non_empty = [p for p in self._extract_segments if p]
         doc = getattr(self, "_extract_result_doc", None)
         if doc is not None and not doc.is_closed:
@@ -454,7 +472,7 @@ class ExtractMixin:
         if doc is None or len(doc) == 0:
             QMessageBox.information(self, "提示", "还没有提取任何内容。")
             return
-        if (any(item.get("manual") or item.get("ocr") for item in self.page_data.values())
+        if (any(item.get("manual") or item.get("ocr") or item.get("_pending") for item in self.page_data.values())
                 or self.pdf_open_password or self.pdf_edit_password
                 or getattr(self, "_source_restricted", False) or getattr(self, "_source_had_password", False)):
             choice = QMessageBox.question(
@@ -476,6 +494,7 @@ class ExtractMixin:
             QMessageBox.warning(self, "保存失败", pdf_export_error_message(e))
             return
         # cp123: 统一弹窗（OK + 打开文档 + 详细信息/导出报告）
+        self._extract_saved = True
         report_text = build_extract_report(self._extract_segments, src_doc=self.doc)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
@@ -498,10 +517,8 @@ class ExtractMixin:
             # cp128: 回炉打开——用本软件打开提取结果，继续脱敏（逻辑闭环）
             self._reload_extracted_file(fname)
         elif clicked is btn_export_report:
-            report_fname = os.path.splitext(fname)[0] + "_提取报告.txt"
             try:
-                with open(report_fname, "w", encoding="utf-8") as f:
-                    f.write(report_text)
+                report_fname = save_report_copy(fname, report_text, extraction=True)
                 QMessageBox.information(self, "报告已导出", f"提取报告已保存到：\n{report_fname}")
             except Exception as e:
                 QMessageBox.warning(self, "导出报告失败", f"{type(e).__name__}: {e}")

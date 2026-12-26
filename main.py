@@ -920,6 +920,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False):
             event.ignore()
             return
+        if not getattr(self, "_closing", False) and not self._confirm_discard_extraction():
+            event.ignore()
+            return
         if defer_close_for_workers(self, event):
             return
         # cp88: 退出前 flush 会话草稿（未到节流时间的变更不丢）
@@ -1230,6 +1233,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 QMessageBox.warning(self, "无法打开文件", str(error))
                 return
 
+        if not self._confirm_discard_extraction():
+            return
         try:
             if multiple and kinds[0] != "image":
                 self._cleanup_before_open()
@@ -5844,24 +5849,22 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.enter_extract_mode()
         else:
             # 退出前检查未保存
-            if self._extract_has_unsaved():
-                reply = QMessageBox.question(
-                    self, "退出提取模式",
-                    "当前有未导出的提取内容，退出后将丢失。\n确定退出？",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No)
-                if reply != QMessageBox.StandardButton.Yes:
-                    # 取消退出：恢复选中态
-                    self.btn_extract.blockSignals(True)
-                    self.btn_extract.setChecked(True)
-                    self.btn_extract.blockSignals(False)
-                    return
+            if not self._confirm_discard_extraction():
+                self.btn_extract.blockSignals(True)
+                self.btn_extract.setChecked(True)
+                self.btn_extract.blockSignals(False)
+                return
             self.exit_extract_mode()
 
     def _on_crop_toggle(self, checked):
         """cp123: 截去按钮 toggle 处理：进入/退出截去模式（含互斥 + 退出确认）。"""
         if checked:
             # 互斥：取消提取按钮选中
+            if not self._confirm_discard_extraction():
+                self.btn_crop.blockSignals(True)
+                self.btn_crop.setChecked(False)
+                self.btn_crop.blockSignals(False)
+                return
             self.btn_extract.blockSignals(True)
             self.btn_extract.setChecked(False)
             self.btn_extract.blockSignals(False)
@@ -5874,7 +5877,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
     def _extract_has_unsaved(self):
         """cp123: 提取模式是否有未导出的内容（供退出确认判断）。"""
         segs = getattr(self, "_extract_segments", None)
-        return bool(segs and any(p for p in segs))
+        return bool(segs and any(segs) and not getattr(self, "_extract_saved", False))
 
     def _refresh_workbench_context(self):
         """刷新主工作台标题、步骤和下一步提示。"""
@@ -7404,15 +7407,14 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 逐页编辑内容流删除水印
         try:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            total_removed = 0
-            for page_num in range(self.doc.page_count):
-                page = self.doc[page_num]
-                removed = remove_watermark_from_stream(self.doc, page)
-                total_removed += removed
-            self._pdf_modified = True
-            self._search_ocr_cache.clear()
-            self._ocr_processed_pages.difference_update(affected_pages)
-            self._capture_undo_state(structural=True)
+            from privacyguard.utils.pdf_page_edit import PageEdit
+            with PageEdit(self) as edit:
+                total_removed = sum(remove_watermark_from_stream(edit.doc, page) for page in edit.doc)
+                if total_removed:
+                    edit.checked.difference_update(affected_pages)
+                    edit.commit()
+                    self._search_ocr_cache.clear()
+                    self._capture_undo_state(structural=True, prepared=edit.serialized)
             QApplication.restoreOverrideCursor()
         except Exception as e:
             QApplication.restoreOverrideCursor()
@@ -7443,8 +7445,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         QMessageBox.information(
             self, "完成",
             f"已从内容流删除 {total_removed} 个水印绘制块"
-            f"（覆盖 {len(all_watermarks)} 处水印）。\n\n"
-            f"请点击「导出」保存修改后的 PDF。"
+            f"（原识别 {len(all_watermarks)} 处疑似水印）。\n\n"
+            "请复核正文和剩余水印，再点击「导出」保存修改后的 PDF。"
         )
 
     def _authenticate_pdf_on_open(self, fname, state, candidate):
@@ -7469,7 +7471,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 return None if needs_user_pw else ("", "", "")
             pw = dlg.password
             # fitz.authenticate 返回权限位（>0 成功，0 失败）
-            if candidate.authenticate(pw) <= 0:
+            from privacyguard.utils.pdf_page_edit import confirm_access
+            if confirm_access(candidate, pw) != "ok":
                 QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
                 continue
             # 验证成功，按 action 设置导出加密状态
@@ -8268,7 +8271,7 @@ sudo dnf install antiword
 
     # === cp83: 撤销/恢复 ===
 
-    def _build_undo_snapshot(self, structural):
+    def _build_undo_snapshot(self, structural, *, prepared=None):
         """cp83: 构造一份当前状态快照。structural=True 时含 doc 字节流。
 
         安全审计 v40.1.4（S1）：mask-only 快照（structural=False）继承栈中最近
@@ -8279,10 +8282,10 @@ sudo dnf install antiword
         引用复用零拷贝、零额外内存。
         """
         pdf_bytes = None
-        inherited = {}
+        inherited = {"_layout_generation": getattr(self, "_document_generation", 0)}
         if structural and self.doc is not None and not self.doc.is_closed:
             try:
-                new_bytes = self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
+                new_bytes = prepared if prepared is not None else self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
             except Exception as e:
                 logger.error("[cp83] doc.tobytes 失败: %s: %s", type(e).__name__, e)
                 new_bytes = None
@@ -8301,7 +8304,7 @@ sudo dnf install antiword
             # F2: 只能继承上一版本的快照，包括已落盘的整组引用。
             previous = self._undo_stack[-1]
             pdf_bytes = previous.get("pdf_bytes")
-            inherited = {k: previous[k] for k in ("pdf_spill_path", "spill_digest") if k in previous}
+            inherited = {k: previous[k] for k in ("pdf_spill_path", "spill_digest", "_layout_generation") if k in previous}
         return {
             **inherited,
             "page_data": snapshot_page_data(self.page_data),
@@ -8314,7 +8317,7 @@ sudo dnf install antiword
             "pdf_modified": getattr(self, "_pdf_modified", False),
         }
 
-    def _capture_undo_state(self, structural=False):
+    def _capture_undo_state(self, structural=False, *, prepared=None):
         """cp83: 变更完成后压入快照，清空 redo 栈。
 
         重入守卫：_apply_snapshot 期间产生的变更不再捕捉。
@@ -8325,7 +8328,8 @@ sudo dnf install antiword
         if structural:
             advance_generation(self)
             ReviewMixin.invalidate_pdf_positions(self)
-        snap = self._build_undo_snapshot(structural)
+        snap = (self._build_undo_snapshot(structural) if prepared is None else
+                self._build_undo_snapshot(structural, prepared=prepared))
         push_undo_snapshot(self._undo_stack, snap, self._UNDO_MAX)
         self._redo_stack.clear()
         self._refresh_undo_redo_buttons()
@@ -8447,6 +8451,7 @@ sudo dnf install antiword
         finally:
             self._restoring_snapshot = False
         if not disk:
+            snap["_layout_generation"] = self._document_generation
             self._draft_pdf_bytes_pending = self._pdf_modified
             self._draft_timer.start()
         self._refresh_undo_redo_buttons()
@@ -9185,7 +9190,7 @@ sudo dnf install antiword
             + (notice or "如有误遮罩，可在页面上右键单个遮罩进行撤销。")
         )
 
-    def _ensure_edit_permission(self):
+    def _ensure_edit_permission(self, *, for_copy=False):
         """cp114: 脱敏/保存前检测编辑权限，若受限弹窗输入 owner 密码解锁。
 
         PDF 可设有 user password（打开）+ owner password（编辑）。用户用 user
@@ -9209,30 +9214,33 @@ sudo dnf install antiword
             # 让缺权限的脱敏操作静默进行（可能产出不完整结果）。
             # 保守路径：走下方缺 MODIFY 权限的弹窗流程，让用户决定。
             perms = 0
-        if perms & fitz.PDF_PERM_MODIFY:
+        permission = fitz.PDF_PERM_COPY if for_copy else fitz.PDF_PERM_MODIFY
+        if perms & permission:
             return True  # 已有修改权限，无需弹窗
 
         # 缺 MODIFY 权限——弹窗输入 owner 密码
         file_name = os.path.basename(self.file_path) if self.file_path else "文档"
         from PyQt6.QtWidgets import QInputDialog, QLineEdit
         while True:
+            operation = "提取原文" if for_copy else "脱敏/保存"
             pw, ok = QInputDialog.getText(
                 self, "需要编辑密码",
-                f"{file_name} 受编辑密码保护，\n执行脱敏/保存需输入编辑（owner）密码：",
+                f"{file_name} 受编辑密码保护，\n执行{operation}需输入编辑（owner）密码：",
                 echo=QLineEdit.EchoMode.Password,
             )
             if not ok or not pw:
                 return False  # 用户取消
-            if self.doc.authenticate(pw) > 0:
-                try:
-                    new_perms = int(self.doc.permissions)
-                except Exception:
-                    new_perms = 0
-                if new_perms & fitz.PDF_PERM_MODIFY:
-                    self._pdf_auth_password = pw
-                    return True
-                QMessageBox.warning(self, "权限不足",
-                                    "该密码未授予编辑权限，请输入 owner（编辑）密码。")
+            from privacyguard.utils.pdf_page_edit import confirm_access
+            try:
+                status = confirm_access(self.doc, pw, permission)
+            except Exception:
+                QMessageBox.warning(self, "权限检查失败", "无法核对文档权限，请重新打开原件后重试。")
+                return False
+            if status == "ok":
+                self._pdf_auth_password = pw
+                return True
+            if status == "restricted":
+                QMessageBox.warning(self, "权限不足", "该密码未授予所需权限，请输入 owner（编辑）密码。")
                 continue
             QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
 

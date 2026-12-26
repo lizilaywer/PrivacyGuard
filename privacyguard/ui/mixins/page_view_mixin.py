@@ -22,20 +22,13 @@ from PyQt6.QtWidgets import (
     QInputDialog, QLineEdit,
 )
 from PyQt6.QtGui import QIcon
-from PyQt6.QtCore import Qt, QRectF, QRect, QSize, QTimer
+from PyQt6.QtCore import Qt, QRect, QSize, QTimer
 
 from privacyguard.utils.security import resource_path
 from privacyguard.ui.widgets import PdfPreviewScrollArea, SinglePageCanvas
 from privacyguard.ui.pdf_preview import grid_cache_matches, quick_thumbnail, trim_thumbnails
-from privacyguard.utils.helpers_pdf import (
-    _hit_rect,
-    transform_hit_rect_for_rotation,
-    shift_page_data_for_insert,
-    shift_page_data_for_delete,
-    shift_page_set_for_insert,
-    shift_page_set_for_delete,
-    clamp_grid_columns,
-)
+from privacyguard.utils.helpers_pdf import clamp_grid_columns
+from privacyguard.utils.pdf_page_edit import PageEdit
 from privacyguard.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -533,7 +526,7 @@ class PageViewMixin:
                 "文档正在处理，请等待完成后再进行页面结构操作"
                 "（旋转 / 插入 / 删除页），否则扫描结果可能写错页。")
             return True
-        return False
+        return not self._ensure_edit_permission()
 
     def _rotate_selected_pages(self, delta_deg):
         """cp67: 选中页旋转 ±90°，已有遮罩坐标跟随变换（display 坐标系）。"""
@@ -541,36 +534,16 @@ class PageViewMixin:
             return
         if self._structural_ops_locked_by_scan():
             return
-        for idx in sorted(self.grid_selected_pages):
-            if idx >= len(self.doc):
-                continue
-            try:
-                page = self.doc[idx]
-                old_w, old_h = page.rect.width, page.rect.height
-                page.set_rotation((page.rotation + delta_deg) % 360)
-            except Exception as e:
-                logger.warning("[cp67] 页面旋转失败: %s", type(e).__name__)
-                continue
-            entry = self.page_data.get(idx)
-            if entry:
-                for decision in entry.get("_review", []):
-                    decision["stale"] = True
-                for key in ('ocr', 'manual', '_pending'):
-                    hits = entry.get(key, [])
-                    for i, item in enumerate(hits):
-                        rect = _hit_rect(item)
-                        if rect is None:
-                            continue
-                        nx, ny, nw, nh = transform_hit_rect_for_rotation(
-                            rect.x(), rect.y(), rect.width(), rect.height(),
-                            old_w, old_h, delta_deg)
-                        new_rect = QRectF(nx, ny, nw, nh)
-                        if isinstance(item, dict):
-                            hits[i] = dict(item, rect=new_rect)
-                        else:
-                            hits[i] = new_rect
+        try:
+            with PageEdit(self) as edit:
+                edit.rotate(edit.selected, delta_deg)
+                edit.commit()
+        except Exception as e:
+            logger.warning("[cp67] 页面旋转失败: %s", type(e).__name__)
+            QMessageBox.warning(self, "旋转失败", "未完成本次旋转，原页面和遮罩已保留。")
+            return
+        for idx in self.grid_selected_pages:
             self._invalidate_grid_cache(idx)
-            # cp68: 旋转后宽高互换，纵横比缓存失效
             self._grid_page_aspects.pop(idx, None)
         self._search_ocr_cache.clear()
         self._pdf_modified = True
@@ -578,7 +551,7 @@ class PageViewMixin:
             self.btn_save.setEnabled(True)
         self._relayout_page_grid()
         self._set_info_bar_message(f"↺ 已旋转 {len(self.grid_selected_pages)} 页，导出时生效")
-        self._capture_undo_state(structural=True)  # cp83: 页面旋转后结构快照
+        self._capture_undo_state(structural=True, prepared=edit.serialized)  # cp83: 页面旋转后结构快照
 
     def _insert_blank_page_after_selected(self):
         """cp67: 在选中页（多选取最大页码）之后插入空白页，页码数据同步重排。"""
@@ -588,26 +561,20 @@ class PageViewMixin:
             return
         anchor = max(p for p in self.grid_selected_pages if p < len(self.doc))
         try:
-            ref_rect = self.doc[anchor].rect
-            insert_at = anchor + 1
-            self.doc.new_page(pno=insert_at, width=ref_rect.width, height=ref_rect.height)
+            with PageEdit(self) as edit:
+                ref_rect = edit.doc[anchor].rect
+                insert_at = anchor + 1
+                edit.doc.new_page(pno=insert_at, width=ref_rect.width, height=ref_rect.height)
+                edit.commit(insert_at=insert_at, count=1)
         except Exception as e:
-            QMessageBox.warning(self, "插入失败", f"插入空白页失败：{type(e).__name__}: {e}")
+            QMessageBox.warning(self, "插入失败", f"插入空白页失败：{type(e).__name__}，原页面已保留。")
             return
-        from privacyguard.utils.pdf_workspace import remap_bookmarks
-        remap_bookmarks(self, insert_at=insert_at, count=1)
-        self.page_data = shift_page_data_for_insert(self.page_data, insert_at)
-        self._ocr_processed_pages = shift_page_set_for_insert(
-            getattr(self, '_ocr_processed_pages', set()) or set(), insert_at)
-        self.grid_selected_pages = shift_page_set_for_insert(self.grid_selected_pages, insert_at)
-        self._pdf_modified = True
-        # cp81: 页序变化，搜索 OCR 文本缓存页码失效
         self._search_ocr_cache.clear()
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
         self._rebuild_page_grid()
         self._set_info_bar_message(f"➕ 已在第 {anchor + 1} 页后插入空白页，导出时生效")
-        self._capture_undo_state(structural=True)  # cp83: 插入空白页后结构快照
+        self._capture_undo_state(structural=True, prepared=edit.serialized)  # cp83: 插入空白页后结构快照
 
     def _insert_file_after_selected(self):
         """cp111: 在选中页之后插入文件（PDF / 图片）作为新页面，页码数据同步重排。"""
@@ -624,34 +591,36 @@ class PageViewMixin:
         insert_at = anchor + 1
         inserted_count = 0
         failed = []
-        for fname in fnames:
-            ftype = self.detect_file_type(fname)
-            try:
-                if ftype == 'pdf':
-                    n = self._insert_pdf_pages_at(fname, insert_at)
-                elif ftype == 'image':
-                    n = self._insert_image_as_page_at(fname, insert_at)
-                else:
-                    failed.append(os.path.basename(fname))
-                    continue
-            except Exception as e:
-                logger.error("[cp111] 插入文件 %s 失败: %s: %s", fname, type(e).__name__, e)
-                failed.append(os.path.basename(fname))
-                continue
-            # 每个新页位置执行 shift（按插入顺序递增 insert_at），与单页插入语义一致
-            for _ in range(n):
-                self.page_data = shift_page_data_for_insert(self.page_data, insert_at)
-                self._ocr_processed_pages = shift_page_set_for_insert(
-                    getattr(self, '_ocr_processed_pages', set()) or set(), insert_at)
-                self.grid_selected_pages = shift_page_set_for_insert(self.grid_selected_pages, insert_at)
-                insert_at += 1
-            inserted_count += n
-        if inserted_count == 0:
-            QMessageBox.warning(self, "插入失败", "没有文件被成功插入。" + (
-                f"失败：{', '.join(failed)}" if failed else ""))
+        try:
+            with PageEdit(self) as edit:
+                for fname in fnames:
+                    before = len(edit.doc)
+                    try:
+                        ftype = self.detect_file_type(fname)
+                        if ftype == 'pdf':
+                            n = self._insert_pdf_pages_at(fname, insert_at, target=edit.doc)
+                        elif ftype == 'image':
+                            n = self._insert_image_as_page_at(fname, insert_at, target=edit.doc)
+                        else:
+                            n = 0
+                    except Exception as e:
+                        logger.error("[cp111] 插入文件失败: %s", type(e).__name__)
+                        n = 0
+                    if len(edit.doc) != before + n:
+                        raise ValueError("插入页数无法核实")
+                    if not n:
+                        failed.append(os.path.basename(fname))
+                        continue
+                    insert_at += n
+                    inserted_count += n
+                if not inserted_count:
+                    QMessageBox.warning(self, "插入失败", "没有文件被成功插入。" + (
+                        f"失败：{', '.join(failed)}" if failed else ""))
+                    return
+                edit.commit(insert_at=anchor+1, count=inserted_count)
+        except Exception as e:
+            QMessageBox.warning(self, "插入失败", f"未应用本次插页：{type(e).__name__}，原页面已保留。")
             return
-        from privacyguard.utils.pdf_workspace import remap_bookmarks
-        remap_bookmarks(self, insert_at=anchor+1, count=inserted_count)
         self._search_ocr_cache.clear()
         self._pdf_modified = True
         if hasattr(self, "btn_save"):
@@ -661,47 +630,54 @@ class PageViewMixin:
         if failed:
             msg += f"（{len(failed)} 个文件失败）"
         self._set_info_bar_message(msg)
-        self._capture_undo_state(structural=True)  # cp111: 插入文件后结构快照
+        self._capture_undo_state(structural=True, prepared=edit.serialized)  # cp111: 插入文件后结构快照
 
-    def _insert_pdf_pages_at(self, pdf_path, start_at):
+    def _insert_pdf_pages_at(self, pdf_path, start_at, *, target=None):
         """cp111: 把指定 PDF 的全部页面插入到 self.doc 的 start_at 位置，返回插入页数。
 
         cp114: 若源 PDF 加密，弹密码框认证后再插入；用户取消返回 0。
         """
         import fitz
-        src = fitz.open(pdf_path)
-        # cp114: 加密 PDF 需 authenticate 才能读取页面内容供 insert_pdf
-        if src.needs_pass:
-            file_name = os.path.basename(pdf_path)
-            while True:
+        destination = target if target is not None else self.doc
+        with fitz.open(pdf_path) as src:
+            if src.needs_pass:
+                file_name = os.path.basename(pdf_path)
+                while True:
+                    pw, ok = QInputDialog.getText(
+                        self, "加密 PDF",
+                        f"{file_name} 已加密，请输入打开密码：",
+                        echo=QLineEdit.EchoMode.Password,
+                    )
+                    if not ok or not pw:
+                        return 0  # 用户取消
+                    if src.authenticate(pw) > 0:
+                        break
+                    QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
+            if not src.permissions & fitz.PDF_PERM_COPY:
                 pw, ok = QInputDialog.getText(
-                    self, "加密 PDF",
-                    f"{file_name} 已加密，请输入打开密码：",
+                    self, "需要编辑密码", "待插入的 PDF 禁止复制，请输入该文件的编辑密码：",
                     echo=QLineEdit.EchoMode.Password,
                 )
                 if not ok or not pw:
-                    src.close()
-                    return 0  # 用户取消
-                if src.authenticate(pw) > 0:
-                    break
-                QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
-        try:
+                    return 0
+                if not src.authenticate(pw) or not src.permissions & fitz.PDF_PERM_COPY:
+                    QMessageBox.warning(self, "权限不足", "未能核实复制权限，已跳过该文件。")
+                    return 0
             n = len(src)
-            self.doc.insert_pdf(src, start_at=start_at)
+            destination.insert_pdf(src, start_at=start_at)
             return n
-        finally:
-            src.close()
 
-    def _insert_image_as_page_at(self, img_path, start_at):
+    def _insert_image_as_page_at(self, img_path, start_at, *, target=None):
         """cp111: 把单张图片作为新页插入到 self.doc 的 start_at 位置，返回 1。"""
         import fitz
         from privacyguard.utils.image_import import image_page
         png_bytes, w, h = image_page(img_path)
-        page = self.doc.new_page(pno=start_at, width=w, height=h)
+        destination = target if target is not None else self.doc
+        page = destination.new_page(pno=start_at, width=w, height=h)
         try:
             page.insert_image(fitz.Rect(0, 0, w, h), stream=png_bytes, overlay=True)
         except Exception:
-            self.doc.delete_page(start_at)
+            destination.delete_page(start_at)
             raise
         return 1
 
@@ -728,27 +704,19 @@ class PageViewMixin:
         if reply != QMessageBox.StandardButton.Yes:
             return
         try:
-            for idx in reversed(selected):
-                self.doc.delete_page(idx)
+            with PageEdit(self) as edit:
+                for idx in reversed(selected):
+                    edit.doc.delete_page(idx)
+                edit.commit(deleted=selected)
         except Exception as e:
-            QMessageBox.critical(self, "删除失败", f"删除页面时出错：{type(e).__name__}: {e}")
-            self._rebuild_page_grid()
+            QMessageBox.critical(self, "删除失败", f"删除页面时出错：{type(e).__name__}，原页面和遮罩已保留。")
             return
-        self.page_data = shift_page_data_for_delete(self.page_data, selected)
-        from privacyguard.utils.pdf_workspace import remap_bookmarks
-        remap_bookmarks(self, deleted=selected)
-        self._ocr_processed_pages = shift_page_set_for_delete(
-            getattr(self, '_ocr_processed_pages', set()) or set(), selected)
-        self.grid_selected_pages.clear()
-        self.current_page = max(0, min(self.current_page, len(self.doc) - 1))
-        self._pdf_modified = True
-        # cp81: 页序变化，搜索 OCR 文本缓存页码失效
         self._search_ocr_cache.clear()
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
         self._rebuild_page_grid()
         self._set_info_bar_message(f"🗑 已删除 {len(selected)} 页，导出时生效")
-        self._capture_undo_state(structural=True)  # cp83: 删除页面后结构快照
+        self._capture_undo_state(structural=True, prepared=edit.serialized)  # cp83: 删除页面后结构快照
 
     def fit_page(self):
         """完整适应页面 - 根据窗口和页面尺寸动态计算缩放比例。
