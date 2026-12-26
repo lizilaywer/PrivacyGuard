@@ -7,7 +7,7 @@
 """Collapsible review UI; owns no document mutations or original text."""
 from PyQt6.QtCore import pyqtSignal, Qt
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QGridLayout, QLabel, QComboBox,
-                             QTreeWidget, QTreeWidgetItem, QPushButton)
+                             QTreeWidget, QTreeWidgetItem, QHeaderView, QPushButton)
 
 
 class RedactionReviewPanel(QWidget):
@@ -29,17 +29,26 @@ class RedactionReviewPanel(QWidget):
         self.inspect_button.clicked.connect(self.inspect_requested)
         layout.addWidget(self.inspect_button)
         self.filter = QComboBox()
-        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "跨行待确认"])
+        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "跨行待确认", "图片框核对"])
         self.filter.currentIndexChanged.connect(self._filter)
         layout.addWidget(self.filter)
         self.tree = QTreeWidget()
         self.tree.setHeaderLabels(["位置 / 类型", "状态"])
+        self.tree.header().setStretchLastSection(False)
+        self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.currentItemChanged.connect(self._update_actions)
         self.tree.itemClicked.connect(lambda item, _col: self._locate_click(item, False))
         self.tree.itemDoubleClicked.connect(lambda item, _col: self._locate_click(item, True))
         layout.addWidget(self.tree)
+        self.detail = QLabel()
+        self.detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.detail.setToolTip("原页局部放大，橙框表示待核对范围。关闭复核栏即清除。")
+        self.detail.hide()
+        self.tree.currentItemChanged.connect(self.clear_preview)
+        layout.addWidget(self.detail)
         row = QGridLayout()
         self.action_buttons = {}
         for index, (text, action) in enumerate((("定位", "locate"), ("确认", "confirmed"), ("排除此处", "excluded"), ("恢复遮罩", "restore"))):
@@ -48,18 +57,38 @@ class RedactionReviewPanel(QWidget):
             row.addWidget(button, index//2, index%2)
             self.action_buttons[action] = button
         layout.addLayout(row)
-        note = QLabel("不展开原文。双击可定位；排除仅对此处生效。补查候选需点确认才遮罩。Ctrl+Z/Y 可撤销/重做。扫描期间暂停复核操作。")
+        note = QLabel("点击跨行候选查看橙框内的原文。其他项目双击定位。可用 Ctrl+Z 撤销操作。")
         note.setWordWrap(True)
         layout.addWidget(note)
 
+    def clear_preview(self, *_):
+        self.detail.clear()
+        self.detail.hide()
+
+    def hideEvent(self, event):
+        self.clear_preview()
+        super().hideEvent(event)
+
+    def preview_parts(self, page, parts):
+        self.clear_preview()
+        from privacyguard.ui.review_preview import review_preview
+        try:
+            preview = review_preview(page, parts, self.width()-36)
+        except (TypeError, ValueError, RuntimeError, MemoryError, ZeroDivisionError):
+            return
+        if preview is not None:
+            self.detail.setPixmap(preview)
+            self.detail.show()
+
     def _locate_click(self, item, double):
         row = item.data(0, Qt.ItemDataRole.UserRole)
-        if (row.get("source") == "_pending") != double:
+        if bool(row.get("source") == "_pending" or row.get("check_bounds")) != double:
             self.locate.emit(row)
 
     def set_rows(self, rows, status):
         selected = self.tree.currentItem()
         old = selected.data(0, Qt.ItemDataRole.UserRole) if selected else None
+        self.clear_preview()
         self.tree.clear()
         self.status.setText(status)
         for entry in rows:
@@ -73,11 +102,13 @@ class RedactionReviewPanel(QWidget):
                 tooltip = f"识别置信度：{confidence:.2f}（仍需人工复核）"
             else:
                 tooltip = "该来源未提供可靠置信度，请定位后复核。"
-            item.setToolTip(0, tooltip)
+            item.setToolTip(0, entry["label"] + "\n" + tooltip)
             self.tree.addTopLevelItem(item)
             if old and all(entry.get(key) == old.get(key) for key in ("page", "key", "source", "geometry", "match_key")):
                 self.tree.setCurrentItem(item)
         if self.filter.currentIndex() == 4 and not any(r["source"] == "_pending" for r in rows):
+            self.filter.setCurrentIndex(0)
+        if self.filter.currentIndex() == 5 and not any(r.get("check_bounds") for r in rows):
             self.filter.setCurrentIndex(0)
         self.tree.resizeColumnToContents(1)
         self._filter()
@@ -105,8 +136,8 @@ class RedactionReviewPanel(QWidget):
             row = item.data(0, Qt.ItemDataRole.UserRole)
             show = (mode == 0 or mode == 1 and row["source"] in ("ocr", "candidate", "rule", "_pending") or
                     mode == 2 and row["source"] == "manual" or mode == 3 and row["state"] == "excluded" or
-                    mode == 4 and row["source"] == "_pending")
-            item.setHidden(not show)
+                    mode == 4 and row["source"] == "_pending" or mode == 5 and row.get("check_bounds"))
+            item.setHidden(not bool(show))
             if not show and self.tree.currentItem() == item:
                 self.tree.setCurrentItem(None)
 

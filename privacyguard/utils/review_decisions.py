@@ -94,6 +94,21 @@ def pending_message(data):
     return f"还有 {count} 处跨行候选尚未遮罩。请在「脱敏复核」中点击查看，确认后才会遮罩。"
 
 
+def scan_notice(data):
+    """Distinguish proposed masks from masks already applied with a warning."""
+    from .pdf_hits import value
+    pending = pending_message(data)
+    warnings = 0
+    for entry in (data or {}).values():
+        for key in ("ocr", "manual"):
+            warnings += sum(1 for h in entry.get(key, []) if
+                            value(h, "review_hint").startswith("图片框"))
+    if warnings:
+        warning = f"有 {warnings} 处图片定位已遮罩，请点击复核框边是否完整。"
+        return "\n".join(filter(None, (pending, warning)))
+    return pending
+
+
 def decide_pdf_group(entry, row, state, fingerprint):
     """A restore or an exclusion applies to every part, never just the first line."""
     from PyQt6.QtCore import QRectF
@@ -163,7 +178,7 @@ def pdf_review_rows(page, entry):
                 label += " · " + hint
             yield {"page": page, "source": source, "index": index, "geometry": position,
                    "parts": [geometry(h) for h in group], "group": value(hit, "group"),
-                   "reason": hint or label,
+                   "reason": hint or label, "check_bounds": hint.startswith("图片框"),
                    "label": f"第 {page+1} 页 · " + label,
                    "state": "confirmed" if source == "manual" else decision.get("state", "pending")}
     for d in entry.get("_review", []):

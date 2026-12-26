@@ -62,8 +62,8 @@ def coverage(rect, mask):
     return int(mask[y0:y1, x0:x1].sum()) / max(1, int(mask.sum()))
 
 
-def run(cases):
-    engine = RapidOCREngine(enable_char_boxes=True)
+def run(cases, method="chars"):
+    engine = RapidOCREngine(enable_char_boxes=method == "chars")
     worker = OCRWorker("unused.pdf", [], False, "", 1, 0, 0)
     measurements = []
     regression = []
@@ -82,8 +82,11 @@ def run(cases):
             recognized += 1
             r, start = matches[0]
             span = start, start + len(value)
+            worker.use_ink_alignment = False
             old = worker.calculate_sub_rect(r.box, r.text, span, img_region=image)
-            new = worker.calculate_sub_rect(r.box, r.text, span, img_region=image, chars=r.chars)
+            worker.use_ink_alignment = method == "ink"
+            new = worker.calculate_sub_rect(r.box, r.text, span, img_region=image,
+                                            chars=r.chars if method == "chars" else None)
             if old is None or new is None:
                 raise AssertionError("Synthetic target produced no mask")
             old_cover, new_cover = coverage(old, mask), coverage(new, mask)
@@ -113,7 +116,7 @@ def run(cases):
     old_collateral = sum(m['old_non_sensitive_ink'] for m in measurements)
     new_collateral = sum(m['new_non_sensitive_ink'] for m in measurements)
     incomplete = sum(m['new_coverage'] < 1 for m in measurements)
-    return {"scope":"Synthetic geometry evaluation, not a guarantee for real documents",
+    return {"method": method, "scope":"Synthetic geometry evaluation, not a guarantee for real documents",
             "candidate_passed":not regression and not incomplete and new_collateral <= old_collateral
             and recognized == cases * 4,
             "cases":cases,"targets":cases*4,"recognized":recognized,"precise_used":used,
@@ -133,8 +136,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--cases', type=int, default=24)
     parser.add_argument('--output', type=Path, default=Path('logs/ocr_geometry_evaluation.json'))
+    parser.add_argument('--method', choices=('chars','ink'), default='chars')
     args = parser.parse_args()
-    report = run(args.cases)
+    report = run(args.cases, args.method)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps({k:v for k,v in report.items() if k not in ('measurements','regressions')},indent=2))

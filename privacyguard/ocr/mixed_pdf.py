@@ -51,7 +51,11 @@ def collect_embedded_image_clip_rects(page_dict, min_width=24, min_height=24, mi
         x0, y0, x1, y1 = (float(v) for v in bbox)
         width = x1 - x0
         height = y1 - y0
-        if width < min_width or height < min_height or width * height < min_area:
+        # A phone number can be a wide strip below a text paragraph.
+        # Keep tiny decorative icons out of the OCR queue.
+        strip = (width >= max(3*min_width, 4*height) and 7 <= height < min_height
+                 and block.get("height", 16) >= 8)
+        if ((width < min_width or height < min_height) and not strip) or width * height < min_area:
             continue
 
         key = (round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2))
@@ -61,6 +65,27 @@ def collect_embedded_image_clip_rects(page_dict, min_width=24, min_height=24, mi
         clip_rects.append((x0, y0, x1, y1))
 
     return clip_rects
+
+
+def checked_image_clips(bounds, clips, scale, issue):
+    """Count rendered pixels before allocating. Keep earlier usable regions."""
+    seen = 0
+    result = []
+    for index, clip in enumerate(clips):
+        if index >= 100:
+            issue("图片块过多，部分区域未检查")
+            break
+        area = fitz.Rect(clip) & bounds
+        if area.is_empty:
+            continue
+        size = (area * fitz.Matrix(scale, scale)).irect
+        pixels = size.width * size.height
+        if (not pixels or pixels + seen > 24_000_000 or max(size.width, size.height) > 32768):
+            issue("图片像素超出上限，部分区域未检查")
+            continue
+        seen += pixels
+        result.append(tuple(area))
+    return result
 
 
 def render_pdf_clip_to_bgr(page, clip_rect, scan_scale):
@@ -127,6 +152,7 @@ def collect_image_block_ocr_hits(
     ocr_char_lines_sink=None,
     keyword_patterns=(),
     inspect_lines=None,
+    on_position_failure=None,
     keyword_details=False,
 ):
     """对嵌入图片区域执行 OCR，并返回页面坐标系下的命中矩形。
@@ -183,6 +209,11 @@ def collect_image_block_ocr_hits(
             _cover_failed_block(clip_rect, f"裁剪失败 {type(exc).__name__}: {exc}")
             continue
 
+        if render_clip_fn is None:
+            # PyMuPDF rounds the device rectangle outwards. Anchor at the
+            # actual pixel origin, not the unclipped fractional block offset.
+            pixels = (fitz.Rect(clip_rect) * fitz.Matrix(scan_scale, scan_scale)).irect
+            clip_rect = tuple(v/scan_scale for v in pixels)
         if clip_img is None or getattr(clip_img, "size", 0) == 0:
             _cover_failed_block(clip_rect, "渲染结果为空")
             continue
@@ -262,6 +293,9 @@ def collect_image_block_ocr_hits(
                     page_rect = clip_to_page_rect_fn(local_rect, clip_rect)
                     if page_rect is not None:
                         hit_rects.append((page_rect, term, KEYWORD_RULE))
+                        continue
+                if on_position_failure:
+                    on_position_failure()
             for pattern, rule_override in scan_patterns:
                 # cp57: 仅对银行卡号 pattern 执行 Luhn 校验
                 pattern_str = pattern.pattern if hasattr(pattern, 'pattern') else str(pattern)
@@ -288,10 +322,14 @@ def collect_image_block_ocr_hits(
                     if local_rect is None:
                         local_rect = calculate_rect_fn(box, text, match.span(), scan_img)
                     if local_rect is None:
+                        if on_position_failure:
+                            on_position_failure()
                         continue
                     page_rect = clip_to_page_rect_fn(local_rect, clip_rect)
                     if page_rect is not None:
                         # v37.7.13 cp43: 携带命中原文，用于后续查找替换文本
                         hit_rects.append((page_rect, matched_text, rule_override))
+                    elif on_position_failure:
+                        on_position_failure()
 
     return hit_rects

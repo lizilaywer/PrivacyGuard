@@ -109,6 +109,7 @@ class DocSearchWorker(QThread):
         doc = None
         total_hits = 0
         success = True
+        incomplete_pages = []
         try:
             bind_document_cache(self.ocr_cache, self.pdf_bytes)
             doc = fitz.open(stream=self.pdf_bytes, filetype="pdf")
@@ -159,9 +160,14 @@ class DocSearchWorker(QThread):
                         if not engine.is_available():
                             raise RuntimeError("OCR unavailable")
                     regions = []
-                    ocr_text, spans = ocr_search_regions(page, engine, mixed, self.isInterruptionRequested, regions)
+                    issues = []
+                    ocr_text, spans = ocr_search_regions(page, engine, mixed, self.isInterruptionRequested,
+                                                         regions, issues)
                     cached = {"text": ocr_text, "spans": spans, "mixed": mixed, "regions": regions}
-                    cache_result(self.ocr_cache, i, cached)
+                    if issues:
+                        incomplete_pages.append(i+1)
+                    else:
+                        cache_result(self.ocr_cache, i, cached)
                 text = cached.get("text", "") if isinstance(cached, dict) else str(cached)
                 spans = cached.get("spans", []) if isinstance(cached, dict) else []
                 for index, before, value, after in collect_search_hits(text, self.keyword, self.normalize):
@@ -182,5 +188,9 @@ class DocSearchWorker(QThread):
         finally:
             if doc is not None:
                 doc.close()
-        if success:
+        if success and incomplete_pages:
+            pages = "、".join(map(str, incomplete_pages[:8]))
+            more = "等" if len(incomplete_pages) > 8 else ""
+            self.error_signal.emit(f"第 {pages} {more}页部分图像未能检查。已保留 {total_hits} 处可定位结果，请人工复核。")
+        elif success:
             self.finished_signal.emit(total_hits)

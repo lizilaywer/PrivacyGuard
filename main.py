@@ -9347,8 +9347,8 @@ sudo dnf install antiword
                 "如有误遮罩，可在页面上右键单个遮罩进行撤销。"
             )
             return
-        from privacyguard.utils.review_decisions import pending_message
-        notice = pending_message(self.page_data)
+        from privacyguard.utils.review_decisions import scan_notice
+        notice = scan_notice(self.page_data)
         QMessageBox.information(
             self, "全文查找" if notice else "全文遮罩完成",
             f"已按完整文字在全文新增 {count} 处遮罩。\n"
@@ -9690,8 +9690,8 @@ sudo dnf install antiword
         elif message:
             QMessageBox.warning(self, "扫描未完整完成", message)
         else:
-            from privacyguard.utils.review_decisions import pending_message
-            notice = pending_message(self.page_data)
+            from privacyguard.utils.review_decisions import scan_notice
+            notice = scan_notice(self.page_data)
             QMessageBox.information(self, "扫描结果" if notice else "完成", notice or "智能扫描已完成！")
 
     def word_scan_finished(self, results):

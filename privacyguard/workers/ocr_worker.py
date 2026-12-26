@@ -135,6 +135,7 @@ class OCRWorker(QThread):
 
         # v37.4.0: 只使用 RapidOCR，不再使用字符级 OCR
         self.use_char_level_ocr = False
+        self.use_ink_alignment = True
 
         # v37.3.5: 检测框调节比例（支持负值扩大、正值收缩）
         self.box_adjust_ratio = box_adjust_ratio
@@ -688,7 +689,17 @@ class OCRWorker(QThread):
         """
         try:
             # Explicit legacy geometry adjustments keep their original semantics.
-            if chars and not (self.off_x or self.off_w or self.box_adjust_ratio):
+            self._alignment_review = False
+            default_offsets = not (getattr(self, "off_x", 0) or getattr(self, "off_w", 0)
+                                   or getattr(self, "box_adjust_ratio", 0))
+            if vars(self).get("use_ink_alignment", False) and default_offsets and img_region is not None:
+                from privacyguard.ocr.ink_alignment import ink_sub_rect
+                aligned = ink_sub_rect(box, text, match_span, img_region, self.scan_scale)
+                if aligned is not None:
+                    bounds, self._alignment_review = aligned
+                    return QRectF(*bounds)
+                self._alignment_review = True
+            if chars and default_offsets:
                 precise = character_sub_rect(box, text, chars, match_span, self.scan_scale)
                 if precise is not None:
                     return QRectF(*precise)
@@ -1145,7 +1156,20 @@ class OCRWorker(QThread):
         needs_text = self.keyword_patterns or any(
             p not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__") for p in self.rules)
         if image_clip_rects and needs_text and not self.isInterruptionRequested():
-            ocr_engine = self._get_engine()
+            from privacyguard.ocr.mixed_pdf import checked_image_clips
+            image_clip_rects = checked_image_clips(
+                page.rect, image_clip_rects, SCAN_SCALE, lambda reason: self._progress.issue(i, reason))
+            ocr_engine = self._get_engine() if image_clip_rects else None
+            review_bounds = set()
+
+            def place(local, clip):
+                rect = local.translated(clip[0], clip[1]).intersected(
+                    QRectF(page.rect.x0, page.rect.y0, page.rect.width, page.rect.height))
+                if not rect.isValid():
+                    return None
+                if getattr(self, "_alignment_review", False):
+                    review_bounds.add(rect.getRect())
+                return rect
 
             def _filtered_recognize(scan_img):
                 try:
@@ -1154,6 +1178,9 @@ class OCRWorker(QThread):
                     self._progress.issue(i, "图片识别失败")
                     return []
                 confident = [r for r in results if getattr(r, 'confidence', 0.9) >= 0.5]
+                if any("□" in text or "\ufffd" in text for text in
+                       (getattr(r, "text", "") for r in confident)):
+                    self._progress.issue(i, "图片含无法识别的字符")
                 if len(confident) < len(results):
                     self._progress.issue(i, "部分图片文字置信度低")
                 return confident
@@ -1181,7 +1208,9 @@ class OCRWorker(QThread):
                 candidates.extend(wrap.image(lines, clip, SCAN_SCALE, locate, image=img))
                 return wrap.suppressed
 
-            if ocr_engine is None:
+            if not image_clip_rects:
+                pass
+            elif ocr_engine is None:
                 self._progress.issue(i, "图片识别组件不可用")
             else:
                 try:
@@ -1196,12 +1225,8 @@ class OCRWorker(QThread):
                             span,
                             img_region=scan_img,
                         ),
-                        clip_to_page_rect_fn=lambda local_rect, clip_rect: QRectF(
-                            local_rect.x() + clip_rect[0],
-                            local_rect.y() + clip_rect[1],
-                            local_rect.width(),
-                            local_rect.height(),
-                        ),
+                        clip_to_page_rect_fn=place,
+                        on_position_failure=lambda: self._progress.issue(i, "图片命中位置不确定"),
                         preprocess_fn=self.preprocess_image if self.use_enhance else None,
                         page_dict=page_dict,
                         image_clip_rects=image_clip_rects,
@@ -1225,6 +1250,9 @@ class OCRWorker(QThread):
                         else:
                             rects.append({'rect': rect_q, 'replace_text': '',
                                           'rule': rule_override or self._classify_rule(matched_text)})
+                        if rect_q.getRect() in review_bounds:
+                            (literal_hits if rule_override == KEYWORD_RULE else rects)[-1].update(
+                                review_hint="图片框边界不确定，已遮罩，请核对")
                     image_hit_count = len(image_hit_rects)
                     # Character cache is experimental and bounded. Large
                     # dossiers keep the established line-only backfill.

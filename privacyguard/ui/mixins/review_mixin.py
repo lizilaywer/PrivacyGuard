@@ -56,6 +56,7 @@ class ReviewMixin:
         self._rule_review_cache = (None, [])
         self._rule_review_failed = None
         if hasattr(self, "review_dock"):
+            self.review_panel.clear_preview()
             self.review_dock.hide()
 
     def _review_layout_changed(self, *_args):
@@ -80,8 +81,10 @@ class ReviewMixin:
 
     def show_pending_review(self):
         """Surface inert candidates after the worker has fully stopped."""
-        if any(entry.get("_pending") for entry in self.page_data.values()):
-            self.review_panel.filter.setCurrentIndex(4)
+        from privacyguard.utils.review_decisions import scan_notice
+        if scan_notice(self.page_data):
+            pending = any(entry.get("_pending") for entry in self.page_data.values())
+            self.review_panel.filter.setCurrentIndex(4 if pending else 5)
             self.review_dock.show()
             self.refresh_review()
 
@@ -100,8 +103,10 @@ class ReviewMixin:
                 from privacyguard.utils.review_decisions import pdf_review_rows
                 rows.extend(pdf_review_rows(page, entry))
             processed = len(getattr(self, "_ocr_processed_pages", set()))
-            from privacyguard.utils.review_decisions import pending_message
-            status = f"扫描进度：{processed}/{len(self.page_data)} 页。" + pending_message(self.page_data)
+            pending = sum(row.get("source") == "_pending" for row in rows)
+            status = f"智能扫描已覆盖 {processed}/{len(self.page_data)} 页。"
+            if pending:
+                status += f"还有 {pending} 处跨行或关联候选，确认后才遮罩。"
         elif self.word_doc is not None:
             try:
                 rows.extend(self.word_rule_review_rows())
@@ -128,7 +133,7 @@ class ReviewMixin:
         if self._inspection_status:
             status += "\n" + self._inspection_status
         if len(rows) > 5000:
-            rows.sort(key=lambda r: r["source"] != "_pending")
+            rows.sort(key=lambda r: (r["source"] != "_pending", not r.get("check_bounds")))
             status += f"\n本清单显示前 5000/{len(rows)} 项；其余可在页面复核。"
         signature = repr((rows[:5000], status))
         if signature != self._review_signature:
@@ -147,6 +152,8 @@ class ReviewMixin:
             self.render_view()
             if row.get("geometry"):
                 self._flash_search_hit(row.get("parts") or row["geometry"])
+                if self.review_dock.isVisible():
+                    self.review_panel.preview_parts(self.doc[self.current_page], row.get("parts") or [row["geometry"]])
             self._set_info_bar_message(f'已定位第 {self.current_page+1} 页，请核对选定位置。')
         elif self.word_doc is not None and "key" in row:
             key = json.dumps(row["key"], ensure_ascii=True)

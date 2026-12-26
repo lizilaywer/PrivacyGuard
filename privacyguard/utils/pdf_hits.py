@@ -97,6 +97,8 @@ def _coalesce(primary, secondary, *, topmost=False):
         result["replace_text"] = right
     if (left and right and left != right) or value(secondary, "conflict"):
         result["conflict"] = True
+    if not result.get("review_hint") and value(secondary, "review_hint"):
+        result["review_hint"] = value(secondary, "review_hint")
     if not result.get("rule") and value(secondary, "rule"):
         result["rule"] = value(secondary, "rule")
     return result

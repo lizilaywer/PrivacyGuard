@@ -60,26 +60,37 @@ def cache_result(cache, page_index, record):
         del cache[oldest]
 
 
-def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None):
+def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None, issues=None):
+    from .mixed_pdf import checked_image_clips
+
+    def incomplete(reason):
+        if issues is None:
+            raise OCRInspectionError(reason)
+        if reason not in issues:
+            issues.append(reason)
     if mixed:
         clips = [fitz.Rect(*bounds) for bounds in collect_embedded_image_clip_rects(page.get_text("dict"))]
         clips = [(clip * page.rotation_matrix).normalize() if page.rotation else clip for clip in clips]
     else:
         clips = [page.rect]
-    if len(clips) > 100:
-        raise OCRInspectionError("图片块过多，搜索未完成。")
-    parts, spans, offset, total_pixels = [], [], 0, 0
-    for clip in clips:
+    clips = checked_image_clips(page.rect, clips, 2, incomplete)
+    parts, spans, offset = [], [], 0
+    for bounds in clips:
         if cancelled():
             raise InterruptedError()
-        clip &= page.rect
-        total_pixels += int(clip.width*2+1)*int(clip.height*2+1)
-        if total_pixels > 24000000:
-            raise OCRInspectionError("搜索图片像素超出上限，请拆分页面。")
-        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=clip, alpha=False, annots=False)
-        array = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
-        image = cv2.cvtColor(array[:, :, :3], cv2.COLOR_RGB2BGR)
-        results = engine.recognize(image) or []
+        try:
+            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=fitz.Rect(bounds), alpha=False, annots=False)
+            array = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+            image = cv2.cvtColor(array[:, :, :3], cv2.COLOR_RGB2BGR)
+            results = engine.recognize(image) or []
+        except InterruptedError:
+            raise
+        except Exception:
+            incomplete("图片读取或识别失败")
+            continue
+        if (not results and int(image.max()) - int(image.min()) < 8) or any(
+                r.confidence < .5 or "□" in r.text or "\ufffd" in r.text for r in results):
+            incomplete("图片文字无法判读或置信度低")
         if regions is not None and results:
             from .line_wrap import image_dividers
             origin = (pix.x/2, pix.y/2, (pix.x+pix.width)/2, (pix.y+pix.height)/2)
