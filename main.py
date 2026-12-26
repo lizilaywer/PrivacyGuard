@@ -620,17 +620,8 @@ class _RegionOCRWorker(QThread):
                 return
             results = engine.recognize(self._img) or []
 
-            def _reading_order(res):
-                try:
-                    xs = [p[0] for p in res.box]
-                    ys = [p[1] for p in res.box]
-                    return (min(ys), min(xs))
-                except (TypeError, ValueError, IndexError):
-                    return (0.0, 0.0)
-
-            lines = [r.text for r in sorted(results, key=_reading_order)
-                     if getattr(r, "text", "")]
-            self.finished_ok.emit("\n".join(lines).strip())
+            from privacyguard.ocr.scan_lines import selection_text
+            self.finished_ok.emit(selection_text(results))
         except Exception as e:
             logger.error("[cp65] 区域 OCR 后台识别失败: %s: %s", type(e).__name__, e)
             self.failed.emit()

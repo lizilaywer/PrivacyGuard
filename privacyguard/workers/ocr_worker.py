@@ -1194,6 +1194,17 @@ class OCRWorker(QThread):
                     self._progress.issue(i, "部分图片文字置信度低")
                 return confident
 
+            def supplement(image, records):
+                from privacyguard.ocr.scan_lines import recover_rows
+                try:
+                    return recover_rows(image, records, ocr_engine, self.isInterruptionRequested,
+                                        enhanced=self.use_enhance, patterns=self.keyword_patterns)
+                except InterruptedError:
+                    raise
+                except Exception:
+                    self._progress.issue(i, "密排文字补查未完成")
+                    return records
+
             def unreadable(clip):
                 self._progress.issue(i, "图片无法判读或对比度过低")
                 if self.rules:
@@ -1253,6 +1264,7 @@ class OCRWorker(QThread):
                         if pn_enabled and getattr(ocr_engine, 'enable_char_boxes', False) else None,
                         keyword_patterns=self.keyword_patterns, keyword_details=True,
                         inspect_lines=inspect_lines if wrap.active else None,
+                        supplement=supplement if wrap.keywords else None,
                     )
                     # v37.7.13 cp43: image_hit_rects 现为 [(rect, matched_text, rule_override)]
                     # cp_person_name: rule_override 优先（同文本层路径）

@@ -17,6 +17,8 @@ import unicodedata
 import cv2
 import numpy as np
 
+from .scan_lines import MeasuredBox
+
 
 def _weights(text, variant, latin):
     half = 0.5 + variant * 0.09
@@ -236,18 +238,25 @@ def _locate(box, text, span, image):
     y0 = max(0, math.floor(top) - pad)
     x1 = min(image.shape[1], math.ceil(right) + pad)
     y1 = min(image.shape[0], math.ceil(bottom) + pad)
+    band = isinstance(box, MeasuredBox)
+    if band:
+        y0, y1 = max(0, int(top) - 1), min(image.shape[0], int(bottom) + 1)
+        # At low resolution the first few antialiased strokes may be lighter
+        # than the projection threshold. Include them before fitting the cuts.
+        extra = 3 if height <= 15 else 1
+        x0, x1 = max(0, math.floor(left) - extra), min(image.shape[1], math.ceil(right) + extra)
     roi = image[y0:y1, x0:x1]
     if roi.size == 0 or (x1 - x0) * (y1 - y0) > 3_000_000:
         return None
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY) if roi.ndim == 3 else roi
     if gray.max() - int(gray.min()) < 30:
         return None
-    ink = gray < 160
+    ink = gray < (205 if band and height <= 15 else 160)
     stamped = False
     if roi.ndim == 3 and roi.shape[2] == 3:
         # Suppress an overprinted warm stroke only for measuring glyph positions.
         # Ordinary red lettering within a line must still count as text.
-        colored = (roi[:, :, 2] >= 180) & ink
+        colored = (roi[:, :, 2] >= 180) & (gray < 160)
         count = int(colored.sum())
         crosses = colored[:2].sum() >= 4 or colored[-2:].sum() >= 4
         if crosses and 0.02 * ink.sum() < count < 0.8 * ink.sum():
@@ -259,7 +268,7 @@ def _locate(box, text, span, image):
             if gaps.max() < 1.1 * height:
                 ink = dark
     slope = abs(ys[1] - ys[0]) > height * 0.10
-    if not stamped and (slope or ink[0].any() or ink[-1].any()):
+    if not band and not stamped and (slope or ink[0].any() or ink[-1].any()):
         ink = _isolate_line(ink, box, x0, y0, pad)
     if ink.mean() > 0.59:
         return None
@@ -340,11 +349,16 @@ def _locate(box, text, span, image):
         if len(active) and active[-1] - active[0] > em * 0.45:
             inset = max(3, math.ceil(em * 0.24))
             yy = np.array([max(yy.min(), active[0] - inset), min(yy.max(), active[-1] + inset)])
+    # Low-resolution cuts index a whitespace pixel. Start at its centre, not
+    # at the preceding glyph's edge when projected onto the original bitmap.
+    x_start = int(ax + cut_left)
+    if band and height <= 15 and start and 0 <= cut_left < len(proj) and not proj[cut_left]:
+        x_start += 0.5
     return (
-        max(0, int(ax + cut_left)),
-        max(0, int(ay + yy.min() - 1)),
+        max(0, x_start),
+        max(y0 if band else 0, int(ay + yy.min() - 1)),
         min(image.shape[1], int(ax + cut_right)),
-        min(image.shape[0], int(ay + yy.max() + 2)),
+        min(y1 if band else image.shape[0], int(ay + yy.max() + 2)),
     ), uncertain
 
 

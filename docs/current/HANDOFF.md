@@ -1,5 +1,11 @@
 # 交接现场
 
+- 2026-12-26 Windows。`codex/dense-scan-wrap` 基于 v40.4.0 的 `fce4d74`，HEAD 为本次密排扫描页修复。未合并或推送。下方正式版交接内容只适用于原标签。
+- 新增 `privacyguard/ocr/scan_lines.py` 及 `tests/unit/test_dense_scan.py`。多字关键词与全文搜索按清晰的墨迹行复核，不跨栏放宽匹配。保留跨行候选确认与一次替换。入口、范围和数字见 [STATUS](STATUS.md) 与 [DEV_LOG](DEV_LOG.md)。
+- 本轮已在 Windows 运行两套 1,052 项回归和真实窗口检查。独立的 Windows x64 测试包通过启动和解压自检，仅供本机复核。无样本或构建产物入库。尚未验证本轮 macOS 包，发布前另跑原生验证与版本流程。没有需要手工拼接的代码。
+
+## v40.4.0 发布交接留档
+
 - 2026-12-26。v40.4.0 正式发布线，基于 `codex/redaction-integrity` 的 `d3637b8` 和正式版文档。核对 [发布标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) 与远端 `main`，不要把本机独立的 `main` 合进来。旧版 v40.3.7、v40.3.7-windows 保留回退，不发 v40.2.3 Windows。
 - 应用源码不变。两端通过[上一轮原生构建](https://github.com/lizilaywer/PrivacyGuard/actions/runs/51948204740)，本轮从正式说明所在提交重新打包。校验以正式版附件为准。官网在独立仓库 `lizilaywer/privacyguard-site`，发布后按检查表触发同步。
 - 工作树交接范围仅为已提交的代码、工具、测试、文档和一张虚构样本截图。个人配置、临时脚本、样本、日志、构建目录和便携成品均不入库。不要按提交号拼装源文件，取完整候选树。

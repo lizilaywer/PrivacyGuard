@@ -25,7 +25,7 @@ def _model_hash(path, size, modified):
 def model_signature():
     from .model_paths import local_model_params
     from importlib.metadata import version
-    values = [version("rapidocr"), version("onnxruntime"), "search-v3:scale2:raw-bgr"]
+    values = [version("rapidocr"), version("onnxruntime"), "search-v4:scale2:raw-bgr"]
     for path in local_model_params().values():
         info = Path(path).stat()
         values.append(_model_hash(path, info.st_size, info.st_mtime_ns))
@@ -101,6 +101,13 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
                 r.confidence < .5 or "□" in r.text or "\ufffd" in r.text for r in results):
             incomplete("图片文字无法判读或置信度低")
         if regions is not None and results:
+            from .scan_lines import recover_rows
+            try:
+                results = recover_rows(image, results, engine, cancelled)
+            except InterruptedError:
+                raise
+            except Exception:
+                incomplete("密排文字补查未完成")
             from .line_wrap import image_dividers
             origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
             region = (origin, image_dividers(image, origin, 2) if len(results) > 1 else ())

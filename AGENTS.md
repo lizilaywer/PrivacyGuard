@@ -273,11 +273,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,035 项，1,032 通过，3 跳过
+Windows `venv_win` 复测（2026-12-26，v40.4.0 后续密排扫描页修复，未发布）共 1,052 项，1,049 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
 `tests/unit/test_pdf_navigation.py` 会通过子进程运行 31 项桌面集成测试，
-在上述 1,035 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
+在上述 1,052 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -300,7 +300,7 @@ Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,035 项，1,032 �
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前基线 1,035（v40.4.0，2026-12-26 实测；
+新测试文件自动纳入，清单永不漂移）；当前基线 1,052（v40.4.0 后续修复，2026-12-26 实测；
 含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash

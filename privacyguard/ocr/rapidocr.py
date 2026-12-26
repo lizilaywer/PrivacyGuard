@@ -83,6 +83,16 @@ class RapidOCREngine(BaseOCREngine):
             print(f"[RapidOCR] is_available 探测失败: {type(e).__name__}", file=sys.stderr)
             return False
 
+    def recognize_lines(self, crops):
+        """Read already separated rows without changing shared detector flags."""
+        with RapidOCREngine._shared_lock:
+            if self._engine is None:
+                raise OCRInspectionError("未初始化密排文字识别组件")
+            result = self._engine.recognize_txt(crops)
+            if len(result.txts) != len(crops) or len(result.scores) != len(crops):
+                raise OCRInspectionError("密排文字补查结果不完整")
+            return list(zip(result.txts, result.scores))
+
     def recognize(self, image: np.ndarray) -> List[OCRResult]:
         """
         使用 RapidOCR 识别图像

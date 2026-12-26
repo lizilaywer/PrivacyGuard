@@ -161,6 +161,7 @@ def collect_image_block_ocr_hits(
     inspect_lines=None,
     on_position_failure=None,
     keyword_details=False,
+    supplement=None,
 ):
     """对嵌入图片区域执行 OCR，并返回页面坐标系下的命中矩形。
 
@@ -254,6 +255,12 @@ def collect_image_block_ocr_hits(
             continue
 
         lines = [(box, text, chars) for box, text, chars in iter_ocr_records(ocr_results) if text]
+        keyword_lines, keyword_image = lines, scan_img
+        if supplement is not None and ocr_results:
+            repaired = supplement(clip_img, ocr_results)
+            if repaired is not ocr_results:
+                keyword_lines = [(box, text, chars) for box, text, chars in iter_ocr_records(repaired) if text]
+                keyword_image = clip_img
         # v40.2.3: 行缓存——供 worker 扫描收尾用人名集回填早期页（clip 原点
         # 一并存，补偿时局部 rect → 页面坐标换算用）
         if ocr_lines_sink is not None:
@@ -265,7 +272,7 @@ def collect_image_block_ocr_hits(
         # v40.2.3: shared_person_names 为 worker 持有的跨页共享集合——本块
         # 新发现 union 进去，前页已发现的名称在本块第 2 遍同样精确遮罩
         # （"发现即全文档遮"：签名行等无锚点出现处靠此传播覆盖）
-        suppressed = inspect_lines(lines, clip_rect, scan_img) if inspect_lines and lines else ()
+        suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image) if inspect_lines and keyword_lines else ()
         block_name_patterns = []
         if pn_patterns:
             from privacyguard.ocr.person_name import (
@@ -290,14 +297,14 @@ def collect_image_block_ocr_hits(
 
         # 命中发射统一走这里（含称谓人名的 rule_override）
         scan_patterns = [(p, None) for p in compiled_patterns] + block_name_patterns
-        for box, text, chars in lines:
+        for box, text, chars in keyword_lines:
             for start, end, terms in keyword_components(text, keyword_patterns):
                 term = tuple(terms) if keyword_details else terms[0]
                 span = start, end
-                local_rect = (calculate_char_rect_fn(box, text, span, scan_img, chars)
+                local_rect = (calculate_char_rect_fn(box, text, span, keyword_image, chars)
                               if calculate_char_rect_fn is not None else None)
                 if local_rect is None:
-                    local_rect = calculate_rect_fn(box, text, span, scan_img)
+                    local_rect = calculate_rect_fn(box, text, span, keyword_image)
                 if local_rect is not None:
                     page_rect = clip_to_page_rect_fn(local_rect, clip_rect)
                     if page_rect is not None:
@@ -305,6 +312,7 @@ def collect_image_block_ocr_hits(
                         continue
                 if on_position_failure:
                     on_position_failure()
+        for box, text, chars in lines:
             for pattern, rule_override in scan_patterns:
                 # cp57: 仅对银行卡号 pattern 执行 Luhn 校验
                 pattern_str = pattern.pattern if hasattr(pattern, 'pattern') else str(pattern)
