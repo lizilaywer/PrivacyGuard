@@ -14,7 +14,7 @@ import numpy as np
 
 from .text_pdf import _is_valid_luhn, _looks_like_idcard, _is_bank_card_pattern, verify_hit_by_pattern, _mask
 from privacyguard.utils.exceptions import OCRInspectionError
-from privacyguard.utils.literal_keywords import KEYWORD_RULE, iter_keyword_matches
+from privacyguard.utils.literal_keywords import KEYWORD_RULE, keyword_components
 
 # cp118: 统一日志（替代模块内散落的 print）
 logger = logging.getLogger(__name__)
@@ -126,6 +126,8 @@ def collect_image_block_ocr_hits(
     calculate_char_rect_fn=None,
     ocr_char_lines_sink=None,
     keyword_patterns=(),
+    inspect_lines=None,
+    keyword_details=False,
 ):
     """对嵌入图片区域执行 OCR，并返回页面坐标系下的命中矩形。
 
@@ -223,6 +225,7 @@ def collect_image_block_ocr_hits(
         # v40.2.3: shared_person_names 为 worker 持有的跨页共享集合——本块
         # 新发现 union 进去，前页已发现的名称在本块第 2 遍同样精确遮罩
         # （"发现即全文档遮"：签名行等无锚点出现处靠此传播覆盖）
+        suppressed = inspect_lines(lines, clip_rect, scan_img) if inspect_lines and lines else ()
         block_name_patterns = []
         if pn_patterns:
             from privacyguard.ocr.person_name import (
@@ -232,7 +235,8 @@ def collect_image_block_ocr_hits(
             for _box, text, _chars in lines:
                 for p in pn_patterns:
                     for name, _s, _e in find_person_names_by_pattern(text, p.pattern):
-                        block_names.add(name)
+                        if name not in suppressed:
+                            block_names.add(name)
             if block_names and shared_person_names is not None:
                 shared_person_names |= block_names
             if shared_person_names:
@@ -247,7 +251,8 @@ def collect_image_block_ocr_hits(
         # 命中发射统一走这里（含称谓人名的 rule_override）
         scan_patterns = [(p, None) for p in compiled_patterns] + block_name_patterns
         for box, text, chars in lines:
-            for start, end, term in iter_keyword_matches(text, keyword_patterns):
+            for start, end, terms in keyword_components(text, keyword_patterns):
+                term = tuple(terms) if keyword_details else terms[0]
                 span = start, end
                 local_rect = (calculate_char_rect_fn(box, text, span, scan_img, chars)
                               if calculate_char_rect_fn is not None else None)

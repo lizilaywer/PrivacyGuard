@@ -29,7 +29,7 @@ class RedactionReviewPanel(QWidget):
         self.inspect_button.clicked.connect(self.inspect_requested)
         layout.addWidget(self.inspect_button)
         self.filter = QComboBox()
-        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除"])
+        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "跨行待确认"])
         self.filter.currentIndexChanged.connect(self._filter)
         layout.addWidget(self.filter)
         self.tree = QTreeWidget()
@@ -37,7 +37,8 @@ class RedactionReviewPanel(QWidget):
         self.tree.setRootIsDecorated(False)
         self.tree.setUniformRowHeights(True)
         self.tree.currentItemChanged.connect(self._update_actions)
-        self.tree.itemDoubleClicked.connect(lambda item, _col: self.locate.emit(item.data(0, Qt.ItemDataRole.UserRole)))
+        self.tree.itemClicked.connect(lambda item, _col: self._locate_click(item, False))
+        self.tree.itemDoubleClicked.connect(lambda item, _col: self._locate_click(item, True))
         layout.addWidget(self.tree)
         row = QGridLayout()
         self.action_buttons = {}
@@ -50,6 +51,11 @@ class RedactionReviewPanel(QWidget):
         note = QLabel("不展开原文。双击可定位；排除仅对此处生效。补查候选需点确认才遮罩。Ctrl+Z/Y 可撤销/重做。扫描期间暂停复核操作。")
         note.setWordWrap(True)
         layout.addWidget(note)
+
+    def _locate_click(self, item, double):
+        row = item.data(0, Qt.ItemDataRole.UserRole)
+        if (row.get("source") == "_pending") != double:
+            self.locate.emit(row)
 
     def set_rows(self, rows, status):
         selected = self.tree.currentItem()
@@ -71,6 +77,8 @@ class RedactionReviewPanel(QWidget):
             self.tree.addTopLevelItem(item)
             if old and all(entry.get(key) == old.get(key) for key in ("page", "key", "source", "geometry", "match_key")):
                 self.tree.setCurrentItem(item)
+        if self.filter.currentIndex() == 4 and not any(r["source"] == "_pending" for r in rows):
+            self.filter.setCurrentIndex(0)
         self.tree.resizeColumnToContents(1)
         self._filter()
         self._update_actions()
@@ -96,8 +104,11 @@ class RedactionReviewPanel(QWidget):
             item = self.tree.topLevelItem(index)
             row = item.data(0, Qt.ItemDataRole.UserRole)
             show = (mode == 0 or mode == 1 and row["source"] in ("ocr", "candidate", "rule", "_pending") or
-                    mode == 2 and row["source"] == "manual" or mode == 3 and row["state"] == "excluded")
+                    mode == 2 and row["source"] == "manual" or mode == 3 and row["state"] == "excluded" or
+                    mode == 4 and row["source"] == "_pending")
             item.setHidden(not show)
+            if not show and self.tree.currentItem() == item:
+                self.tree.setCurrentItem(None)
 
     def _action(self, action):
         item = self.tree.currentItem()

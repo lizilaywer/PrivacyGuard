@@ -78,6 +78,13 @@ class ReviewMixin:
         from privacyguard.utils.scan_state import document_busy
         return document_busy(self)
 
+    def show_pending_review(self):
+        """Surface inert candidates after the worker has fully stopped."""
+        if any(entry.get("_pending") for entry in self.page_data.values()):
+            self.review_panel.filter.setCurrentIndex(4)
+            self.review_dock.show()
+            self.refresh_review()
+
     def refresh_review(self):
         if not hasattr(self, "review_panel"):
             return
@@ -89,11 +96,12 @@ class ReviewMixin:
             for page, entry in self.page_data.items():
                 scanned = page in getattr(self, "_ocr_processed_pages", set())
                 rows.append({"page": page, "source": "status", "state": "checked" if scanned else "unchecked",
-                             "label": f"第 {page+1} 页 · " + ("已扫描" if entry.get("ocr") else "已扫描，零命中") if scanned else f"第 {page+1} 页 · 未扫描/未完成"})
+                             "label": f"第 {page+1} 页 · " + ("检查到待确认项" if entry.get("_pending") else "已扫描" if entry.get("ocr") else "已扫描，零命中") if scanned else f"第 {page+1} 页 · 未扫描/未完成"})
                 from privacyguard.utils.review_decisions import pdf_review_rows
                 rows.extend(pdf_review_rows(page, entry))
             processed = len(getattr(self, "_ocr_processed_pages", set()))
-            status = f"扫描进度：{processed}/{len(self.page_data)} 页；零命中页与未扫描页分开计数。"
+            from privacyguard.utils.review_decisions import pending_message
+            status = f"扫描进度：{processed}/{len(self.page_data)} 页。" + pending_message(self.page_data)
         elif self.word_doc is not None:
             try:
                 rows.extend(self.word_rule_review_rows())
@@ -120,6 +128,7 @@ class ReviewMixin:
         if self._inspection_status:
             status += "\n" + self._inspection_status
         if len(rows) > 5000:
+            rows.sort(key=lambda r: r["source"] != "_pending")
             status += f"\n本清单显示前 5000/{len(rows)} 项；其余可在页面复核。"
         signature = repr((rows[:5000], status))
         if signature != self._review_signature:
@@ -137,7 +146,7 @@ class ReviewMixin:
                 self.set_page_view_mode(False)
             self.render_view()
             if row.get("geometry"):
-                self._flash_search_hit(row["geometry"])
+                self._flash_search_hit(row.get("parts") or row["geometry"])
             self._set_info_bar_message(f'已定位第 {self.current_page+1} 页，请核对选定位置。')
         elif self.word_doc is not None and "key" in row:
             key = json.dumps(row["key"], ensure_ascii=True)

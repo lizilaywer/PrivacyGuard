@@ -397,7 +397,8 @@ def apply_box_adjust_to_hit(x, y, w, h, ratio):
     return (new_x, new_y, new_w, new_h)
 
 
-def collect_text_pdf_hit_boxes(page, patterns, page_text=None, shared_person_names=None):
+def collect_text_pdf_hit_boxes(page, patterns, page_text=None, shared_person_names=None,
+                               suppressed_names=()):
     """返回文本型 PDF 的唯一命中框坐标列表（含命中原文）。
 
     v37.7.13 cp43: 返回值追加第 5 元素 found_str，用于后续查找替换文本。
@@ -455,7 +456,7 @@ def collect_text_pdf_hit_boxes(page, patterns, page_text=None, shared_person_nam
         new_names = set()
         for p in person_patterns:
             for name, _s, _e in find_person_names_by_pattern(page_text, p):
-                if name:
+                if name and name not in suppressed_names:
                     new_names.add(name)
         if shared_person_names is not None:
             new_names |= set(shared_person_names)

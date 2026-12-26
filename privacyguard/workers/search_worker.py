@@ -103,12 +103,16 @@ class DocSearchWorker(QThread):
                                                      cache_result, ocr_search_regions)
         from privacyguard.ocr.mixed_pdf import collect_embedded_image_clip_rects
         from privacyguard.utils.text_candidates import collect_search_hits
+        from privacyguard.utils.literal_keywords import compile_keyword_patterns
+        from privacyguard.ocr.line_wrap import WrapMatcher
+        from privacyguard.ocr.wrapped_search import cached_wraps, wrap_results
         doc = None
         total_hits = 0
         success = True
         try:
             bind_document_cache(self.ocr_cache, self.pdf_bytes)
             doc = fitz.open(stream=self.pdf_bytes, filetype="pdf")
+            matcher = WrapMatcher(compile_keyword_patterns([self.keyword]), normalize=self.normalize)
             engine = None
             model_bound = False
             for i, page in enumerate(doc):
@@ -116,10 +120,17 @@ class DocSearchWorker(QThread):
                     break
                 self.progress_signal.emit(i+1, len(doc))
                 text = page.get_text() or ""
+                wraps = []
                 if text.strip():
+                    wraps = matcher.pdf(page)
                     used = {}
+                    found_by_text = {}
                     for _idx, before, value, after in collect_search_hits(text, self.keyword, self.normalize):
-                        found = page.search_for(value) or []
+                        if "\n" in text[_idx:_idx+len(value)]:
+                            continue
+                        if value not in found_by_text:
+                            found_by_text[value] = page.search_for(value) or []
+                        found = found_by_text[value]
                         occurrence = used.get(value.casefold(), 0)
                         used[value.casefold()] = occurrence+1
                         rect = found[occurrence] if occurrence < len(found) else None
@@ -131,6 +142,9 @@ class DocSearchWorker(QThread):
                 image_clips = collect_embedded_image_clip_rects(page.get_text("dict"))
                 mixed = bool(text.strip())
                 if mixed and not image_clips:
+                    for before, value, after, bounds in wrap_results(wraps):
+                        self.hit_signal.emit(i, before, value, after, bounds)
+                        total_hits += 1
                     continue
                 if not mixed and i not in self.ocr_cache and not image_clips and not page.get_drawings():
                     continue
@@ -144,13 +158,20 @@ class DocSearchWorker(QThread):
                         engine = RapidOCREngine()
                         if not engine.is_available():
                             raise RuntimeError("OCR unavailable")
-                    ocr_text, spans = ocr_search_regions(page, engine, mixed, self.isInterruptionRequested)
-                    cached = {"text": ocr_text, "spans": spans, "mixed": mixed}
+                    regions = []
+                    ocr_text, spans = ocr_search_regions(page, engine, mixed, self.isInterruptionRequested, regions)
+                    cached = {"text": ocr_text, "spans": spans, "mixed": mixed, "regions": regions}
                     cache_result(self.ocr_cache, i, cached)
                 text = cached.get("text", "") if isinstance(cached, dict) else str(cached)
                 spans = cached.get("spans", []) if isinstance(cached, dict) else []
                 for index, before, value, after in collect_search_hits(text, self.keyword, self.normalize):
+                    if "\n" in text[index:index+len(value)]:
+                        continue
                     bounds = next((r for start, end, r in spans if start <= index < end), None)
+                    self.hit_signal.emit(i, before, value, after, bounds)
+                    total_hits += 1
+                wraps.extend(cached_wraps(matcher, cached))
+                for before, value, after, bounds in wrap_results(wraps):
                     self.hit_signal.emit(i, before, value, after, bounds)
                     total_hits += 1
         except InterruptedError:

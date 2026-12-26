@@ -50,7 +50,7 @@ def bind_model_cache(cache):
 
 def cache_result(cache, page_index, record):
     def size(value):
-        return len(value.get("text", ""))*2 + len(value.get("spans", []))*96 if isinstance(value, dict) else len(str(value))*2
+        return len(value.get("text", ""))*2 + len(value.get("spans", []))*160 if isinstance(value, dict) else len(str(value))*2
     # Estimated text/coordinate budget, not a whole-process memory guarantee.
     if size(record) > 8*1024*1024:
         return
@@ -60,7 +60,7 @@ def cache_result(cache, page_index, record):
         del cache[oldest]
 
 
-def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False):
+def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None):
     if mixed:
         clips = [fitz.Rect(*bounds) for bounds in collect_embedded_image_clip_rects(page.get_text("dict"))]
         clips = [(clip * page.rotation_matrix).normalize() if page.rotation else clip for clip in clips]
@@ -80,6 +80,10 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False):
         array = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
         image = cv2.cvtColor(array[:, :, :3], cv2.COLOR_RGB2BGR)
         results = engine.recognize(image) or []
+        if regions is not None and results:
+            from .line_wrap import image_dividers
+            origin = (pix.x/2, pix.y/2, (pix.x+pix.width)/2, (pix.y+pix.height)/2)
+            region = (origin, image_dividers(image, origin, 2))
         for result in sorted(results, key=lambda r: (min(p[1] for p in r.box), min(p[0] for p in r.box))):
             if result.confidence < .5 or not result.text:
                 continue
@@ -87,6 +91,8 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False):
             # Pixmap integer origin includes rounding at the clip boundary.
             rect = ((min(xs)+pix.x)/2, (min(ys)+pix.y)/2,
                     (max(xs)-min(xs))/2, (max(ys)-min(ys))/2)
+            if regions is not None:
+                regions.append(region)
             parts.append(result.text)
             spans.append((offset, offset+len(result.text), rect))
             offset += len(result.text)+1

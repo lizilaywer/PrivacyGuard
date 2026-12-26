@@ -8322,8 +8322,9 @@ sudo dnf install antiword
     def _on_search_hit(self, page_idx, before, kw_text, after, rect_t):
         self._search_hit_count += 1
         # cp82: payload 携带命中矩形，点击时高亮定位
+        suffix = " · 跨行" if rect_t and isinstance(rect_t[0], (list, tuple)) else ""
         self._append_search_result(("pdf", page_idx, rect_t), before, kw_text, after,
-                                   f"第 {page_idx + 1} 页")
+                                   f"第 {page_idx + 1} 页" + suffix)
 
     def _on_search_finished(self, total_hits):
         self.btn_search_cancel.hide()
@@ -8411,10 +8412,10 @@ sudo dnf install antiword
         canvas = self.canvas_left
         if not self._is_canvas_valid(canvas):
             return
-        flash = QRectF(rect_t[0], rect_t[1], rect_t[2], rect_t[3])
-        # 命中矩形外扩少许，视觉上更醒目
-        flash.adjust(-2, -2, 2, 2)
-        canvas.flash_rect = flash
+        bounds = rect_t if isinstance(rect_t[0], (list, tuple)) else [rect_t]
+        boxes = [QRectF(*point).adjusted(-2, -2, 2, 2) for point in bounds]
+        flash = boxes[0]
+        canvas.flash_rect = flash if len(boxes) == 1 else boxes
         canvas.update()
         # 滚动到命中位置（canvas 坐标 → 内容容器坐标）
         try:
@@ -8607,7 +8608,7 @@ sudo dnf install antiword
             self._refresh_derived_state_after_restore()
             pdf_workspace.restore_bookmarks(self, bookmarks)
             if hasattr(self, "btn_save") and (self._pdf_modified or bookmarks or any(
-                    p.get("ocr") or p.get("manual") for p in self.page_data.values())):
+                    p.get("ocr") or p.get("manual") or p.get("_pending") for p in self.page_data.values())):
                 self.btn_save.setEnabled(True)
             if getattr(self, "page_view_mode", False):
                 self._rebuild_page_grid()
@@ -8823,13 +8824,14 @@ sudo dnf install antiword
                 QMessageBox.warning(self, "未恢复脱敏进度", "无法读取草稿，已保留原记录。请重新检查后另存。")
             return False
         try:
-            total_masks = pdf_workspace.draft_mask_count(draft)
+            total_masks, pending = pdf_workspace.draft_mask_count(draft)
+            description = f"{total_masks} 处遮罩" + (f"，另有 {pending} 处待确认" if pending else "")
             saved_str = datetime.fromtimestamp(draft.get("saved_at", 0)).strftime("%m-%d %H:%M")
         except (TypeError, ValueError, OverflowError, OSError, AttributeError):
             self._draft_unresolved = True
             QMessageBox.warning(self, "未恢复脱敏进度", "草稿记录不完整，已保留原记录。")
             return False
-        if total_masks <= 0 and not draft.get("pdf_modified") and not draft.get("bookmarks"):
+        if total_masks + pending <= 0 and not draft.get("pdf_modified") and not draft.get("bookmarks"):
             return False
         if match != "exact":
             self._draft_unresolved = True
@@ -8838,7 +8840,7 @@ sudo dnf install antiword
         warn = ""
         reply = QMessageBox.question(
             self, "发现未完成的脱敏进度",
-            f"检测到该文档未完成的脱敏进度（{total_masks} 处遮罩，保存于 {saved_str}）。\n\n"
+            f"检测到该文档未完成的脱敏进度（{description}，保存于 {saved_str}）。\n\n"
             f"是否恢复？{warn}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes)
@@ -8856,7 +8858,9 @@ sudo dnf install antiword
         except (ValueError, TypeError, IndexError):
             pass
         self.render_view()
-        self._set_info_bar_message(f"↩ 已恢复脱敏进度（{total_masks} 处遮罩）")
+        if pending:
+            self.show_pending_review()
+        self._set_info_bar_message(f"↩ 已恢复脱敏进度（{description}）")
         return True
 
     # === cp90: 清理使用痕迹 ===
@@ -9297,9 +9301,10 @@ sudo dnf install antiword
         """
         if page_num not in self.page_data:
             return
-        from privacyguard.utils.pdf_hits import add_targeted
-        accepted = deduplicate_rects(rects)
-        count = add_targeted(self.page_data[page_num], accepted)
+        from privacyguard.utils.review_decisions import apply_scan_groups
+        entry = self.page_data[page_num]
+        page = self.doc[page_num] if entry.get("_review") else None
+        count = apply_scan_groups(entry, deduplicate_rects(rects), page, targeted=True)
         self._targeted_hit_count += count
         if count and hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
@@ -9342,10 +9347,12 @@ sudo dnf install antiword
                 "如有误遮罩，可在页面上右键单个遮罩进行撤销。"
             )
             return
+        from privacyguard.utils.review_decisions import pending_message
+        notice = pending_message(self.page_data)
         QMessageBox.information(
-            self, "全文遮罩完成",
+            self, "全文查找" if notice else "全文遮罩完成",
             f"已按完整文字在全文新增 {count} 处遮罩。\n"
-            "如有误遮罩，可在页面上右键单个遮罩进行撤销。"
+            + (notice or "如有误遮罩，可在页面上右键单个遮罩进行撤销。")
         )
 
     def _ensure_edit_permission(self):
@@ -9546,6 +9553,9 @@ sudo dnf install antiword
         self._sync_ui_mode()
         self._refresh_undo_redo_buttons()
 
+        if getattr(self, "doc", None) is not None and hasattr(self, "review_dock"):
+            self.show_pending_review()
+
         if word_incomplete:
             self._set_info_bar_message("⚠️ Word 扫描未完整完成，请复核后再导出")
         elif was_cancelled:
@@ -9603,17 +9613,11 @@ sudo dnf install antiword
                 self._ocr_processed_pages.add(page_num)
             # 去重：移除重复或高度重叠的矩形
             deduped = deduplicate_rects(rects)
-            if self.page_data[page_num].get("_review"):
-                from privacyguard.utils.review_decisions import pdf_review_hits, page_fingerprint
-                deduped = pdf_review_hits(self.page_data[page_num], deduped, page_fingerprint(self.doc[page_num]))
-            # cp47: 原地更新 list，保持 canvas 持有的引用不变
-            existing = self.page_data[page_num]['ocr']
-            existing.clear()
-            existing.extend(deduped)
-            # v40.2.6（用户反馈）：扫描产生可导出的遮罩→启用导出按钮。
-            # 重置文档后导出被禁用，而扫描结果路径此前从不启用它——
-            # "重置→脱敏"后导出按钮保持灰色无法点击；与手动框选路径行为对齐
-            # （仅在确有命中时启用，零命中维持禁用）。
+            from privacyguard.utils.review_decisions import apply_scan_groups
+            entry = self.page_data[page_num]
+            page = self.doc[page_num] if entry.get("_review") else None
+            apply_scan_groups(entry, deduped, page,
+                              incomplete=page_num in getattr(self, "_scan_issues", {}))
             if deduped and hasattr(self, "btn_save"):
                 self.btn_save.setEnabled(True)
             if DEBUG_MODE and len(rects) != len(deduped):
@@ -9686,7 +9690,9 @@ sudo dnf install antiword
         elif message:
             QMessageBox.warning(self, "扫描未完整完成", message)
         else:
-            QMessageBox.information(self, "完成", "智能扫描已完成！")
+            from privacyguard.utils.review_decisions import pending_message
+            notice = pending_message(self.page_data)
+            QMessageBox.information(self, "扫描结果" if notice else "完成", notice or "智能扫描已完成！")
 
     def word_scan_finished(self, results):
         """Word 文档扫描完成（v36.5: 线程安全）"""
@@ -9808,13 +9814,14 @@ sudo dnf install antiword
                 total_pages = len(self.page_data)
                 scanned_pages = len(getattr(self, '_ocr_processed_pages', set()) or set())
                 scan_incomplete = scanned_pages < total_pages or getattr(self, "_targeted_incomplete", False)
-                if scan_incomplete:
+                from privacyguard.utils.review_decisions import pending_message
+                pending = pending_message(self.page_data)
+                if scan_incomplete or pending:
+                    warning = (f"智能扫描仅覆盖 {scanned_pages}/{total_pages} 页，\n"
+                               "未完成扫描或全文查找的页面可能仍含敏感信息。" if scan_incomplete else "")
                     reply = QMessageBox.warning(
-                        self,
-                        "扫描未完成",
-                        f"智能扫描仅覆盖 {scanned_pages}/{total_pages} 页，\n"
-                        f"未完成扫描或全文查找的页面可能仍含敏感信息。\n\n"
-                        f"确定仍要保存吗？",
+                        self, "扫描未完成" if scan_incomplete else "有候选尚未确认",
+                        "\n\n".join(s for s in (warning, pending, "确定仍要保存吗？") if s),
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                         QMessageBox.StandardButton.No
                     )

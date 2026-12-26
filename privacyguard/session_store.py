@@ -200,7 +200,7 @@ class SessionStore:
             restored = {}
             for pn_str, entry in (draft.get("page_data") or {}).items():
                 restored[int(pn_str)] = {
-                    k: ([tuple(t) for t in items] if k in ("ocr", "manual") else items) for k, items in entry.items()
+                    k: ([tuple(t) for t in items] if k in ("ocr", "manual", "_pending") else items) for k, items in entry.items()
                 }
             draft["page_data"] = restored
         except (ValueError, TypeError, AttributeError):

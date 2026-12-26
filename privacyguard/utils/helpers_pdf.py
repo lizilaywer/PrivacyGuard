@@ -422,6 +422,9 @@ def restore_page_data(snapshot_pd):
                         or w <= 0 or h <= 0 or not isinstance(replace or "", str)):
                     raise ValueError("遮罩快照坐标无效")
                 extra = dict(t[5]) if len(t) == 6 else {}
+                if ((extra.get("group") is not None and not isinstance(extra["group"], str))
+                        or (key != "_pending" and extra.get("status") == "suggested")):
+                    raise ValueError("遮罩复核状态无效")
                 entry[key].append({**extra, 'rect': QRectF(x, y, w, h),
                                    'replace_text': replace or ''})
         result[pn] = entry

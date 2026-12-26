@@ -308,8 +308,10 @@ class SinglePageCanvas(QLabel):
             painter.drawRect(self.current_rect)
 
         # cp82: 搜索命中闪烁高亮（半透明黄底+橙色边框，主窗口定时清除）
-        if self.flash_rect is not None and not self.flash_rect.isNull():
-            sr = self.pdf_to_screen(self.flash_rect)
+        for box in self.flash_rect if isinstance(self.flash_rect, list) else [self.flash_rect]:
+            if box is None or box.isNull():
+                continue
+            sr = self.pdf_to_screen(box)
             painter.setPen(QPen(QColor(255, 160, 0), 2))
             painter.setBrush(QColor(255, 224, 102, 110))
             painter.drawRect(sr)

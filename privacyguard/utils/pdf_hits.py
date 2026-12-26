@@ -7,7 +7,7 @@
 """PDF mask geometry shared by scan, review, preview, report and export.
 
 One hit can own several rectangles. Never bridge whitespace between distinct
-lines. A group writes its label only on the segment with most available space.
+lines. A group writes its label once, preferring the first segment with enough room.
 """
 from collections import defaultdict
 from hashlib import sha256
@@ -47,6 +47,10 @@ def grouped_parts(parts, replacement, group="", **meta):
     if not group:
         group = token([tuple(round(x, 3) for x in r.getRect()) for r in boxes])
     anchor = max(range(len(parts)), key=lambda n: boxes[n].width() * boxes[n].height())
+    # In an ordinary horizontal split a short alias belongs at the start.
+    # For a rotated page, use the most spacious segment.
+    if boxes[0].width() >= 6 * len(replacement or "") + 1 and boxes[0].height() >= 7:
+        anchor = 0
     result = []
     for index, (part, rect) in enumerate(zip(parts, boxes)):
         info = dict(part) if isinstance(part, dict) else {}
@@ -163,7 +167,7 @@ def merge_rectangles(items, *, topmost=False, iou=None):
 def effective_entry(entry):
     """Manual masks win labels, never reduce coverage of an automatic hit."""
     manual, auto = entry.get("manual", []), entry.get("ocr", [])
-    if not manual or not auto:
+    if not manual or (len(manual) == 1 and not auto):
         return {"manual": manual, "ocr": auto}
     # Mark sources only in local copies. Never change canvas-owned lists.
     chosen = []

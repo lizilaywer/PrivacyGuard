@@ -1105,13 +1105,25 @@ class OCRWorker(QThread):
                 rotated_clips.append((disp.x0, disp.y0, disp.x1, disp.y1))
             image_clip_rects = rotated_clips
 
+        from privacyguard.ocr.line_wrap import WrapMatcher
+        wrap = WrapMatcher(self.keyword_patterns, all_patterns)
+        candidates = []
+
+        def literal(rect, terms):
+            replacements = [self._lookup_replace(term) for term in terms]
+            literal_hits.append({'rect': rect, 'replace_text': replacements[0],
+                                 'rule': self.keyword_label, 'rule_id': token(terms),
+                                 'conflict': len(set(replacements)) > 1})
+
         if page_text.strip():
-            for area, term in collect_pdf_keyword_hits(page, self.keyword_patterns):
-                literal_hits.append({'rect': QRectF(area.x0, area.y0, area.width, area.height),
-                                     'replace_text': self._lookup_replace(term),
-                                     'rule': self.keyword_label, 'rule_id': token(term)})
+            raw = (page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
+                   if self.keyword_patterns or wrap.active else None)
+            for area, terms in collect_pdf_keyword_hits(page, self.keyword_patterns, raw=raw, details=True):
+                literal(QRectF(area.x0, area.y0, area.width, area.height), terms)
+            candidates.extend(wrap.pdf(page, raw))
             hit_boxes = collect_text_pdf_hit_boxes(page, all_patterns, page_text=page_text,
-                                                  shared_person_names=self._pn_shared)
+                                                  shared_person_names=self._pn_shared,
+                                                  suppressed_names=wrap.suppressed)
             # v37.7.13 cp43: hit_boxes 现为 6 元组 (x,y,w,h,found_str,rule_override)
             # cp71: 文本层命中框也应用 box_adjust_ratio（与图像 OCR 路径一致，
             # 修复“OCR 检测框调节”对文本型 PDF 无效的死配置）
@@ -1155,6 +1167,20 @@ class OCRWorker(QThread):
                         pass  # 大面积不能直接整块盖住，保留该页的其他命中。
                 return None
 
+            def inspect_lines(lines, clip, img):
+                def locate(row, start, end):
+                    box, text, chars = lines[row.index]
+                    if start == 0 and end == len(text):
+                        return row.rect & fitz.Rect(clip)
+                    local = self.calculate_sub_rect(box, text, (start, end), img_region=img, chars=chars)
+                    if local is None:
+                        return None
+                    return fitz.Rect(local.left()+clip[0], local.top()+clip[1],
+                                     local.right()+clip[0], local.bottom()+clip[1]) & fitz.Rect(clip)
+                wrap.suppressed.clear()
+                candidates.extend(wrap.image(lines, clip, SCAN_SCALE, locate, image=img))
+                return wrap.suppressed
+
             if ocr_engine is None:
                 self._progress.issue(i, "图片识别组件不可用")
             else:
@@ -1188,15 +1214,14 @@ class OCRWorker(QThread):
                             box, text, span, img_region=img, chars=chars) if chars else None,
                         ocr_char_lines_sink=self._pn_char_lines_cache.setdefault(i, [])
                         if pn_enabled and getattr(ocr_engine, 'enable_char_boxes', False) else None,
-                        keyword_patterns=self.keyword_patterns,
+                        keyword_patterns=self.keyword_patterns, keyword_details=True,
+                        inspect_lines=inspect_lines if wrap.active else None,
                     )
                     # v37.7.13 cp43: image_hit_rects 现为 [(rect, matched_text, rule_override)]
                     # cp_person_name: rule_override 优先（同文本层路径）
                     for rect_q, matched_text, rule_override in image_hit_rects:
                         if rule_override == KEYWORD_RULE:
-                            literal_hits.append({'rect': rect_q,
-                                                 'replace_text': self._lookup_replace(matched_text),
-                                                 'rule': self.keyword_label, 'rule_id': token(matched_text)})
+                            literal(rect_q, matched_text)
                         else:
                             rects.append({'rect': rect_q, 'replace_text': '',
                                           'rule': rule_override or self._classify_rule(matched_text)})
@@ -1215,6 +1240,12 @@ class OCRWorker(QThread):
                     self._progress.issue(i, "图片检查未完成")
                     logger.warning("[OCR] 第 %d 页图片检查 %s", i + 1, type(error).__name__)
         self._detect_marks(page, rects, i)
+        from privacyguard.ocr.line_wrap import distinct_candidates
+        for candidate in distinct_candidates(candidates):
+            if (candidate.rule == "称谓人名" and "可能" not in candidate.hint
+                    and hasattr(self, "_pn_wrapped")):
+                self._pn_wrapped.add(candidate.term)
+            literal_hits.extend(candidate.masks(self.keyword_replace_map, self.keyword_label))
         rects = literal_hits + rects
         return dedup_page_rects(rects) if len(rects) > 1 else rects
 
@@ -1227,6 +1258,7 @@ class OCRWorker(QThread):
         self._progress = ScanProgress()
         stopped = False
         self._pn_shared = set()
+        self._pn_wrapped = set()
         self._pn_first_rects = {}   # 页 → 首次结果（回填合并重发用）
         self._pn_text_cache = {}    # 页 → 文字层文本（回填 search_for 用）
         self._pn_lines_cache = {}   # 页 → [(clip_rect, box, text)]（回填行匹配用）
@@ -1305,11 +1337,12 @@ class OCRWorker(QThread):
         用最终集合对每页缓存（文字层文本 / OCR 行）做精确匹配补发增量，
         与首次结果合并后整页重发（主线程覆盖式消费 + IoU 去重）。
         """
-        if not self._pn_shared or self.isInterruptionRequested():
+        proposals = getattr(self, "_pn_wrapped", set()) - self._pn_shared
+        if not (self._pn_shared or proposals) or self.isInterruptionRequested():
             return
         import re as _re
         from privacyguard.ocr.person_name import PERSON_NAME_RULE_NAME
-        names = sorted(self._pn_shared)
+        names = sorted(self._pn_shared | proposals)
         exact = [(n, _re.compile(_re.escape(n))) for n in names]
         total = len(doc)
         for pno, first in self._pn_first_rects.items():
@@ -1321,6 +1354,19 @@ class OCRWorker(QThread):
                 continue
             page = doc[pno]
             extra = []
+
+            def add_name(rect, name):
+                hit = {'rect': rect, 'rule': PERSON_NAME_RULE_NAME, 'replace_text': ''}
+                if name in proposals:
+                    from privacyguard.utils.pdf_hits import grouped_parts, rect_of
+                    if any(rect_of(h).contains(rect.center()) for h in first):
+                        return
+                    extra.extend(grouped_parts(
+                        [hit], "", status="suggested", rule_id=token((name,)), action="scan",
+                        review_hint="跨行姓名的同名位置，单独核对"))
+                else:
+                    extra.append(hit)
+
             # 文字层回填：search_for 精确定位（rotation → display 与主路径一致）
             text = self._pn_text_cache.get(pno)
             if text:
@@ -1335,9 +1381,7 @@ class OCRWorker(QThread):
                         if getattr(page, "rotation", 0):
                             hit = fitz.Rect(hit) * page.rotation_matrix
                             hit.normalize()
-                        extra.append({'rect': QRectF(hit.x0, hit.y0, hit.width, hit.height),
-                                      'replace_text': '',
-                                      'rule': PERSON_NAME_RULE_NAME})
+                        add_name(QRectF(hit.x0, hit.y0, hit.width, hit.height), n)
             # OCR 行回填：行文本精确匹配 + 权重路径子矩形（无 img_region 回退）
             cached_lines = getattr(self, '_pn_char_lines_cache', {}).get(pno)
             if cached_lines is None:
@@ -1348,10 +1392,7 @@ class OCRWorker(QThread):
                         local = self.calculate_sub_rect(box, line_text, m.span(), img_region=None, chars=chars)
                         if local is None:
                             continue
-                        extra.append({'rect': QRectF(local.x() + clip_rect[0],
-                                                      local.y() + clip_rect[1],
-                                                      local.width(), local.height()),
-                                      'replace_text': '',
-                                      'rule': PERSON_NAME_RULE_NAME})
+                        add_name(QRectF(local.x() + clip_rect[0], local.y() + clip_rect[1],
+                                        local.width(), local.height()), n)
             if extra:
                 self.page_result_signal.emit(pno, list(first) + extra)

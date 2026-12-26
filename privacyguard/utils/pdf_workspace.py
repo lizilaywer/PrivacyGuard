@@ -186,5 +186,13 @@ def validate_restore(window, snap, *, disk=False, data=None):
 def draft_mask_count(draft):
     if not isinstance(draft.get("page_data"), dict) or not math.isfinite(float(draft.get("saved_at", 0))):
         raise ValueError("无效的草稿")
-    return sum(len(entry.get(k, [])) for entry in draft["page_data"].values()
-               for k in ("ocr", "manual", "_pending"))
+    from .pdf_hits import hit_groups
+    active = pending = 0
+    for entry in draft["page_data"].values():
+        for k in ("ocr", "manual", "_pending"):
+            hits = [t[5] if len(t) >= 6 else {} for t in entry.get(k, [])]
+            if k == "_pending":
+                pending += len(hit_groups(hits))
+            else:
+                active += len(hit_groups(hits))
+    return active, pending

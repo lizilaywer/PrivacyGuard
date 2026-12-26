@@ -544,6 +544,8 @@ class PageViewMixin:
                 continue
             entry = self.page_data.get(idx)
             if entry:
+                for decision in entry.get("_review", []):
+                    decision["stale"] = True
                 for key in ('ocr', 'manual', '_pending'):
                     hits = entry.get(key, [])
                     for i, item in enumerate(hits):
@@ -561,6 +563,7 @@ class PageViewMixin:
             self._invalidate_grid_cache(idx)
             # cp68: 旋转后宽高互换，纵横比缓存失效
             self._grid_page_aspects.pop(idx, None)
+        self._search_ocr_cache.clear()
         self._pdf_modified = True
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)

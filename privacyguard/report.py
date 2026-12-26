@@ -122,4 +122,8 @@ def build_redact_report(file_name, page_count, page_data, export_path,
                 page_details.setdefault(pn, []).append(f"{label}×{cnt}")
         for pn in sorted(page_details.keys()):
             lines.append(f"  第 {pn + 1} 页：" + "，".join(page_details[pn]))
+    from privacyguard.utils.review_decisions import pending_message
+    pending = pending_message(page_data)
+    if pending:
+        lines.extend(["", pending])
     return "\n".join(lines)
