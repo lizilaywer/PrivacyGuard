@@ -32,6 +32,28 @@ def write_pe(path, machine=0x8664):
     path.write_bytes(header + b"PE\0\0" + struct.pack("<H", machine))
 
 
+class TestBuildLocation(unittest.TestCase):
+    def test_unrelated_existing_folder_is_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            folder = root / "dist/windows-portable/PrivacyGuard"
+            folder.mkdir(parents=True)
+            keep = folder / "keep.txt"
+            keep.write_bytes(b"do not delete")
+            with self.assertRaises(FileExistsError):
+                builder.output_directory(root)
+            self.assertEqual(keep.read_bytes(), b"do not delete")
+
+    def test_long_path_is_only_extended_once(self):
+        with patch.object(sys, "platform", "win32"), patch.object(builder.os.path, "abspath", side_effect=str):
+            for prefix, target in [("C:\\", "\\\\?\\C:\\"), ("\\\\server\\share\\", "\\\\?\\UNC\\server\\share\\")]:
+                suffix = "output" * 22
+                path = builder.extended_directory(Path(prefix + suffix))
+                self.assertEqual(str(path), target + suffix)
+                self.assertEqual(builder.extended_directory(path), path)
+            self.assertEqual(builder.extended_directory(Path("C:\\short")), Path("C:\\short"))
+
+
 class TestWindowsPortableBuilder(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

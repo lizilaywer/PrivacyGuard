@@ -24,6 +24,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from release_inventory import build_inventory, private_input  # noqa: E402
 
 
+def extended_directory(path):
+    """Avoid MAX_PATH when PyInstaller copies nested Qt libraries on Windows."""
+    raw = str(path)
+    if sys.platform != "win32" or raw.startswith("\\\\?\\") or len(raw) < 100:
+        return path
+    absolute = os.path.abspath(raw)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
+def output_directory(root):
+    """Never let a link redirect a build or cleanup outside this checkout."""
+    dist = root / "dist/windows-portable"
+    app = dist / "PrivacyGuard"
+    for target in (dist.parent, dist, app):
+        if target.is_symlink() or target.resolve() != target:
+            raise ValueError(f"Unsafe build output: {target}")
+    if app.exists() and any(app.iterdir()):
+        if not (app / "PrivacyGuard.exe").is_file() or not (app / "_internal" / "version.txt").is_file():
+            raise FileExistsError("Refusing to replace an unrecognized output folder")
+    return extended_directory(dist)
+
+
 def pe_machine(path):
     with Path(path).open("rb") as handle:
         header = handle.read(64)
@@ -60,7 +84,7 @@ def validate_bundle(app_dir, version):
             continue
         if path.name.lower() in {"icu.dll", "icuin.dll", "icuuc.dll"}:
             errors.append(f"Bundled file shadows Windows system ICU: {path.relative_to(app_dir)}")
-        if private_input(path, allow_docx_template=True):
+        if private_input(path, bundle_resources=internal):
             errors.append(f"Private runtime data: {path.relative_to(app_dir)}")
         if path.suffix.lower() in {".exe", ".dll", ".pyd"}:
             try:
@@ -143,7 +167,7 @@ def build():
         raise RuntimeError("ONNX Runtime package path is unavailable")
     ort_source = Path(ort_spec.origin).parent / "capi"
     work = root / "build/windows-portable"
-    dist = root / "dist/windows-portable"
+    dist = output_directory(root)
     app = dist / "PrivacyGuard"
     release = root / "releases/windows"
     destination = release / f"PrivacyGuard-v{version}-Windows-Portable.zip"
@@ -173,6 +197,7 @@ def build():
     run([py, "packaging/windows/scripts/generate_version_info.py"])
     # Only this target is cleaned; macOS and installer outputs remain untouched.
     if app.exists():
+        output_directory(root)
         shutil.rmtree(app)
     run([py, "-m", "PyInstaller", "--noconfirm", "--workpath", work,
          "--distpath", dist, "packaging/windows/config/PrivacyGuard_windows.spec"])
@@ -192,7 +217,8 @@ def build():
         self_test_env = dict(env, APPDATA=profile, LOCALAPPDATA=profile,
                              QT_QPA_PLATFORM="windows", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
         self_test_report = Path(profile) / "result.json"
-        result = subprocess.run([app / "PrivacyGuard.exe", "--self-test", f"--self-test-report={self_test_report}"],
+        executable = root / "dist/windows-portable/PrivacyGuard/PrivacyGuard.exe"
+        result = subprocess.run([executable, "--self-test", f"--self-test-report={self_test_report}"],
                                 cwd=root, env=self_test_env, timeout=180, check=False)
         if not self_test_report.is_file():
             raise RuntimeError(f"Frozen self-test stopped before recording results (exit {result.returncode})")

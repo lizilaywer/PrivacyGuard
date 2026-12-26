@@ -23,6 +23,10 @@ windows_dir = os.path.dirname(current_dir)              # packaging/windows
 packaging_dir = os.path.dirname(windows_dir)            # packaging
 project_root = os.path.dirname(packaging_dir)           # PrivacyApp (项目根目录)
 
+sys.path.insert(0, os.path.join(project_root, "scripts"))
+from release_inventory import runtime_assets
+sys.path.pop(0)
+
 block_cipher = None
 
 # 收集 onnxruntime 所有文件（修复 DLL 加载失败）
@@ -254,8 +258,7 @@ a = Analysis(
         (os.path.join(project_root, 'config.json.template'), '.'),
         # cp114: 版本文件（main.py:read_app_version 从 __file__ 同级读取，打包后需在 bundle 根目录）
         (os.path.join(project_root, 'version.txt'), '.'),
-        # 包含 assets 目录（二维码图片等）
-        (os.path.join(project_root, 'assets'), 'assets'),
+        *runtime_assets(project_root),
     ] + _config_datas + onnx_datas + rapid_datas + numpy_datas + numpy_compat_datas + bs4_datas + msoff_datas + rapidocr_dep_datas + yaml_datas + antlr4_datas + mammoth_datas + psutil_datas + tqdm_datas + cobble_datas + copy_metadata('numpy'),  # 注意：不要包含 privacyguard_datas_all！
     hiddenimports=[
         # PyQt6

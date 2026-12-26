@@ -6,6 +6,7 @@
 
 """Shared, build-time-only checks for the two portable distributions."""
 
+import base64
 import hashlib
 from importlib import metadata
 from pathlib import Path
@@ -13,15 +14,47 @@ import platform
 import re
 
 
-def private_input(path, *, allow_docx_template=False):
-    """Only python-docx's original default template belongs in a release."""
+_STANDARD_DATA = {
+    "docx/templates/default.docx": "python-docx",
+    "certifi/cacert.pem": "certifi",
+}
+
+
+def _installed_resource(path, relative):
+    """Require the wheel RECORD digest, the installed file and the packaged bytes to agree."""
+    try:
+        package = metadata.distribution(_STANDARD_DATA[relative])
+        stored = next(f for f in package.files or () if f.as_posix() == relative)
+        original = package.locate_file(stored)
+        if (
+            not stored.hash
+            or stored.hash.mode != "sha256"
+            or not original.is_file()
+            or path.is_symlink()
+            or original.is_symlink()
+            or path.stat().st_size != original.stat().st_size
+        ):
+            return False
+        with path.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").digest()
+        with original.open("rb") as handle:
+            if digest != hashlib.file_digest(handle, "sha256").digest():
+                return False
+        return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=") == stored.hash.value
+    except (metadata.PackageNotFoundError, OSError, StopIteration, ValueError):
+        return False
+
+
+def private_input(path, *, bundle_resources=None):
+    """Permit two vendor resources only in their exact installed bundle locations."""
     path = Path(path)
     name = path.name.casefold()
-    if allow_docx_template and path.parts[-3:] == ("docx", "templates", "default.docx"):
-        original = metadata.distribution("python-docx").locate_file("docx/templates/default.docx")
-        if original.is_file() and original.stat().st_size == path.stat().st_size:
-            return hashlib.sha256(original.read_bytes()).digest() != hashlib.sha256(path.read_bytes()).digest()
-        return True
+    if bundle_resources is not None and name in {"cacert.pem", "default.docx"}:
+        try:
+            relative = path.relative_to(bundle_resources).as_posix()
+        except ValueError:
+            return True
+        return relative not in _STANDARD_DATA or not _installed_resource(path, relative)
     if name == "config.json.template":
         return False
     return (
@@ -48,6 +81,31 @@ def private_input(path, *, allow_docx_template=False):
     )
 
 
+def runtime_assets(root):
+    """PyInstaller inputs for the UI only. Exclude website captures and design sources."""
+    root = Path(root).resolve()
+    assets = root / "assets"
+    paths = [
+        assets / name
+        for name in (
+            "check_white.svg",
+            "wx_qrcode.png",
+            "donate_qrcode.png",
+            "js/word_preview_interactive.js",
+            "logo/export/256/logo_default_256.png",
+        )
+    ]
+    for group in ("branding/v38", "icons"):
+        icons = sorted((assets / group).glob("*.svg"))
+        if not icons:
+            raise ValueError(f"Missing application icons: {group}")
+        paths.extend(icons)
+    for path in paths:
+        if path.is_symlink() or not path.is_file() or path.resolve() != path:
+            raise ValueError(f"Missing or unsafe UI resource: {path.relative_to(root)}")
+    return [(str(p), p.relative_to(root).parent.as_posix()) for p in paths]
+
+
 def build_inventory(root):
     """Collect versions only. Never include absolute paths or local package URLs."""
     from packaging.requirements import Requirement
@@ -69,7 +127,7 @@ def build_inventory(root):
             versions[requirement.name] = current
             if current is None or current not in requirement.specifier:
                 differing.append(requirement.name)
-    for name in ("pip", "pyinstaller-hooks-contrib"):
+    for name in ("pip", "pyinstaller-hooks-contrib", "certifi"):
         try:
             versions[name] = metadata.version(name)
         except metadata.PackageNotFoundError:

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from scripts.create_windows_buildkit import ROOT_FILES, collect_files
-from scripts.release_inventory import private_input, build_inventory
+from scripts.release_inventory import private_input, build_inventory, runtime_assets
 
 
 class ReleaseInputs(TestCase):
@@ -65,10 +65,49 @@ class ReleaseInputs(TestCase):
             original = distribution("python-docx").locate_file("docx/templates/default.docx")
             path.write_bytes(original.read_bytes())
             self.assertTrue(private_input(path))
-            self.assertFalse(private_input(path, allow_docx_template=True))
+            self.assertFalse(private_input(path, bundle_resources=Path(tmp)))
             raw = path.read_bytes()
             path.write_bytes(b"!" + raw[1:])
-            self.assertTrue(private_input(path, allow_docx_template=True))
+            self.assertTrue(private_input(path, bundle_resources=Path(tmp)))
+
+    def test_only_wheel_certificate_bundle_can_ship(self):
+        from importlib.metadata import PackageNotFoundError
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "certifi/cacert.pem"
+            path.parent.mkdir()
+            path.write_bytes(b"unverified")
+            self.assertTrue(private_input(path, bundle_resources=root))
+            try:
+                original = distribution("certifi").locate_file("certifi/cacert.pem")
+            except PackageNotFoundError:
+                return
+            path.write_bytes(original.read_bytes())
+            self.assertTrue(private_input(path))
+            self.assertFalse(private_input(path, bundle_resources=root))
+            self.assertTrue(private_input(path, bundle_resources=root.parent))
+            other = path.with_name("private.pem")
+            other.write_bytes(path.read_bytes())
+            self.assertTrue(private_input(other, bundle_resources=root))
+            path.write_bytes(b"!" + path.read_bytes()[1:])
+            self.assertTrue(private_input(path, bundle_resources=root))
+
+    def test_runtime_resources_include_controls_without_website_or_marketing(self):
+        root = Path(__file__).resolve().parents[2]
+        names = {(Path(dest) / Path(path).name).as_posix() for path, dest in runtime_assets(root)}
+        for expected in (
+            "assets/js/word_preview_interactive.js",
+            "assets/icons/undo.svg",
+            "assets/donate_qrcode.png",
+            "assets/wx_qrcode.png",
+            "assets/branding/v38/privacyguard_logo_mark.svg",
+            "assets/logo/export/256/logo_default_256.png",
+        ):
+            self.assertIn(expected, names)
+        self.assertFalse(any("showcase" in s or "marketing" in s or s.endswith(".py") for s in names))
+        for spec in ("macos/config/PrivacyGuard.spec", "windows/config/PrivacyGuard_windows.spec"):
+            self.assertIn("*runtime_assets(project_root)", (root / "packaging" / spec).read_text(encoding="utf8"))
 
     def test_packaging_inventory_has_no_paths_or_private_sources(self):
         with TemporaryDirectory() as tmp:

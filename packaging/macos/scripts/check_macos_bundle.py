@@ -51,7 +51,7 @@ def inspect_bundle(app, expected_version):
             continue
         if not path.is_file():
             continue
-        if private_input(path, allow_docx_template=True):
+        if private_input(path, bundle_resources=app / "Contents/Resources"):
             errors.append(f"Private runtime data in bundle: {path.relative_to(app)}")
         with path.open("rb") as handle:
             magic = handle.read(4)

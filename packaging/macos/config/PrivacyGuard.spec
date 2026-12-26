@@ -19,6 +19,10 @@ macos_dir = os.path.dirname(current_dir)               # packaging/macos
 packaging_dir = os.path.dirname(macos_dir)             # packaging
 project_root = os.path.dirname(packaging_dir)          # PrivacyApp (项目根目录)
 
+sys.path.insert(0, os.path.join(project_root, "scripts"))
+from release_inventory import runtime_assets
+sys.path.pop(0)
+
 block_cipher = None
 version_file = os.path.join(project_root, 'version.txt')
 with open(version_file, 'r', encoding='utf-8') as fh:
@@ -128,8 +132,7 @@ a = Analysis(
         # 许可证与署名条款：GPL 要求分发时附带许可证全文，NOTICE 是随代码的附加条款
         (os.path.join(project_root, 'LICENSE'), '.'),
         (os.path.join(project_root, 'NOTICE'), '.'),
-        # 包含 assets 目录（二维码图片等）
-        (os.path.join(project_root, 'assets'), 'assets'),
+        *runtime_assets(project_root),
     ] + _config_datas + onnx_datas + rapid_datas + bs4_datas + soupsieve_datas + lxml_datas + numpy_datas + numpy_compat_datas + msoff_datas + rapidocr_dep_datas + yaml_datas + antlr4_datas + mammoth_datas + psutil_datas + tqdm_datas + cobble_datas,
     hiddenimports=[
         # PyQt6 相关
