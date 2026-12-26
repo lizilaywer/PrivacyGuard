@@ -1,6 +1,6 @@
 # PrivacyGuard Windows 打包指南
 
-当前版本：**40.2.5**，唯一版本源为根目录 `version.txt`。更新：2026-10-25。
+2026-12-26 更新，适用于 **v40.4.0 候选版**。版本由根目录 `version.txt` 决定。
 
 ## 一键构建便携版
 
@@ -23,9 +23,9 @@ packaging\windows\scripts\build_complete.bat
 
 ```text
 dist/windows-portable/PrivacyGuard/PrivacyGuard.exe
-releases/windows/PrivacyGuard-v40.2.5-Windows-Portable.zip
-releases/windows/PrivacyGuard-v40.2.5-Windows-Portable.zip.sha256
-releases/windows/PrivacyGuard-v40.2.5-Windows-Portable.validation.json
+releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.zip
+releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.zip.sha256
+releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.validation.json
 ```
 
 必须把整个 ZIP 分发给用户，不可单独分发 EXE。解压后运行 `PrivacyGuard.exe`
@@ -50,13 +50,10 @@ releases/windows/PrivacyGuard-v40.2.5-Windows-Portable.validation.json
 
 ## 干净构建资料包
 
-`scripts/create_windows_buildkit.py` 从显式清单生成源码资料包，包含当前未提交的源码修复，
-不使用可能漏掉修复的 `git archive HEAD`。排除虚拟环境、私人配置、PDF/Word 样本、
-日志、会话草稿和历史产物。包内 `BUILD_INPUTS.json` 记录每个输入的 SHA256。
+用 `scripts/create_windows_buildkit.py` 生成构建资料包。仅收录需要的脚本、源码、测试和资源，含 `LICENSE`、`NOTICE` 和 `tests/integration`，`BUILD_INPUTS.json` 记录每个输入的 SHA256。构建前用干净检出，建议解压到短路径。
 
-此资料包不是 Windows 成品；必须在 Windows 本机执行构建。macOS 无法用 PyInstaller
-交叉构建 Windows EXE。2026-10-25 当前开发机仅验证了脚本单测、输入完整性和干净解压回归，
-**未执行 Windows 原生 PyInstaller 构建，未宣称 Windows 成品已验证**。
+Windows 便携版需要本机或 CI 的 Windows x64 环境。候选版已在 Windows 上从解压的构建资料包完成过 PyInstaller、离线自检及 ZIP 校验。最终成品仍须逐份核对摘要和对应源码提交。
+打包时 `scripts/release_inventory.py` 核验运行时资源和第三方模板。发布目录不得含用户设置、日志、草稿、样本和展示截图。不要把验证报告以外的测试输出一起发布。
 
 说明入口：`WINDOWS_BUILD_README.md`。可选输入校验：
 

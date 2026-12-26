@@ -1,5 +1,13 @@
 # Agent Context — 背景与历史（从 AGENTS.md 外移）
 
+## v40.4.0 候选版增量（2026-12-26）
+
+- 本次按 [独立审查](INDEPENDENT_AUDIT_20261226.md) 分阶段整改，操作与边界见 [实测结果](REMEDIATION_RESULTS_20261226.md)。
+- PDF 通过 `PdfOwner` 访问工作台文档。异步结果绑定当前版本，结构变化由 `PageEdit`、`pdf_workspace` 和 `scan_state` 协作，避免旧定位或未验证快照落回当前页。
+- `pdf_hits` 将一次决定与多处矩形分开。待确认项不参与有效写出，范围合并只允许扩大保护，替换冲突提示用户。编辑、排除、撤销和恢复必须核对两处。OCR 以 `line_wrap`、`wrapped_search` 和 `ink_alignment` 对齐文字行。默认不启用字符候选。
+- `word_bridge`、`word_layout` 与 `word_wrap` 共用 XML 来源位置。预览标记仅用于副本。导出重开并检查目标。图片仍需人工复核。
+- 下方内容按各自版本追溯。当前结构以 [ARCHITECTURE.md](../../ARCHITECTURE.md) 为准。
+
 本文件承载根 AGENTS.md 外移的背景区块：完整能力清单、运行时数据结构、
 检查点历史。按需查阅；关键安全约束仍保留在根 AGENTS.md。
 

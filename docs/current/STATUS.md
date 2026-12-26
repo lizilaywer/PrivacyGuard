@@ -1,5 +1,13 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## v40.4.0 候选版 · 2026-12-26
+
+- 开发分支 `codex/redaction-integrity`。本轮候选与已发布的 v40.3.7 分开。未替换任何现有下载，不分发 v40.2.3 Windows 包。
+- [整改结果、测试范围和限制](REMEDIATION_RESULTS_20261226.md) · [操作手册](../../user-guides/用户使用手册.md) · [整改前的原始审查](INDEPENDENT_AUDIT_20261226.md)
+- 输入完整关键词可定位 PDF 同栏相邻两行中的姓名，复核确认后两个位置一起遮，替换文字只写一次。保留原入口和默认模型。修复页面修改后旧结果错位、规则重叠、草稿、裁边、Word 位置及批量状态、放大后右侧看不到等问题。
+- Windows 两套环境各运行 1,012 项回归，1,009 通过、3 跳过。独立环境另复跑界面集成 29 项和离线自检 17 项。前者已作为默认回归的一项，结果不叠加。Windows 已验证从构建资料包生成便携版的流程。
+- 当前提交的双平台结果以 [GitHub Actions 对应运行](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml?query=branch%3Acodex%2Fredaction-integrity) 的提交号为准。未做 Intel Mac、Apple 公证或全系统版本实机验收。
+
 ## 文档治理与多 AI 协作规程（2026-12-12，版本号不变）
 
 - 新增 `docs/AI_COLLABORATION.md`：多 AI / 多机协作规程（会话读取顺序、文件存放与命名、修改准则、文档同步矩阵、交接模板、分支模型与跨平台坑）。

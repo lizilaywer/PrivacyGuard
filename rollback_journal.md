@@ -1,5 +1,11 @@
 # Rollback Journal - Word Batch Replace Iteration
 
+## 2026-12-26 · v40.4.0 候选版
+
+- 变更前为 `codex/github-publication` 的 `867f43a`。审查记录 `558b1c9`。本次代码仅在 `codex/redaction-integrity` 分阶段提交，无正式标签。
+- 关键节点依次为 `ac70ed7` 工作台和草稿、`ed5eeec` 跨行、`f6d7643` PDF 写出、`35cb9a4` Word、`94dd2d4` 文档线程归属、`4cd030f` 冲突检查、`17cff10` 便携构建、`ed435b1` 页面事务、`ce00e1e` 小字定位和 `1545d5f` 预览。
+- 回溯时从目标提交另外建立工作副本，使用对应版本的环境和新测试目录。避免跨版本混用草稿或覆盖用户配置。先跑默认回归、导航和离线自检，用合成输入做导出比对，再决定需要回退的完整变更。不要把未复核的导出物当作备份。
+
 ## 2026-10-24 v40.2.5 审计/便携构建
 
 - 修改前源码：`backups/pre_macos_audit_20261024.tar.gz`；包含 main.py、privacyguard、测试、打包及关键状态文件。

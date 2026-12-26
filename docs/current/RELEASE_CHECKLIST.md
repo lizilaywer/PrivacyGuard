@@ -2,6 +2,8 @@
 
 cp89(D5): 每次定版（vX.Y.Z）按序执行，防漏步。
 
+v40.4.0 候选版使用独立分支，提交以 `verify-portable:` 开头时触发两端构建，保留验证产物 7 天，不自动发布、打标签或替换旧下载。下列定版操作留到正式发布阶段。见[本轮复验](REMEDIATION_RESULTS_20261226.md)。
+
 ## 1. 回归锁基线
 
 ```powershell
@@ -57,7 +59,14 @@ git tag vX.Y.Z                  # cp89 起每次定版打 tag（回滚锚点）
 - 未推送远程（用户说 push 才 push）
 - `docs/current/HANDOFF.md` 已记录发布后的现场（HEAD、标签、未验证项）
 
-## macOS 便携门禁（v40.2.5）
+## Windows 和 macOS 便携检查
+
+- Windows 从干净源码或已校验的资料包运行 `packaging/windows/scripts/build_portable.py`，核对版本、x64 二进制、依赖版本、许可、私有数据、冻结自检、CRC 和 SHA256。解压完整目录后再次启动自检。
+- 两端运行 `python main.py --self-test`、`python -m unittest tests.integration.test_pdf_navigation_gui`。回归内已嵌入集成子进程，请不要把两套用例数直接相加。
+- 对照上传的 ZIP 和本地校验文件。确认只包含运行所需的图标、交互脚本、模板等，核对 `LICENSE`、`NOTICE` 和源码地址。
+- 交付前用虚构姓名实测跨行确认、取消、邻字、Word 图片提示、导出和重开。
+
+### macOS 便携门禁
 
 - 使用 `build_portable.sh` 的独立解释器，不能靠失效 activate 回退宿主 Python。
 - 全包 Mach-O minOS <= Info.plist 声明，且无 /opt/homebrew、/Users 等外部私有绝对依赖。

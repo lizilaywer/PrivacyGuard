@@ -9,7 +9,7 @@
 Built by a practicing lawyer in China, with AI assistance, for everyday document workflows.
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-40.3.7-167d89)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/source-40.4.0-167d89)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 [Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
@@ -22,7 +22,15 @@ Sharing case materials, preparing training documents, and using AI assistance of
 
 ## See it in action
 
-Screenshots show v40.2.5 running from source on Windows with entirely fictional documents. On-screen masks are editing previews; export and inspect the resulting file before sharing.
+### Review a name split across two PDF lines
+
+In the **v40.4.0 source candidate**, enter `顾予宁|某甲` as a custom keyword and run the scan. In the review panel, inspect both highlighted fragments, then confirm once to mask both and print a single replacement. The similar name 顾予安 stays untouched. This Windows screenshot uses fictional content.
+
+![Wrapped name and its two review regions in a fictional hearing record](assets/showcase/wrapped-review-v40.4.png)
+
+Pending PDF matches remain unmasked until confirmed. Inspect columns, tables and page breaks manually. The v40.3.7 portable downloads below predate this feature. [Test scope and remaining limitations, in Chinese](docs/current/REMEDIATION_RESULTS_20261226.md).
+
+The following screenshots show v40.2.5 running from source on Windows with entirely fictional documents. On-screen masks are editing previews; export and inspect the resulting file before sharing.
 
 ![Home](assets/showcase/home.png)
 
@@ -38,7 +46,7 @@ Screenshots show v40.2.5 running from source on Windows with entirely fictional 
 - **Rules:** phone numbers, identifiers, email addresses, bank cards, and other patterns; selected identifiers receive checksum validation. Chinese title-anchored name rules are optional and disabled by default. Seal/signature-fingerprint candidate detection needs review.
 - **PDF organization:** page grids, rotation, insertion/deletion, vertical extraction/cropping, bookmarks and bookmark-title replacement.
 - **PDF protection:** password-protected input and optional AES-256 open/edit passwords on export.
-- **Word:** exact/regex replacement, manual marking, side-by-side preview, top-level tables, and header/footer variants. Batch mode applies one shared rule set to multiple files.
+- **Word** supports exact and regex replacements, manual review, side-by-side previews, soft breaks within a paragraph, nested tables and headers/footers. Use shared or per-file rules in batch mode. Files without enabled rules are reported separately.
 - **Utilities:** images to PDF, document search, recovery drafts, and trace cleanup.
 
 ## Get started
@@ -80,21 +88,21 @@ Prefer `.docx`. Legacy `.doc` requires external conversion tools, with environme
 3. Review every page, headers/footers, and bookmarks.
 4. Export a new file, reopen it, and inspect the result.
 
-PDF extraction does **not** automatically apply the source workbench masks. Reopen extracted results and redact them separately.
+Extracted PDFs contain source content without the current masks or output passwords. Reopen the extracted file and apply redaction and password settings separately.
 
 ## Known limitations
 
 - Word scan/write/batch now share a content map covering hyperlink text/targets, nested tables, notes, textboxes, comments, revision/hidden/field text and properties. Arbitrary Office extensions, image pixels, embedded objects/macros, data bindings and external resources still need separate review. Word export does not re-encrypt the document.
 - PDF export explicitly offers layout preservation, supported hidden-component cleanup and pixel-only reconstruction. Complex cleanup is blocked; pixel output loses selectable text, bookmarks, form values and signatures. It cannot detect unselected sensitive content.
 - Mixed-page search now inspects image blocks and binds its bounded session cache to document/model versions. Optional width/digit-separator search and current-page OCR/QR inspection produce manual candidates, not automatic clearance.
-- Recovery snapshots and decrypted temporary files can contain original content. They are permission-restricted, not encrypted.
+- Drafts, undo snapshots and decrypted working files may contain original content. Protected PDF structural snapshots retain encryption. Protect the local profile and review temporary files when finished.
 - OCR and rule detection can miss or incorrectly mark content. Chinese name rules are not general-purpose NER. Word replacement regex uses a bounded subprocess; other legacy custom scan regex is outside that protection. Default OCR models/dependencies remain unchanged.
 
 Version 40.3 adds a collapsible position-scoped review panel with undo/local drafts, bounded JSON templates, explicit per-file plans and optional exact-term numbering. [Validation and package status](docs/current/UPGRADE_COMPLETION_20261119.md) distinguish source checks, native package checks and remaining limitations.
 
 ![Version 40.3 review panel with fictional content](assets/showcase/review-v40.3.png)
 
-See the [repository review](docs/current/REPOSITORY_AUDIT_20261102.md) and [release audit](docs/current/RELEASE_AUDIT_20261024.md) for evidence and priorities. This is an assisted redaction tool, not a guarantee of anonymization.
+See the [pre-upgrade review](docs/current/INDEPENDENT_AUDIT_20261226.md) and [validation results](docs/current/REMEDIATION_RESULTS_20261226.md) for test coverage and remaining risks. Always check the final document before sharing.
 
 ## Development and contribution
 
@@ -107,7 +115,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-Verified on Windows, 2026-11-02: **741 discovered, 738 passed, 3 skipped**; lint, dependency consistency, and native offline smoke checks passed. These counts do not measure detection accuracy. See the review for scope and skip reasons.
+The Windows v40.4.0 candidate ran **1,012 regression tests with 1,009 passes and 3 skips**. We also reran 29 desktop integration tests and 17 built-in self-checks. These suites overlap and do not measure detection accuracy.
 
 Contributions to Word XML coverage, PDF sanitization, platform testing, docs, and synthetic fixtures are welcome. Please never attach private documents or passwords to public issues. Read [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 

@@ -11,8 +11,8 @@
 
 ## 当前打包发布基线
 
-- 当前应用版本：`v40.2.5`
-- 版本标识：`40.2.5`
+- 当前应用版本：`v40.4.0`
+- 版本标识：`40.4.0`
 - 版本唯一来源：项目根目录 `version.txt`
 
 ---
@@ -50,7 +50,7 @@
 
 首次可双击根目录 `BUILD_WINDOWS_PORTABLE.bat`，要求 Windows Python 3.11 x64。
 Windows 便携中间产物：`dist/windows-portable/PrivacyGuard`；旧安装器仍使用 `dist/PrivacyGuard`，不能混用。
-2026-10-25 本机为 Mac，只生成 `Windows-BuildKit.zip` 源码资料包；尚未执行 Windows 原生构建。
+BuildKit 只提供构建输入。两端分别在原生环境构建，验收范围见[候选版复验记录](../docs/current/REMEDIATION_RESULTS_20261226.md)。
 
 ```cmd
 packaging\windows\scripts\build_complete.bat
@@ -103,4 +103,4 @@ packaging/
 3. **消除三处冗余的 privacyguard 子模块硬编码清单**：改用 `collect_submodules` 自动发现（48 子模块），保留单点硬编码回退。
 4. **清理失效文件**：`diagnostic.spec`（引用已删除的 `_ocr_diagnostic.py`）、`windows/archive/`（过时 v2 spec + 2026-02 DLL 排查记录）、所有 `__pycache__`、`.DS_Store`。
 
-最后同步：2026-08-04（cp119）
+上节为 2026-08-04 的 cp119 记录。当前索引于 2026-12-26 更新。

@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新：2026-12-12 ｜ 基线：v40.3.7
+最后更新：2026-12-26 ｜ 基线：v40.4.0
 
 ---
 
@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 97 个 .py / 20,723 行（as of v40.3.7）
+privacyguard/                    # 116 个 .py / 24,466 行（as of v40.4.0）
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
@@ -46,6 +46,7 @@ privacyguard/                    # 97 个 .py / 20,723 行（as of v40.3.7）
 │   ├── rapidocr.py              # RapidOCR 引擎（懒加载）
 │   ├── model_paths.py           # 本地模型路径
 │   ├── text_pdf.py              # 文本型 PDF 命中 + 校验位
+│   ├── line_wrap.py / wrapped_search.py / ink_alignment.py
 │   ├── mixed_pdf.py             # 混合 PDF
 │   ├── person_name.py           # 称谓锚定人名（纯规则）
 │   ├── seal_detection.py        # 印章
@@ -56,6 +57,7 @@ privacyguard/                    # 97 个 .py / 20,723 行（as of v40.3.7）
 │   └── __init__.py
 ├── ui/
 │   ├── widgets.py               # SinglePageCanvas / PdfPreviewScrollArea / 取色
+│   ├── pdf_preview.py / review_preview.py / word_bridge.py
 │   ├── office_style.py          # 补充弹窗共享样式
 │   ├── word_preview_resources.py# Word 预览私有 scheme 与请求拦截
 │   ├── dialogs/                 # 13 个 Dialog 模块
@@ -68,7 +70,10 @@ privacyguard/                    # 97 个 .py / 20,723 行（as of v40.3.7）
 │   ├── helpers_word_preview.py  # Word 预览
 │   ├── helpers_ui.py            # 无 Qt 的 UI 计算
 │   ├── helpers_bookmark.py      # 书签转换
-│   ├── word_parts.py / word_crypto.py
+│   ├── word_parts.py / word_crypto.py / word_layout.py / word_wrap.py
+│   ├── pdf_owner.py / pdf_workspace.py / pdf_page_edit.py / pdf_hits.py
+│   ├── pdf_bounds.py / pdf_redaction.py / pdf_text_integrity.py
+│   ├── image_import.py / config_recovery.py / scan_state.py / text_ranges.py
 │   ├── pdf_inventory.py / pdf_sanitize.py / pdf_structure.py / pdf_regions.py / pdf_navigation.py
 │   ├── export_transaction.py / export_validation.py
 │   ├── review_decisions.py / text_candidates.py / literal_keywords.py / rule_templates.py
@@ -173,11 +178,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.3.7）
+## 当前版本信息（as of v40.4.0）
 
-- **版本**：v40.3.7（`version.txt` 为唯一来源）
-- **运行时**：Python 3.11 x64（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：10,259 行
-- **`privacyguard/`**：97 个文件 / 20,723 行
-- **测试**：`tests/unit` 908 项（70 文件）、`tests/integration` 16 项、
-  `tests/legacy` 34 项（不参与 discover）
+- **版本**：v40.4.0（`version.txt` 为唯一来源）
+- **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
+- **`main.py`**：10,066 行
+- **`privacyguard/`**：116 个 Python 文件 / 24,466 行
+- **测试**：`tests/unit` 1,012 项（83 个 `test_*.py`），其中一项会调用 29 项导航集成测试。`tests/legacy` 不参与 discover。

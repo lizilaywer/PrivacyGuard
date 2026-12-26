@@ -5,7 +5,7 @@
 > 多人 / 多机 / AI 接力前，先读 [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)
 > 与 [docs/current/HANDOFF.md](docs/current/HANDOFF.md)。
 
-最后更新：2026-12-12 ｜ 当前基线：v40.3.7 ｜ Windows 回归：908（905 passed + 3 skipped，2026-12-11）；详见 [当前状态](docs/current/STATUS.md)。
+当前开发基线为 v40.4.0 候选版。2026-12-26 Windows 回归 1,012 项，1,009 通过，3 跳过。集成组 29 项由一个回归测试在独立进程执行。参见[当前状态](docs/current/STATUS.md)和[整改与复验记录](docs/current/REMEDIATION_RESULTS_20261226.md)。
 
 ---
 

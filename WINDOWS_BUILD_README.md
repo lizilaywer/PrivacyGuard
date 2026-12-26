@@ -1,6 +1,6 @@
 # Windows 便携版一键构建
 
-版本：40.2.5。此资料包是完整构建输入，不是已经编译的 Windows 应用。
+v40.4.0 候选版。此资料包包含构建所需的源码、测试、配置模板和许可文件。运行应用请使用构建后的便携 ZIP。
 
 ## 你只需这样做
 
@@ -16,9 +16,9 @@
 ## 成品在哪里
 
 ```text
-releases\windows\PrivacyGuard-v40.2.5-Windows-Portable.zip
-releases\windows\PrivacyGuard-v40.2.5-Windows-Portable.zip.sha256
-releases\windows\PrivacyGuard-v40.2.5-Windows-Portable.validation.json
+releases\windows\PrivacyGuard-v40.4.0-Windows-Portable.zip
+releases\windows\PrivacyGuard-v40.4.0-Windows-Portable.zip.sha256
+releases\windows\PrivacyGuard-v40.4.0-Windows-Portable.validation.json
 ```
 
 便携 ZIP 解压后运行 `PrivacyGuard\PrivacyGuard.exe`，也可运行同目录的 `launcher_wrapper.bat`。必须保留整个 `PrivacyGuard` 文件夹，包括 `_internal`，不能只拷一个 EXE。
@@ -27,6 +27,7 @@ releases\windows\PrivacyGuard-v40.2.5-Windows-Portable.validation.json
 
 ## 遇到错误
 
+- 如果提示路径太长，请把完整资料包解压到短路径后重试，保留文件夹层级。
 - 看到 `[ERROR]` 就表示本次构建未通过，不要分发中间目录中的 EXE。保留窗口中**最早出现的错误**反馈排查。
 - 如果提示旧 `venv_win` 无效，把旧目录重命名后重新运行。脚本不会擅自删除旧环境。
 - 如果缺少 VC++ 运行库，安装 x64 版后重试。
@@ -52,5 +53,5 @@ venv_win\Scripts\python.exe scripts\create_windows_buildkit.py --verify .
 生成成品的 SHA256 可用 PowerShell 核对：
 
 ```powershell
-Get-FileHash .\releases\windows\PrivacyGuard-v40.2.5-Windows-Portable.zip -Algorithm SHA256
+Get-FileHash .\releases\windows\PrivacyGuard-v40.4.0-Windows-Portable.zip -Algorithm SHA256
 ```
