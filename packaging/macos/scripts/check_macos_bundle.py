@@ -9,10 +9,14 @@
 import argparse
 import json
 import plistlib
+import sys
 from pathlib import Path
 
 from macholib.MachO import MachO
 from macholib.mach_o import LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from release_inventory import build_inventory, private_input  # noqa: E402
 
 
 def version_tuple(value):
@@ -34,7 +38,7 @@ def inspect_bundle(app, expected_version):
                 # GPL 要求分发时附带许可证全文；NOTICE 是随代码的署名条款
                 "Contents/Resources/LICENSE", "Contents/Resources/NOTICE")
     for rel in required:
-        if not (app / rel).is_file():
+        if not (app / rel).is_file() or not (app / rel).stat().st_size:
             errors.append(f"Missing resource: {rel}")
     actual_version = app / "Contents/Resources/version.txt"
     if actual_version.exists() and actual_version.read_text().strip() != expected_version:
@@ -47,7 +51,7 @@ def inspect_bundle(app, expected_version):
             continue
         if not path.is_file():
             continue
-        if path.name in {"config.json", ".env"} or path.suffix in {".pgdraft", ".pdfsnap", ".log"}:
+        if private_input(path, allow_docx_template=True):
             errors.append(f"Private runtime data in bundle: {path.relative_to(app)}")
         with path.open("rb") as handle:
             magic = handle.read(4)
@@ -71,7 +75,7 @@ def inspect_bundle(app, expected_version):
             errors.append(f"Requires {min_os}, exceeds plist {declared}: {path.relative_to(app)}")
         binaries.append({"path": str(path.relative_to(app)), "min_os": list(min_os)})
     for name in ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx", "ch_ppocr_mobile_v2.0_cls_mobile.onnx"):
-        if not any(app.rglob(name)):
+        if not any(p.is_file() and p.stat().st_size for p in app.rglob(name)):
             errors.append(f"Missing offline model: {name}")
     return {"version": expected_version, "declared_min_os": list(declared),
             "architecture": "arm64", "binary_count": len(binaries),
@@ -86,6 +90,7 @@ if __name__ == "__main__":
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
     report = inspect_bundle(args.app, args.version)
+    report["environment"] = build_inventory(Path(__file__).resolve().parents[3])
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "binaries"}, indent=2))
     raise SystemExit(bool(report["errors"]))

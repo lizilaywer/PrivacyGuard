@@ -86,7 +86,89 @@ def _verify_preview_navigation(window):
     window.fit_page()
 
 
-def _verify_scan_completion(window, root, word_path, sample_image):
+def _verify_wrapped_exports(window, root, run_scan, checks):
+    """Exercise real UI commands in both source and frozen programs."""
+    import secrets
+    import fitz
+    from docx import Document
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    from privacyguard.report import summarize_page_data
+    from privacyguard.utils.review_decisions import pdf_review_rows
+
+    def save(path):
+        choice = "PDF Files (*.pdf)" if path.suffix == ".pdf" else "Word (*.docx)"
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), choice)),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+            window.save_pdf()
+        if not path.is_file():
+            raise AssertionError("Wrapped text export was not published")
+
+    source = root / "wrapped-source.pdf"
+    with fitz.open() as body, fitz.open() as original:
+        page = body.new_page(width=420, height=170)
+        for index, line in enumerate(("本案委托人及其代理人共同确认，原告刘德",
+                                      "华，已按约定将材料提交到本院。",
+                                      "其他人刘德明、刘德凯和中华路应保留。")):
+            page.insert_text((27, 40 + 30 * index), line, fontname="china-s", fontsize=17)
+        parent = original.new_page(width=420, height=170)
+        parent.show_pdf_page(parent.rect, body, 0)
+        parent.set_rotation(90)
+        original.save(source)
+    before = source.read_bytes()
+    window._handle_dropped_files([str(source)])
+    window.active_rules = []
+    window.custom_keywords = ""
+    window.custom_keyword_rules = [{"enabled": True, "find": "刘德华", "replace": "甲"}]
+    run_scan("Wrapped PDF", window.btn_scan.click)
+    rows = list(pdf_review_rows(0, window.page_data[0]))
+    if (len(rows) != 1 or rows[0]["source"] != "_pending" or len(rows[0]["parts"]) != 2
+            or summarize_page_data(window.page_data)[0]):
+        raise AssertionError("A wrapped name should be a single inert proposal")
+    window.review_decide(rows[0], "confirmed")
+    if summarize_page_data(window.page_data)[0] != 1 or len(window.page_data[0]["ocr"]) != 2:
+        raise AssertionError("Wrapped PDF masks lost their association")
+    window.undo()
+    if not window.page_data[0].get("_pending") or window.page_data[0]["ocr"]:
+        raise AssertionError("Undo did not restore the wrapped proposal")
+    window.redo()
+    password = secrets.token_hex(8)
+    window.pdf_open_password = password
+    window.pdf_edit_password = secrets.token_hex(8)
+    dest = root / "wrapped-export.pdf"
+    save(dest)
+    with fitz.open(dest) as saved:
+        if not saved.needs_pass or saved.authenticate(password) <= 0:
+            raise AssertionError("Wrapped PDF export lost its open password")
+        text = "".join(saved[0].get_text().split())
+        if (saved[0].rotation != 90 or text.count("甲") != 1 or "原告，已按约定" not in text
+                or "刘德明、刘德凯和中华路" not in text or "刘德华" in text
+                or before != source.read_bytes()):
+            raise AssertionError("Wrapped PDF export or source verification failed")
+    checks["wrapped_pdf_review_undo_and_encrypted_export"] = True
+
+    source = root / "wrapped-source.docx"
+    doc = Document()
+    doc.add_table(rows=1, cols=1).cell(0, 0).text = "表内刘德华。"
+    p = doc.add_paragraph("原告刘德")
+    p.add_run().add_break()
+    p.add_run("华，刘德明。")
+    doc.save(source)
+    before = source.read_bytes()
+    window._handle_dropped_files([str(source)])
+    window.active_rules = []
+    window.word_replace_rules = []
+    window.custom_keyword_rules = [{"enabled": True, "find": "刘德华", "replace": "甲"}]
+    run_scan("Wrapped Word", window.btn_scan.click)
+    dest = root / "wrapped-export.docx"
+    save(dest)
+    saved = Document(dest)
+    if (saved.paragraphs[0].text != "原告甲\n，刘德明。" or saved.tables[0].cell(0, 0).text != "表内甲。"
+            or source.read_bytes() != before):
+        raise AssertionError("Wrapped Word output lost the soft break, table or adjacent text")
+    checks["wrapped_word_table_and_soft_break_export"] = True
+
+
+def _verify_scan_completion(window, root, word_path, sample_image, checks):
     import cv2
     import fitz
     from PyQt6.QtCore import QEventLoop, QTimer
@@ -155,6 +237,7 @@ def _verify_scan_completion(window, root, word_path, sample_image):
         run_scan("Word scan", window.btn_scan.click)
         if not any(data["ocr"] for data in window.word_data.values()):
             raise AssertionError("Word scan did not retain replacement matches")
+        _verify_wrapped_exports(window, root, run_scan, checks)
 
 
 def run_self_test(window_factory=None, report_path=None):
@@ -377,7 +460,7 @@ def run_self_test(window_factory=None, report_path=None):
                             deadline.stop()
                             if not success:
                                 raise AssertionError("Application Word image did not render in the native window")
-                            _verify_scan_completion(window, root, path, img)
+                            _verify_scan_completion(window, root, path, img, checks)
                             checks["pdf_preview_navigation"] = True
                             checks["scan_completion_and_export"] = True
                         finally:

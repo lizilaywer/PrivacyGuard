@@ -15,13 +15,20 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+if __package__:
+    from .release_inventory import private_input
+else:
+    from release_inventory import private_input
+
 
 ROOT_FILES = (
     "main.py", "theme.py", "version.txt", "config.json.template",
-    "requirements.txt", "requirements-dev.txt", "LICENSE", "README.md", "README_EN.md",
+    "requirements.txt", "requirements-dev.txt", "LICENSE", "NOTICE", "README.md", "README_EN.md",
     "BUILD_WINDOWS_PORTABLE.bat", "WINDOWS_BUILD_README.md", "ruff.toml",
-    "tests/__init__.py", "scripts/run_regression.ps1", "scripts/create_windows_buildkit.py",
-    "packaging/macos/config/PrivacyGuard.spec",
+    "tests/__init__.py", "tests/integration/test_pdf_navigation_gui.py",
+    "scripts/run_regression.ps1", "scripts/create_windows_buildkit.py",
+    "scripts/license_headers.py", "scripts/release_inventory.py",
+    "packaging/macos/config/PrivacyGuard.spec", "packaging/macos/scripts/check_macos_bundle.py",
     "docs/packaging/windows-packaging-guide.md",
 )
 
@@ -42,10 +49,9 @@ def collect_files(root):
             if suffix is None or path.suffix == suffix:
                 paths.add(path)
     for path in paths:
-        if path.is_symlink() or not path.is_file():
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"Missing or unsafe build input: {path.relative_to(root)}")
-        if path.name == "config.json" or path.suffix.lower() in {
-                ".log", ".pdf", ".docx", ".doc", ".pdfsnap", ".pgdraft"}:
+        if private_input(path):
             raise ValueError(f"Private document/runtime data is not allowed: {path.relative_to(root)}")
     return sorted(paths)
 

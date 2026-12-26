@@ -20,6 +20,9 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from release_inventory import build_inventory, private_input  # noqa: E402
+
 
 def pe_machine(path):
     with Path(path).open("rb") as handle:
@@ -57,7 +60,7 @@ def validate_bundle(app_dir, version):
             continue
         if path.name.lower() in {"icu.dll", "icuin.dll", "icuuc.dll"}:
             errors.append(f"Bundled file shadows Windows system ICU: {path.relative_to(app_dir)}")
-        if path.name == "config.json" or path.suffix in {".log", ".pdfsnap", ".pgdraft"}:
+        if private_input(path, allow_docx_template=True):
             errors.append(f"Private runtime data: {path.relative_to(app_dir)}")
         if path.suffix.lower() in {".exe", ".dll", ".pyd"}:
             try:
@@ -201,6 +204,8 @@ def build():
     if report["errors"]:
         raise RuntimeError("Post-launch validation failed:\n" + "\n".join(report["errors"]))
     archive_bundle(app, destination)
+    report["environment"] = build_inventory(root)
+    report["self_test_checks"] = smoke["checks"]
     release_report = destination.with_suffix(".validation.json")
     release_report.write_text(json.dumps(dict(report, frozen_self_test="passed", onnxruntime=pinned_ort.group(1),
                                               onnx_binaries_sha256=ort_hashes), indent=2), encoding="utf-8")

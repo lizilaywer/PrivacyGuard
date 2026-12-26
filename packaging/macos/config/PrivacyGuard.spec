@@ -144,7 +144,6 @@ a = Analysis(
         'fitz',  # PyMuPDF
         'numpy',
         'numpy.core',
-        'numpy.core._exceptions',
         'numpy.core.multiarray',
         'numpy._core',
         'numpy._core._exceptions',

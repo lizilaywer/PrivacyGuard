@@ -1,0 +1,81 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
+"""Build kit self-containment, portable privacy and reproducibility checks."""
+
+from importlib.metadata import distribution
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+
+from scripts.create_windows_buildkit import ROOT_FILES, collect_files
+from scripts.release_inventory import private_input, build_inventory
+
+
+class ReleaseInputs(TestCase):
+    def test_kit_has_its_license_and_checkers(self):
+        for name in (
+            "NOTICE",
+            "LICENSE",
+            "tests/integration/test_pdf_navigation_gui.py",
+            "scripts/license_headers.py",
+            "scripts/release_inventory.py",
+            "packaging/macos/scripts/check_macos_bundle.py",
+        ):
+            self.assertIn(name, ROOT_FILES)
+            self.assertTrue((Path(__file__).resolve().parents[2] / name).is_file())
+
+    def test_local_runtime_files_do_not_go_in_build_inputs(self):
+        for name in (
+            "draft.pgdraft.json",
+            "word.pgreview.json",
+            "app.log.2",
+            "temp.pdfsnap",
+            "config.json.invalid",
+            "config.json.bak",
+            "document.DOCX",
+            "statement.PDF",
+            "private.env.bak",
+            "pgundo_001.bin",
+            ".env",
+            "secret.key",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(private_input(Path(name)))
+        self.assertFalse(private_input(Path("config.json.template")))
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ROOT_FILES:
+                path = root / name
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.write_text("ok", encoding="utf-8")
+            (root / "assets").mkdir()
+            self.assertTrue(collect_files(root))
+            (root / "assets/p.pgdraft.json").write_bytes(b"local")
+            with self.assertRaises(ValueError):
+                collect_files(root)
+
+    def test_only_pristine_default_template_is_allowed(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "docx/templates/default.docx"
+            path.parent.mkdir(parents=True)
+            original = distribution("python-docx").locate_file("docx/templates/default.docx")
+            path.write_bytes(original.read_bytes())
+            self.assertTrue(private_input(path))
+            self.assertFalse(private_input(path, allow_docx_template=True))
+            raw = path.read_bytes()
+            path.write_bytes(b"!" + raw[1:])
+            self.assertTrue(private_input(path, allow_docx_template=True))
+
+    def test_packaging_inventory_has_no_paths_or_private_sources(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "requirements.txt").write_text("pillow==0.0.1\n", encoding="utf-8")
+            (root / "requirements-dev.txt").write_text("package-not-installed-for-pg==1\n", encoding="utf-8")
+            report = build_inventory(root)
+            self.assertNotIn(str(root), str(report))
+            self.assertIn("python", report)
+            self.assertEqual(report["mismatches"], ["pillow", "package-not-installed-for-pg"])
