@@ -66,7 +66,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QTextBrowser, QLineEdit, QListWidget, QListWidgetItem,
                              QAbstractItemView, QTableWidget, QMenu,
                              QTableWidgetItem, QHeaderView)
-from PyQt6.QtGui import QPixmap, QImage, QColor, QCursor, QIcon, QDesktopServices, QFont, QShortcut, QKeySequence, QPainter
+from PyQt6.QtGui import QPixmap, QColor, QCursor, QIcon, QDesktopServices, QFont, QShortcut, QKeySequence, QPainter
 from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker,
                           QSize, QTimer, QUrl, pyqtSignal, QThread, QEvent)
 from PyQt6.QtWebEngineWidgets import QWebEngineView
@@ -1003,6 +1003,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
     def _on_window_screen_changed(self, _screen):
         """窗口切换到不同屏幕时，重新计算工具栏密度。"""
         QTimer.singleShot(0, self._refresh_toolbar_responsiveness)
+        self._queue_density_refresh()
 
     def _reset_word_preview_cache(self):
         """重置 Word 预览缓存与待应用的局部更新状态。"""
@@ -6093,6 +6094,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._refresh_info_bar_visibility()
 
     def eventFilter(self, obj, event):
+        if obj is self and event.type() == QEvent.Type.DevicePixelRatioChange:
+            self._queue_density_refresh()
         if event.type() == QEvent.Type.NativeGesture and self._handle_pdf_native_gesture(obj, event):
             event.accept()
             return True
@@ -8791,13 +8794,11 @@ sudo dnf install antiword
             # 截去/提取错误地作用在第 1 页。修复行在重构中丢失，此处补回。
             canvas.page_index = page_idx
             page = self.doc[page_idx]
-            pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
-            img_fmt = QImage.Format.Format_RGB888
-            qimg = QImage(pix.samples, pix.width, pix.height, pix.stride, img_fmt).copy()
+            from privacyguard.ui.pdf_preview import render_page
+            pixmap = render_page(page, zoom, canvas)
             data = self.page_data.get(page_idx)
             if data is None:
                 return None
-            pixmap = QPixmap.fromImage(qimg)
             # 使用安全的更新方法（共享列表引用）
             self._safe_canvas_update(canvas, pixmap, zoom, data['ocr'], data['manual'])
             self._safe_canvas_set_mask_color(canvas, self.current_color)

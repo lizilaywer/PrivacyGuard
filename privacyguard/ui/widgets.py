@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QWidget, QLabel, QScrollArea, QApplication,
 )
 from PyQt6.QtGui import (
-    QPainter, QPen, QColor, QWheelEvent, QFont, QFontMetrics,
+    QPainter, QPen, QColor, QWheelEvent, QFont, QFontMetrics, QPixmap,
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QRectF, QPointF, QPoint
 
@@ -148,6 +148,7 @@ class SinglePageCanvas(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         self.setAutoFillBackground(True)
 
+        self._page_surface = QPixmap()
         self.page_index = page_index  # 新增：用于双页模式
         self.zoom_scale = 1.0
         self.rects_ocr = []
@@ -173,6 +174,39 @@ class SinglePageCanvas(QLabel):
         self.mask_color = color
         self.update()
 
+    # QLabel stores pixmaps as icons and can rescale them when read back, in
+    # particular at fractional density or when a huge page is downsampled.
+    # Keep one shared surface and paint it in the same coordinates as the masks.
+    def setPixmap(self, pixmap):
+        self._page_surface = QPixmap(pixmap)
+        self.updateGeometry()
+        self.update()
+
+    def pixmap(self):
+        return QPixmap(self._page_surface)
+
+    def sizeHint(self):
+        if not hasattr(self, "_page_surface") or self._page_surface.isNull():
+            return super().sizeHint()
+        return self._page_surface.deviceIndependentSize().toSize()
+
+    def minimumSizeHint(self):
+        if not hasattr(self, "_page_surface") or self._page_surface.isNull():
+            return super().minimumSizeHint()
+        return self.sizeHint()
+
+    def clear(self):
+        self._page_surface = QPixmap()
+        self.rects_manual = []
+        self.rects_ocr = []
+        self.flash_rect = None
+        self.drawing = False
+        self.start_point = QPointF()
+        self.current_rect = QRectF()
+        super().clear()
+        self.updateGeometry()
+        self.update()
+
     def update_content(self, pixmap, scale, ocr_rects, manual_rects):
         """v7.0 方法 - 直接引用列表，不复制！"""
         self.setPixmap(pixmap)
@@ -184,7 +218,7 @@ class SinglePageCanvas(QLabel):
     # === v22.7: 完全回归 v7.0 - mousePressEvent 处理左右键 ===
     def mousePressEvent(self, event):
         """v7.0 风格：左键画框，右键删除"""
-        if not self.pixmap():
+        if self._page_surface.isNull():
             return
         # cp129: 交互禁用模式下禁用右键删除遮罩
         if getattr(self, "interaction_disabled", False):
@@ -271,9 +305,14 @@ class SinglePageCanvas(QLabel):
         下一个矩形带边框（黑遮白边/白遮黑边）
         """
         super().paintEvent(event)
-        if not self.pixmap(): return
+        if self._page_surface.isNull():
+            return
 
         painter = QPainter(self)
+        if self.interaction_disabled and self.alignment() & Qt.AlignmentFlag.AlignHCenter:
+            painter.translate(max(0.0, (self.width() - self._page_surface.deviceIndependentSize().width()) / 2), 0.0)
+        painter.drawPixmap(QRectF(QPointF(), self._page_surface.deviceIndependentSize()),
+                           self._page_surface, QRectF(self._page_surface.rect()))
 
         # 使用当前选中的颜色 (黑或白)
         painter.setBrush(self.mask_color)
@@ -353,11 +392,11 @@ class SinglePageCanvas(QLabel):
         """
         if getattr(self, "interaction_disabled", False):
             return
-        if self.drawing and not self.start_point.isNull():
+        if self.drawing:
             current_pos = QPointF(event.position())
             if getattr(self, "vertical_select_mode", False):
                 # 纵向：x 撑满 pixmap 宽度（屏幕坐标），y 跟随鼠标
-                pw = self.pixmap().width() if self.pixmap() else self.width()
+                pw = self.pixmap().deviceIndependentSize().width() if self.pixmap() else self.width()
                 y0 = min(self.start_point.y(), current_pos.y())
                 y1 = max(self.start_point.y(), current_pos.y())
                 self.current_rect = QRectF(0, y0, float(pw), y1 - y0)

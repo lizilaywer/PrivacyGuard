@@ -31,9 +31,30 @@ class PdfNavigationMixin:
         self._preview_zoom_timer.setSingleShot(True)
         self._preview_zoom_timer.setInterval(24)
         self._preview_zoom_timer.timeout.connect(self._apply_preview_zoom)
+        self._density_timer = QTimer(self)
+        self._density_timer.setSingleShot(True)
+        self._density_timer.setInterval(80)
+        self._density_timer.timeout.connect(self._refresh_preview_density)
+
+    def _queue_density_refresh(self):
+        if hasattr(self, "_density_timer") and not getattr(self, "_closing", False):
+            self._density_timer.start()
+
+    def _refresh_preview_density(self):
+        """Re-render after Qt has updated the window DPI, preserving user zoom."""
+        if (getattr(self, "_closing", False) or not self.doc
+                or self.current_ui_mode != "pdf" or getattr(self, "_pdf_export_running", False)):
+            return
+        if self.page_view_mode:
+            self._refresh_visible_grid_thumbs()
+            return
+        self.render_view()
+        if getattr(self, "_extract_active", False):
+            self._refresh_extract_preview()
 
     def _reset_pdf_navigation(self):
         self._preview_zoom_timer.stop()
+        self._density_timer.stop()
         self._pending_preview_zoom = None
         self._clear_previous_page_end()
         self._pinch_input.reset()

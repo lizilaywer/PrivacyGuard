@@ -26,6 +26,7 @@ from PyQt6.QtCore import Qt, QRectF, QRect, QSize, QTimer
 
 from privacyguard.utils.security import resource_path
 from privacyguard.ui.widgets import PdfPreviewScrollArea, SinglePageCanvas
+from privacyguard.ui.pdf_preview import grid_cache_matches, quick_thumbnail, trim_thumbnails
 from privacyguard.utils.helpers_pdf import (
     _hit_rect,
     transform_hit_rect_for_rotation,
@@ -185,6 +186,10 @@ class PageViewMixin:
             # cp76: 停止分帧渲染队列
             self._grid_render_timer.stop()
             self._grid_render_queue = []
+            self._invalidate_grid_cache()
+            for canvas in self._grid_canvases.values():
+                if self._is_canvas_valid(canvas):
+                    canvas.clear()
             self._clear_info_bar_message()
             if self.doc:
                 self.render_view()
@@ -255,6 +260,7 @@ class PageViewMixin:
             canvas.grid_mode = True
             canvas.page_clicked.connect(self._on_grid_page_clicked)
             canvas.page_activated.connect(self._on_grid_page_activated)
+            canvas.rect_added.connect(self.on_rect_added)
             canvas.rect_removed.connect(self.on_rect_removed)
             # cp65 手动框选识别流程在网格内同样可用（页码取 canvas.page_index）
             canvas.manual_region_prompt.connect(
@@ -330,13 +336,14 @@ class PageViewMixin:
             src_pixmap = cached[1]
             if src_pixmap is None or src_pixmap.isNull():
                 continue
-            scaled = src_pixmap.scaledToWidth(thumb_w, Qt.TransformationMode.FastTransformation)
             try:
-                zoom = min(2.0, thumb_w / max(1.0, self.doc[idx].rect.width))
+                width = max(1.0, self.doc[idx].rect.width)
+                zoom = min(2.0, thumb_w / width)
+                scaled = quick_thumbnail(src_pixmap, width * zoom, canvas)
             except Exception:
                 continue
             self._safe_canvas_update(canvas, scaled, zoom, entry['ocr'], entry['manual'])
-            canvas.setFixedSize(scaled.size())
+            canvas.setFixedSize(scaled.deviceIndependentSize().toSize())
 
     def _refresh_visible_grid_thumbs(self, overlay_only=False):
         """cp67: 懒渲染可见区域（±一屏余量）的页面缩略图。
@@ -354,6 +361,10 @@ class PageViewMixin:
         for idx, canvas in self._grid_canvases.items():
             card = self._grid_cards.get(idx)
             if card is None or not card.geometry().intersects(visible):
+                # QLabel retains its own reference even after LRU eviction.
+                # Keep the fixed placeholder but release off-screen surfaces.
+                if not overlay_only and self._is_canvas_valid(canvas) and not canvas.pixmap().isNull():
+                    canvas.clear()
                 continue
             if overlay_only:
                 pix = canvas.pixmap() if self._is_canvas_valid(canvas) else None
@@ -367,30 +378,29 @@ class PageViewMixin:
             if entry is None:
                 continue
             try:
-                zoom = min(2.0, thumb_w / max(1.0, self.doc[idx].rect.width))
+                rect = self.doc[idx].rect
+                zoom = min(2.0, thumb_w / max(1.0, rect.width))
             except Exception:
                 continue
             pixmap = None
             cached = self._grid_pix_cache.get(idx)
-            if cached is not None and abs(cached[0] - zoom) < 1e-4:
+            if grid_cache_matches(cached, zoom, rect, canvas):
                 pixmap = cached[1]
                 self._safe_canvas_update(canvas, pixmap, zoom, entry['ocr'], entry['manual'])
                 self._safe_canvas_set_mask_color(canvas, self.current_color)
                 canvas.manual_replace_prompt = self.manual_replace_prompt
                 if self._is_canvas_valid(canvas):
-                    canvas.setFixedSize(pixmap.size())
+                    canvas.setFixedSize(pixmap.deviceIndependentSize().toSize())
             else:
                 # cp76: 缓存 miss 不再同步渲染（多页连续 fitz 高清渲染阻塞主线程
                 # 造成白屏卡顿）：有旧 zoom 缓存先快速缩放出过渡帧（遮罩 zoom 同步
                 # 保对齐），高清渲染排队分帧处理
                 if cached is not None and self._is_canvas_valid(canvas):
-                    fast_pix = cached[1].scaledToWidth(
-                        thumb_w, Qt.TransformationMode.FastTransformation)
-                    fast_zoom = fast_pix.width() / max(1.0, self.doc[idx].rect.width)
-                    self._safe_canvas_update(canvas, fast_pix, fast_zoom,
+                    fast_pix = quick_thumbnail(cached[1], zoom * rect.width, canvas)
+                    self._safe_canvas_update(canvas, fast_pix, zoom,
                                              entry['ocr'], entry['manual'])
                     self._safe_canvas_set_mask_color(canvas, self.current_color)
-                    canvas.setFixedSize(fast_pix.size())
+                    canvas.setFixedSize(fast_pix.deviceIndependentSize().toSize())
                 render_queue.append(idx)
         if not overlay_only:
             # cp76: 重建队列（而非追加），避免多次触发重复排队/残留陈旧页码
@@ -417,17 +427,18 @@ class PageViewMixin:
         if canvas is not None and entry is not None and 0 <= idx < total:
             thumb_w = self._grid_thumb_width()
             try:
-                zoom = min(2.0, thumb_w / max(1.0, self.doc[idx].rect.width))
+                rect = self.doc[idx].rect
+                zoom = min(2.0, thumb_w / max(1.0, rect.width))
             except Exception:
                 zoom = None
             if zoom:
                 cached = self._grid_pix_cache.get(idx)
-                if cached is None or abs(cached[0] - zoom) >= 1e-4:
+                if not grid_cache_matches(cached, zoom, rect, canvas):
                     pixmap = self._render_page_to_canvas(canvas, idx, zoom)
                     if pixmap is not None:
                         self._grid_cache_put(idx, zoom, pixmap)
                         if self._is_canvas_valid(canvas):
-                            canvas.setFixedSize(pixmap.size())
+                            canvas.setFixedSize(pixmap.deviceIndependentSize().toSize())
         if self._grid_render_queue:
             self._grid_render_timer.start()
 
@@ -440,9 +451,7 @@ class PageViewMixin:
                 pass
         self._grid_pix_cache[idx] = (zoom, pixmap)
         self._grid_cache_order.append(idx)
-        while len(self._grid_cache_order) > self._GRID_CACHE_MAX:
-            old = self._grid_cache_order.pop(0)
-            self._grid_pix_cache.pop(old, None)
+        trim_thumbnails(self._grid_pix_cache, self._grid_cache_order, self._GRID_CACHE_MAX)
 
     def _invalidate_grid_cache(self, page_idx=None):
         """cp67: 失效缩略图缓存（页面操作/重建后调用）。"""

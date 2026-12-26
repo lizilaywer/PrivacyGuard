@@ -23,7 +23,7 @@ import os
 
 import fitz
 from PyQt6.QtCore import Qt, QPointF, QRectF
-from PyQt6.QtGui import QImage, QPixmap, QPainter, QColor, QFont, QPen
+from PyQt6.QtGui import QPixmap, QPainter, QColor, QFont, QPen
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from privacyguard.utils.helpers_pdf import build_result_doc_from_segments, build_extract_report
@@ -103,6 +103,9 @@ class ExtractMixin:
         except TypeError:
             pass
         self.canvas_right.hide()
+        self.canvas_right.clear()
+        self.canvas_right.setMinimumHeight(0)
+        self.canvas_right.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         # cp129: 恢复右侧交互（退出提取模式后可正常遮罩）
         self.canvas_right.interaction_disabled = False
         try:
@@ -296,10 +299,8 @@ class ExtractMixin:
         # cp123-fix: 右侧用与左侧一致的 zoom_level，保持左右对称（此前用 500/page_w 导致右侧偏小）
         zoom = float(getattr(self, "zoom_level", 1.0))
         try:
-            pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom))
-            qimg = QImage(pix.samples, pix.width, pix.height, pix.stride,
-                          QImage.Format.Format_RGB888).copy()
-            pixmap = QPixmap.fromImage(qimg)
+            from privacyguard.ui.pdf_preview import render_page
+            pixmap = render_page(page, zoom, self.canvas_right)
         except Exception:
             # cp133: 渲染失败（旋转页/加密等）降级到空状态，避免异常冒泡
             self._render_extract_empty()
@@ -307,7 +308,7 @@ class ExtractMixin:
         self._draw_segment_overlays(pixmap, page_idx, zoom)
         self._safe_canvas_update(self.canvas_right, pixmap, zoom, [], [])
         # 确保超高时能滚动
-        self.canvas_right.setMinimumHeight(pixmap.height())
+        self.canvas_right.setMinimumHeight(pixmap.deviceIndependentSize().toSize().height())
         # 更新工具栏按钮状态
         self.extract_side_panel.set_segment_actions_enabled(self._extract_selected >= 0)
         self.extract_side_panel.set_page_nav_enabled(
@@ -340,12 +341,12 @@ class ExtractMixin:
                     pen = QPen(QColor(0x2E, 0x90, 0xFA), 2)
                     painter.setPen(pen)
                     painter.drawRect(QRectF(1, y_top_screen + 1,
-                                            pixmap.width() - 2, seg_h * zoom - 2))
+                                            pixmap.deviceIndependentSize().width() - 2, seg_h * zoom - 2))
                 if s_i > 0:
                     pen = QPen(QColor(0x9C, 0xA3, 0xAF), 1, Qt.PenStyle.DashLine)
                     painter.setPen(pen)
                     painter.drawLine(QPointF(0, y_top_screen),
-                                     QPointF(pixmap.width(), y_top_screen))
+                                     QPointF(pixmap.deviceIndependentSize().width(), y_top_screen))
                 cur_y += seg_h
         finally:
             painter.end()
@@ -361,15 +362,18 @@ class ExtractMixin:
         w = left_pm.width() if left_pm and not left_pm.isNull() else 400
         h = left_pm.height() if left_pm and not left_pm.isNull() else 560
         pm = QPixmap(w, h)
+        if left_pm and not left_pm.isNull():
+            pm.setDevicePixelRatio(left_pm.devicePixelRatio())
         pm.fill(QColor(0xF7, 0xF8, 0xFA))
         p = QPainter(pm)
         p.setPen(QColor(0x9C, 0xA3, 0xAF))
         f = QFont(); f.setPointSize(10); p.setFont(f)
-        p.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter,
+        p.drawText(QRectF(0, 0, pm.deviceIndependentSize().width(), pm.deviceIndependentSize().height()),
+                   Qt.AlignmentFlag.AlignCenter,
                    "暂无提取内容\n\n在左侧拖拽纵向区域\n提取拼接此处")
         p.end()
         self._safe_canvas_update(self.canvas_right, pm, 1.0, [], [])
-        self.canvas_right.setMinimumHeight(pm.height())
+        self.canvas_right.setMinimumHeight(pm.deviceIndependentSize().toSize().height())
 
     # === 右侧点击选中 + 右键菜单 ===
 

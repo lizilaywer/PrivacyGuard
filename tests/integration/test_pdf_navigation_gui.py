@@ -22,6 +22,9 @@ from PyQt6.QtWidgets import QAbstractSlider, QApplication, QFileDialog, QLabel, 
 
 from main import MainWindow, ZOOM_MIN, ZOOM_MAX
 from privacyguard.ui.dialogs.settings_dialog import SettingsDialog
+from privacyguard.ui.pdf_preview import quick_thumbnail
+from privacyguard.ui.widgets import SinglePageCanvas
+from privacyguard.utils.helpers_pdf import _hit_rect
 from privacyguard.utils.config import ConfigManager
 from privacyguard.utils.pdf_navigation import Gesture, PdfNavigationPreferences
 
@@ -126,7 +129,7 @@ class PreviewInputTests(unittest.TestCase):
         self.window._pdf_navigation_platform = "darwin"
         self.window.pdf_navigation = PdfNavigationPreferences()
         self.window.show()
-        with patch.object(self.window, "_maybe_restore_session_draft"):
+        with patch.object(self.window, "_maybe_restore_session_draft", return_value=False):
             self.window._handle_dropped_files([str(self.path)])
         self.app.processEvents()
         self.assertIsNotNone(self.window.doc)
@@ -176,6 +179,89 @@ class PreviewInputTests(unittest.TestCase):
             timer.timeout.disconnect(loop.quit)
         self.assertFalse(timer.isActive(), "Timed out waiting for the zoom frame")
         self.assertIsNone(self.window._pending_preview_zoom)
+
+    def draw_private(self, canvas):
+        scale = canvas.zoom_scale
+        def point(x, y):
+            return QPoint(round(x * scale), round(y * scale))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=point(28, 54))
+        QTest.mouseMove(canvas, point(96, 88))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=point(96, 88))
+        self.assertEqual(len(self.window.page_data[0]["manual"]), 1)
+        rect = _hit_rect(self.window.page_data[0]["manual"][0])
+        self.assertTrue(rect.contains(QRectF(35, 63, 45, 16)))
+        self.assertFalse(rect.contains(QPointF(40, 160)))
+
+    def test_pixel_density_changes_keep_mouse_coordinates_and_logical_size(self):
+        w = self.window
+        w.manual_replace_prompt = False
+        canvas = w.canvas_left
+        self.set_zoom(1.25)
+        for density in (1.0, 1.25, 1.5, 2.0):
+            with self.subTest(density=density), patch.object(SinglePageCanvas, "devicePixelRatioF", return_value=density):
+                w._refresh_preview_density()
+                pm = canvas.pixmap()
+                self.assertAlmostEqual(pm.devicePixelRatio(), density)
+                self.assertAlmostEqual(pm.deviceIndependentSize().width(), 450 * 1.25, delta=1)
+                self.assertAlmostEqual(pm.deviceIndependentSize().height(), 950 * 1.25, delta=1)
+                self.draw_private(canvas)
+                QTest.mouseClick(canvas, Qt.MouseButton.RightButton, pos=QPoint(60, 90))
+                self.assertEqual(w.page_data[0]["manual"], [])
+                w._queue_density_refresh()
+                self.assertTrue(w._density_timer.isActive())
+                w._reset_pdf_navigation()
+                self.assertFalse(w._density_timer.isActive())
+
+    def test_downsampled_surface_paints_full_page_and_origin_can_start_a_mask(self):
+        from PyQt6.QtGui import QColor, QPixmap
+
+        canvas = SinglePageCanvas()
+        self.addCleanup(canvas.close)
+        pm = QPixmap(60, 40)
+        pm.setDevicePixelRatio(0.5)
+        pm.fill(QColor("red"))
+        manual = []
+        canvas.update_content(pm, 2.0, [], manual)
+        canvas.resize(canvas.sizeHint())
+        self.assertEqual((canvas.width(), canvas.height()), (120, 80))
+        frame = canvas.grab()
+        color = frame.toImage().pixelColor(round(112 * frame.devicePixelRatio()), round(75 * frame.devicePixelRatio()))
+        self.assertEqual(color.name(), "#ff0000")
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QPoint(12, 20))
+        canvas.start_point = QPointF(0, 0)
+        QTest.mouseMove(canvas, QPoint(84, 58))
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QPoint(84, 58))
+        self.assertEqual(len(manual), 1)
+        self.assertEqual(_hit_rect(manual[0]), QRectF(0, 0, 42, 29))
+
+    def test_grid_mask_is_undoable_and_grid_releases_references(self):
+        w = self.window
+        w.manual_replace_prompt = False
+        with patch.object(SinglePageCanvas, "devicePixelRatioF", return_value=1.5):
+            w.set_page_view_mode(True)
+            QTest.qWait(65)
+            w._refresh_visible_grid_thumbs()
+            while w._grid_render_queue:
+                w._process_grid_render_queue()
+            canvas = w._grid_canvases[0]
+            pm = canvas.pixmap()
+            self.assertFalse(pm.isNull())
+            self.assertAlmostEqual(pm.deviceIndependentSize().width(), 450 * canvas.zoom_scale, delta=1)
+            fast = quick_thumbnail(pm, 170, canvas)
+            self.assertAlmostEqual(fast.deviceIndependentSize().width(), 170, delta=1)
+            self.assertAlmostEqual(fast.devicePixelRatio(), 1.5)
+            previous = len(w._undo_stack)
+            self.draw_private(canvas)
+            self.assertEqual(len(w._undo_stack), previous + 1)
+            w.set_page_view_mode(False)
+            self.assertTrue(canvas.pixmap().isNull())
+            self.assertFalse(w._grid_pix_cache)
+            self.assertFalse(canvas.rects_manual)
+            self.assertEqual(len(w.page_data[0]["manual"]), 1)
+            w.undo()
+            self.assertFalse(w.page_data[0]["manual"])
+            w.redo()
+            self.assertEqual(len(w.page_data[0]["manual"]), 1)
 
     def test_small_pinch_from_low_fit_does_not_jump_and_coalesces(self):
         self.set_zoom(0.15)
@@ -393,7 +479,7 @@ class PreviewInputTests(unittest.TestCase):
         self.wait_for_preview_zoom()
         self.assertEqual(self.window.zoom_level, ZOOM_MAX)
         self.pinch(0.1)
-        with patch.object(self.window, "_maybe_restore_session_draft"):
+        with patch.object(self.window, "_maybe_restore_session_draft", return_value=False):
             self.window._handle_dropped_files([str(self.other)])
         zoom = self.window.zoom_level
         QTest.qWait(60)
