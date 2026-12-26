@@ -13,7 +13,7 @@
 3. 跨屏（可用宽足够）→ 解除强制并重刷
 4. 内容超窗口但屏幕够宽 → 抬 min + resize 拉宽兜底
 全部用 QWidget stub + MethodType 绑定真实 MainWindow 方法（离屏可跑，
-不实例化完整 MainWindow —— QtWebEngine 离屏实例化会崩，为既有限制）。
+完整主窗口另由 test_pdf_navigation_gui 覆盖）。
 """
 import os
 import sys
@@ -27,7 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 try:
     from PyQt6.QtWidgets import QApplication, QWidget, QHBoxLayout, QPushButton
     import main as app_main
-    _APP = QApplication.instance() or QApplication([])  # 模块级持有，防 GC 后 QWidget 失效
+    _APP = QApplication.instance() or QApplication(["pg-tests"])  # 模块级持有，防 GC 后 QWidget 失效
     HAS_DEPS = True
 except ImportError:
     HAS_DEPS = False

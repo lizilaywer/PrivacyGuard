@@ -16,7 +16,7 @@
         self.toc_edited (list | None): 用户编辑后的 TOC 缓存（None=未编辑，用原 doc 的）
     方法：
         self.render_view(): 重渲染当前页（跳转后刷新）
-        self._apply_fit_page(): 单页视图自适应重布局（面板切换后调用）
+        self._queue_preview_fit(): 单页视图自适应重布局（面板切换后调用）
         self._relayout_page_grid(): 页面视图网格重布局
         self._set_info_bar_message(str): 状态栏提示
 
@@ -64,7 +64,7 @@ class BookmarkMixin:
                 self._load_pdf_toc()
         # 切换后下一帧重布局受影响视图（与 search panel 对称）
         if getattr(self, "doc", None) and not getattr(self, "page_view_mode", False):
-            QTimer.singleShot(0, self._apply_fit_page)
+            self._queue_preview_fit()
         elif getattr(self, "page_view_mode", False):
             QTimer.singleShot(0, self._relayout_page_grid)
 

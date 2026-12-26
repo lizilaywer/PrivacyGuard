@@ -144,7 +144,19 @@ class PreviewInputTests(unittest.TestCase):
     def set_zoom(self, value):
         self.window.zoom_level = value
         self.window.render_view()
-        QTest.qWait(45)
+        scroll = self.window.scroll
+        canvas = self.window.canvas_left
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            QTest.qWait(10)
+            viewport = scroll.viewport()
+            if (self.window.zoom_level == value and not canvas.pixmap().isNull()
+                    and canvas.size() == canvas.sizeHint()
+                    and scroll.verticalScrollBar().maximum() >= canvas.height() - viewport.height()
+                    and scroll.horizontalScrollBar().maximum() >= canvas.width() - viewport.width()):
+                return
+        self.fail(f"Zoom {value} did not settle: {self.window.zoom_level}, "
+                  f"canvas {canvas.size()} expected {canvas.sizeHint()}, viewport {scroll.viewport().size()}")
 
     def wheel(self, pixels=0, angle=0, phase=Qt.ScrollPhase.NoScrollPhase,
               mods=Qt.KeyboardModifier.NoModifier, receiver=None, horizontal=0):
@@ -578,6 +590,86 @@ class PreviewInputTests(unittest.TestCase):
         self.assertEqual(self.window._extract_view_page, 1)
         self.assertEqual(self.window.current_page, 0)
         self.window.exit_extract_mode()
+
+    def test_sidebar_fit_respects_later_keyboard_wheel_and_document_changes(self):
+        w = self.window
+        w.toggle_search_panel()
+        self.assertTrue(w._preview_fit_timer.isActive())
+        w.zoom_in()
+        QTest.qWait(25)
+        self.assertAlmostEqual(w.zoom_level, 1.25)
+        self.assertFalse(w._preview_fit_timer.isActive())
+        w.toggle_search_panel()
+        QTest.qWait(25)
+        self.assertLess(w.zoom_level, 1.25)
+        self.set_zoom(1.0)
+        w.toggle_bookmark_panel()
+        self.wheel(angle=120, mods=Qt.KeyboardModifier.ControlModifier)
+        self.wait_for_preview_zoom()
+        self.assertGreater(w.zoom_level, 1.0)
+        self.assertIsNone(w._pending_fit)
+        w.toggle_bookmark_panel()
+        with patch.object(w, "_maybe_restore_session_draft", return_value=False):
+            w._handle_dropped_files([str(self.other)])
+        self.assertIsNone(w._pending_fit)
+        self.assertFalse(w._preview_fit_timer.isActive())
+
+    def test_queued_fit_does_not_move_active_selection_or_override_new_page(self):
+        w = self.window
+        w.toggle_search_panel()
+        w.canvas_left.drawing = True
+        try:
+            QTest.qWait(25)
+            self.assertAlmostEqual(w.zoom_level, 1.0)
+        finally:
+            w.canvas_left.drawing = False
+        w.toggle_search_panel()
+        w.change_page(1)
+        QTest.qWait(25)
+        self.assertEqual(w.current_page, 1)
+        self.assertAlmostEqual(w.zoom_level, 1.0)
+        w.set_page_view_mode(True)
+        w.fit_page()
+        self.assertFalse(w.page_view_mode)
+        self.set_zoom(1.7)
+        self.assertIsNone(w._pending_fit)
+
+    def test_zoomed_landscape_bottom_right_is_reachable_and_exported(self):
+        w = self.window
+        source = Path(self.root.name) / "landscape.pdf"
+        out = Path(self.root.name) / "right-edge.pdf"
+        with fitz.open() as doc:
+            page = doc.new_page(width=1200, height=420)
+            page.insert_text((40, 380), "PUBLIC")
+            page.insert_text((1120, 380), "PRIVATE")
+            doc.save(source)
+        with patch.object(w, "_maybe_restore_session_draft", return_value=False):
+            w._handle_dropped_files([str(source)])
+        w.manual_replace_prompt = False
+        self.set_zoom(ZOOM_MAX)
+        canvas = w.canvas_left
+        for bar in (w.scroll.verticalScrollBar(), w.scroll.horizontalScrollBar()):
+            self.assertGreater(bar.maximum(), 0)
+            bar.setValue(bar.maximum())
+        self.app.processEvents()
+        viewport = w.scroll.viewport()
+        start = QPoint(round(1115 * ZOOM_MAX), round(363 * ZOOM_MAX))
+        end = QPoint(round(1175 * ZOOM_MAX), round(390 * ZOOM_MAX))
+        for point in (start, end):
+            self.assertTrue(viewport.rect().contains(canvas.mapTo(viewport, point)))
+        QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+        QTest.mouseMove(canvas, end)
+        QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=end)
+        self.assertEqual(len(w.page_data[0]["manual"]), 1)
+        self.assertTrue(_hit_rect(w.page_data[0]["manual"][0]).contains(QRectF(1120, 368, 45, 16)))
+        w._ocr_processed_pages = {0}
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+            w.save_pdf()
+        with fitz.open(out) as exported:
+            self.assertEqual(exported[0].get_text().strip(), "PUBLIC")
+        with fitz.open(source) as original:
+            self.assertIn("PRIVATE", original[0].get_text())
 
     def test_page_scroll_then_deliberate_turn_without_momentum_skip(self):
         self.set_zoom(1.7)

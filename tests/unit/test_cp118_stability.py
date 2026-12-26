@@ -40,7 +40,7 @@ class TestRectAddedSignal(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._app = QApplication.instance() or QApplication([])
+        cls._app = QApplication.instance() or QApplication(["pg-tests"])
 
     def _make_canvas(self):
         from privacyguard.ui.widgets import SinglePageCanvas
@@ -321,7 +321,7 @@ class TestManualReplacePromptGridSync(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._app = QApplication.instance() or QApplication([])
+        cls._app = QApplication.instance() or QApplication(["pg-tests"])
 
     def _make_canvas(self):
         from privacyguard.ui.widgets import SinglePageCanvas

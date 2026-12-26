@@ -1974,7 +1974,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.pdf_workspace_outer_layout.setSpacing(0)
         self.pdf_workspace_shell = QFrame()
         self.pdf_workspace_shell.setObjectName("previewWorkspaceCard")
-        self.pdf_workspace_shell.setMaximumWidth(1940)
+        # The scroll area must include the whole zoomed page, including its right edge.
         self.pdf_workspace_shell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         pdf_workspace_shell_layout = QVBoxLayout(self.pdf_workspace_shell)
         # 底部边距 0：状态栏自身高 32，顶部分隔线即卡片底缘分界
@@ -4254,8 +4254,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             workspace_card_width = min(workspace_card_width + 80, logical_width - (workspace_stage_margin * 2) - 8)
         if is_cinema_wide_workspace_window:
             workspace_card_width = min(workspace_card_width + 220, logical_width - (workspace_stage_margin * 2) - 8)
-        if hasattr(self, "pdf_workspace_shell"):
-            self.pdf_workspace_shell.setMaximumWidth(preview_shell_width)
         if hasattr(self, "pdf_workspace_row_layout"):
             center_stretch = 28 if density_mode == "wide" else (22 if density_mode == "compact" else 16)
             if is_very_wide_workspace_window:
@@ -6478,6 +6476,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         最小比例后停在边界；松开 Ctrl / 停止滚动后的新手势再缩小，才跨越分界
         进入页面（多页网格）视图。
         """
+        self._cancel_pending_zoom()
         now = time.monotonic()
         if new_gesture is None:
             new_gesture = (now - self._ctrl_zoom_last_ts) > self._ZOOM_GESTURE_GAP
@@ -8098,7 +8097,7 @@ sudo dnf install antiword
             self.search_input.setFocus()
         # 单页视图下面板开关改变可用宽度，下一帧重新自适应
         if self.doc and not getattr(self, "page_view_mode", False):
-            QTimer.singleShot(0, self._apply_fit_page)
+            self._queue_preview_fit()
         elif getattr(self, "page_view_mode", False):
             QTimer.singleShot(0, self._relayout_page_grid)
 
@@ -8875,7 +8874,7 @@ sudo dnf install antiword
         - End: 尾页
         - Space/Shift+Space: 翻页
         - Ctrl/Cmd + +/-: 缩放
-        - Ctrl/Cmd + 0: 适应页面
+        - Ctrl/Cmd + 0: 恢复 100%
         """
         key = event.key()
         modifiers = event.modifiers()
@@ -8919,6 +8918,7 @@ sudo dnf install antiword
         # Ctrl/Cmd + 0: 重置缩放
         elif key == Qt.Key.Key_0:
             if self._is_preview_zoom_modifier(modifiers):
+                self._cancel_pending_zoom()
                 self.zoom_level = 1.0
                 self.render_view()
             else:

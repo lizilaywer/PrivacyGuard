@@ -165,7 +165,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         hero_title = QLabel("高级设置中心")
         hero_title.setObjectName("settingsTitle")
         self.settings_hero_title = hero_title
-        hero_subtitle = QLabel("这里保存长期配置。PDF 的黑 / 白、单双页、缩放等即时操作，仍然放在主工作台里。")
+        hero_subtitle = QLabel("这里保存长期配置。PDF 的黑 / 白、页面总览、缩放等即时操作，仍然放在主工作台里。")
         hero_subtitle.setObjectName("settingsSubtitle")
         hero_subtitle.setWordWrap(True)
         self.settings_hero_subtitle = hero_subtitle

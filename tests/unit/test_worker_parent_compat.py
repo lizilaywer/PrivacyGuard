@@ -19,7 +19,7 @@ try:
     # 与 main.py 启动一致：WebEngine 要求在 QCoreApplication 创建前设置共享 GL 上下文
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
     from PyQt6.QtWidgets import QApplication
-    _app = QApplication.instance() or QApplication([])
+    _app = QApplication.instance() or QApplication(["pg-tests"])
     HAS_QT = True
 except Exception:
     HAS_QT = False

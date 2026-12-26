@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 try:
     from PyQt6.QtWidgets import QApplication
-    _APP = QApplication.instance() or QApplication([])  # 模块级持有，防 GC
+    _APP = QApplication.instance() or QApplication(["pg-tests"])  # 模块级持有，防 GC
     from privacyguard.workers import (
         OCRWorker,
         WordWorker,

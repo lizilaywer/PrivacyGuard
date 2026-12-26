@@ -22,7 +22,7 @@ from PyQt6.QtWidgets import (
     QInputDialog, QLineEdit,
 )
 from PyQt6.QtGui import QIcon
-from PyQt6.QtCore import Qt, QRect, QSize, QTimer
+from PyQt6.QtCore import Qt, QRect, QSize
 
 from privacyguard.utils.security import resource_path
 from privacyguard.ui.widgets import PdfPreviewScrollArea, SinglePageCanvas
@@ -729,8 +729,9 @@ class PageViewMixin:
             return
         if getattr(self, "page_view_mode", False):
             self.set_page_view_mode(False)
-            QTimer.singleShot(0, self._apply_fit_page)
+            self._queue_preview_fit()
             return
+        self._cancel_pending_zoom()
         self._apply_fit_page()
 
     def _apply_fit_page(self):

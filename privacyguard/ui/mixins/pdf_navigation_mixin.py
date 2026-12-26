@@ -31,6 +31,10 @@ class PdfNavigationMixin:
         self._preview_zoom_timer.setSingleShot(True)
         self._preview_zoom_timer.setInterval(24)
         self._preview_zoom_timer.timeout.connect(self._apply_preview_zoom)
+        self._pending_fit = None
+        self._preview_fit_timer = QTimer(self)
+        self._preview_fit_timer.setSingleShot(True)
+        self._preview_fit_timer.timeout.connect(self._apply_queued_fit)
         self._density_timer = QTimer(self)
         self._density_timer.setSingleShot(True)
         self._density_timer.setInterval(80)
@@ -52,10 +56,15 @@ class PdfNavigationMixin:
         if getattr(self, "_extract_active", False):
             self._refresh_extract_preview()
 
-    def _reset_pdf_navigation(self):
+    def _cancel_pending_zoom(self):
         self._preview_zoom_timer.stop()
-        self._density_timer.stop()
         self._pending_preview_zoom = None
+        self._preview_fit_timer.stop()
+        self._pending_fit = None
+
+    def _reset_pdf_navigation(self):
+        self._cancel_pending_zoom()
+        self._density_timer.stop()
         self._clear_previous_page_end()
         self._pinch_input.reset()
         self._wheel_zoom_input.reset()
@@ -70,9 +79,26 @@ class PdfNavigationMixin:
 
     def _preview_zoom_context(self):
         return (self.doc, self.current_page, self.zoom_level, self.dual_view, self.page_view_mode,
-                getattr(self, "_extract_active", False), getattr(self, "_crop_active", False))
+                getattr(self, "_extract_active", False), getattr(self, "_crop_active", False),
+                getattr(self, "_document_generation", None))
+
+    def _queue_preview_fit(self):
+        """Allow the panels to settle, without superseding a later user action."""
+        self._cancel_pending_zoom()
+        self._pending_fit = self._preview_zoom_context()
+        self._preview_fit_timer.start(0)
+
+    def _apply_queued_fit(self):
+        context, self._pending_fit = self._pending_fit, None
+        if (context is None or not self.doc or self.current_ui_mode != "pdf" or self.page_view_mode
+                or self._pending_preview_zoom is not None or self._preview_navigation_blocked()
+                or context != self._preview_zoom_context()):
+            return
+        self._apply_fit_page()
 
     def _queue_preview_zoom(self, amount, *, relative, first, source):
+        self._preview_fit_timer.stop()
+        self._pending_fit = None
         self._clear_previous_page_end()
         context = self._preview_zoom_context()
         pending = self._pending_preview_zoom

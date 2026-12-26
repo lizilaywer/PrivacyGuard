@@ -215,7 +215,7 @@ class TestTraceCleanDialogRouting(unittest.TestCase):
         # Dialog 实例化需要 QApplication（与其他 widget 测试一致的模块级持有模式）
         try:
             from PyQt6.QtWidgets import QApplication
-            cls._app = QApplication.instance() or QApplication([])
+            cls._app = QApplication.instance() or QApplication(["pg-tests"])
         except Exception:
             cls._app = None
 

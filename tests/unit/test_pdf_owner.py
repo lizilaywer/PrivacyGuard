@@ -45,7 +45,7 @@ def sample():
 class TestPdfThreadOwnership(TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QApplication.instance() or QApplication([])
+        cls.app = QApplication.instance() or QApplication(["pg-tests"])
 
     def finish(self, worker):
         deadline = time.monotonic() + 10

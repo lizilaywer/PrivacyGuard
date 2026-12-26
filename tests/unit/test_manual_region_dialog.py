@@ -27,7 +27,7 @@ class TestManualRegionDialogButtons(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls._app = QApplication.instance() or QApplication([])
+        cls._app = QApplication.instance() or QApplication(["pg-tests"])
 
     def _make_dlg(self, recognized="张三 12345", replace="默认替换", search_all=True):
         from privacyguard.ui.dialogs.manual_region_dialog import ManualRegionRedactDialog
