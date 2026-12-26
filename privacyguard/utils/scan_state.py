@@ -12,7 +12,23 @@ def document_busy(window):
     # Includes the interval after run() returns but before queued results arrive.
     return (any(getattr(window, name, None) is not None
                 for name in ("active_worker", "_search_worker", "_region_ocr_worker"))
-            or bool(getattr(window, "_pdf_export_running", False)))
+            or bool(getattr(window, "_pdf_export_running", False))
+            or bool(getattr(window, "_word_export_running", False)))
+
+
+def word_snapshot(previous, results):
+    """Never drop saved manual marks or whole blocks on a failed worker copy."""
+    output = dict(results or {})
+    meta = output.pop("__scan_meta__", None)
+    if (not isinstance(meta, dict) or output.keys() != previous.keys()
+            or any(not isinstance(entry, dict)
+                   or any(entry.get(field) != previous[key].get(field)
+                          for field in ("text", "_positions", "_soft_breaks", "manual"))
+                   for key, entry in output.items())):
+        return previous, {"processed_items": 0, "total_items": len(previous),
+                          "error_type": (meta or {}).get("error_type") if isinstance(meta, dict)
+                          and meta.get("error_type") else "SnapshotMismatch"}
+    return output, meta
 
 
 def advance_generation(window):

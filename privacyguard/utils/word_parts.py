@@ -20,6 +20,17 @@ from .export_transaction import ExportValidationError
 from .helpers_word_doc import iter_word_header_footer_paragraphs, iter_word_header_footer_cells
 
 W_P = qn("w:p")
+
+
+class _LineBreak(str):
+    """An explicit text-wrapping break, never a cell/paragraph separator."""
+
+
+def _token_text(token):
+    node, value = token
+    return (node.text or "") if node is not None else value
+
+
 TEXT_TAGS = {qn("w:t"), qn("w:delText"), qn("w:instrText"), qn("a:t"), qn("m:t")}
 
 
@@ -32,12 +43,24 @@ class WordBlock:
     relationship: object = None
     part: object = None
     root: object = None
+    positions: list = field(default_factory=list)
+
+    @property
+    def soft_breaks(self):
+        offsets = []
+        position = 0
+        for token in self.tokens:
+            value = _token_text(token)
+            if isinstance(value, _LineBreak):
+                offsets.append(position)
+            position += len(value)
+        return offsets
 
     @property
     def text(self):
         if self.relationship is not None:
             return self.relationship.target_ref
-        return "".join((node.text or "") if node is not None else value for node, value in self.tokens)
+        return "".join(map(_token_text, self.tokens))
 
     def replace(self, matches):
         text = self.text
@@ -91,7 +114,13 @@ def _paragraph_tokens(paragraph):
         if node.tag in TEXT_TAGS:
             tokens.append((node, ""))
         else:
-            tokens.append((None, "\t" if node.tag == qn("w:tab") else "\n"))
+            if node.tag == qn("w:tab"):
+                value = "\t"
+            elif node.get(qn("w:type"), "textWrapping") == "textWrapping":
+                value = _LineBreak("\n")
+            else:
+                value = "\n"
+            tokens.append((None, value))
     return tokens
 
 
@@ -125,22 +154,36 @@ class WordContent:
 def map_word_content(doc):
     content = WordContent()
     seen = set()
+    # Anchor only to genuine main-part paragraphs. Nested tables and text boxes
+    # are indexed in XML order, not inferred from displayed text or block order.
+    indices = {p: i for i, p in enumerate(doc.element.iter(W_P))}
     def paragraph(key, element, label, kind):
         if element in seen:
             return
         seen.add(element)
-        content.blocks.append(WordBlock(key, label, _paragraph_tokens(element), kind))
+        block = WordBlock(key, label, _paragraph_tokens(element), kind)
+        if element in indices:
+            block.positions.append((indices[element], 0, len(block.text)))
+        content.blocks.append(block)
     def cell(key, cell_obj, label):
         tokens = []
+        positions = []
+        offset = 0
         for idx, para in enumerate(cell_obj.paragraphs):
             if para._p in seen:
                 continue
             if idx:
                 tokens.append((None, "\n"))
+                offset += 1
             seen.add(para._p)
-            tokens.extend(_paragraph_tokens(para._p))
+            part_tokens = _paragraph_tokens(para._p)
+            size = sum(len(_token_text(token)) for token in part_tokens)
+            if para._p in indices:
+                positions.append((indices[para._p], offset, offset + size))
+            tokens.extend(part_tokens)
+            offset += size
         if tokens:
-            content.blocks.append(WordBlock(key, label, tokens, "table_cell"))
+            content.blocks.append(WordBlock(key, label, tokens, "table_cell", positions=positions))
     for idx, para in enumerate(doc.paragraphs):
         paragraph(f"paragraph_{idx}", para._p, f"正文段落 {idx+1}", "paragraph")
     seen_cells = set()
@@ -200,6 +243,8 @@ def map_word_content(doc):
         for idx, node in enumerate(root.iter()):
             if not isinstance(node.tag, str):
                 continue
+            if node.tag in (qn("a:blip"), "{urn:schemas-microsoft-com:vml}imagedata"):
+                content.risks["图片（仅处理文字，图中内容需另行核对）"] += 1
             if node.tag == qn("w:altChunk"):
                 content.risks["外来内容块"] += 1
             if node.tag == qn("w:dataBinding"):
@@ -235,10 +280,21 @@ def _attribute_block(key, node, attribute):
     return AttributeBlock(key, "属性/替代说明", [])
 
 
-def build_word_data(doc):
+def build_word_data(doc, *, risks=None):
     content = map_word_content(doc)
-    return {block.key: {"type": block.kind, "label": block.label, "text": block.text,
-                        "ocr": [], "manual": []} for block in content.blocks}
+    if risks is not None:
+        risks.update(content.risks)
+    result = {}
+    for block in content.blocks:
+        entry = {"type": block.kind, "label": block.label, "text": block.text,
+                 "ocr": [], "manual": []}
+        if block.positions:
+            entry["_positions"] = block.positions
+        breaks = block.soft_breaks
+        if breaks:
+            entry["_soft_breaks"] = breaks
+        result[block.key] = entry
+    return result
 
 
 def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
@@ -250,26 +306,28 @@ def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
         if key.startswith("__") or not isinstance(entry, dict):
             continue
         block = known.get(key)
-        if block is None or block.text != entry.get("text", ""):
+        if (block is None or block.text != entry.get("text", "")
+                or ("_positions" in entry and entry["_positions"] != block.positions)
+                or entry.get("_soft_breaks", []) != block.soft_breaks):
             raise ExportValidationError("Word 内容与扫描清单不一致，请重新打开并扫描。")
         from .text_ranges import merge_ranges
         # A stale or out-of-range selection must not disappear while filtering for preview.
         merge_ranges(block.text, entry.get("manual", []) + entry.get("ocr", []))
         matches = merge_word_matches_with_priority(block.text, rules, replacement,
-                    manual_matches=entry.get("manual", []),
+                    soft_breaks=block.soft_breaks, manual_matches=entry.get("manual", []),
                     ocr_matches=resolve_word_ocr_replacements(entry.get("ocr", []), custom_keyword_rules, replacement))
         block.replace(matches)
     content.commit()
     return content.risks
 
 
-def apply_word_rules(doc, rules, replacement):
+def apply_word_rules(doc, rules, replacement, *, content=None):
     from .helpers_word_rules import build_word_rule_matches
-    content = map_word_content(doc)
+    content = content or map_word_content(doc)
     counts = Counter()
     total = 0
     for block in content.blocks:
-        matches = build_word_rule_matches(block.text, rules, replacement)
+        matches = build_word_rule_matches(block.text, rules, replacement, soft_breaks=block.soft_breaks)
         total += block.replace(matches)
         counts.update(m["rule_index"] for m in matches)
     content.commit()

@@ -23,7 +23,7 @@ class BatchFilePlanDialog(QDialog):
         self.setWindowTitle("逐文件规则计划")
         self.resize(650, 430)
         layout = QVBoxLayout(self)
-        note = QLabel("默认每个文件使用当前规则。可单独选择起始模板或跳过；模板仅覆盖手机号/证件号，请按实际文书补充姓名等精确词。")
+        note = QLabel("默认每个文件使用当前规则。可单独选择起始模板或跳过；未设置或全部停用的规则将跳过，不生成副本。图片仍需另行核对。")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.table = QTableWidget(len(files), 3)
@@ -35,6 +35,8 @@ class BatchFilePlanDialog(QDialog):
             self.table.setItem(row, 0, item)
             combo = QComboBox()
             combo.addItems(["当前规则", "卷宗", "合同", "流水", "人事", "自定义", "跳过此文件"])
+            combo.activated.connect(lambda _choice, index=row: self._choose_rules(index))
+            item.setToolTip(path)
             self.table.setCellWidget(row, 1, combo)
             button = QPushButton("调整规则")
             button.clicked.connect(lambda _checked=False, index=row: self.edit_row(index))
@@ -59,12 +61,22 @@ class BatchFilePlanDialog(QDialog):
         if choice == "当前规则":
             return self.common_rules
         if choice == "自定义":
-            return self.custom_rules.get(row, self.common_rules)
+            return self.custom_rules.get(row, [])
         return preset_rules(choice)
+
+    def _choose_rules(self, row):
+        combo = self.table.cellWidget(row, 1)
+        if combo.currentText() == "自定义" and row not in self.custom_rules:
+            self.edit_row(row)
+            if row not in self.custom_rules:
+                combo.setCurrentText("跳过此文件")
 
     def edit_row(self, row):
         from privacyguard.ui.dialogs.word_replace_rules_dialog import WordReplaceRulesDialog
-        editor = WordReplaceRulesDialog(self, rules=self.rules_for_row(row) or [],
+        rules = self.rules_for_row(row)
+        if self.table.cellWidget(row, 1).currentText() == "自定义" and row not in self.custom_rules:
+            rules = self.common_rules
+        editor = WordReplaceRulesDialog(self, rules=rules or [],
                                        title="本文件规则：" + os.path.basename(self.files[row]))
         if editor.exec() == QDialog.DialogCode.Accepted:
             self.custom_rules[row] = editor.rules

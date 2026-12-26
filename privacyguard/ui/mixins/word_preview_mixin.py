@@ -18,7 +18,6 @@ import re
 import json
 import logging
 
-from bs4 import BeautifulSoup
 from PyQt6.QtCore import QTimer, QUrl
 from PyQt6.QtWidgets import QMessageBox
 from PyQt6.QtWebChannel import QWebChannel
@@ -27,6 +26,7 @@ from PyQt6.QtWebEngineCore import QWebEngineLoadingInfo
 logger = logging.getLogger("privacyguard.word_preview")
 
 from privacyguard.utils.security import resource_path
+from privacyguard.utils.word_layout import bind_preview, panel_marks
 from privacyguard.utils.helpers_word_preview import (
     HIGHLIGHT_FILTER_SOURCES,
     build_highlight_source_filter_script,
@@ -120,7 +120,7 @@ class WordPreviewMixin:
 
             # 设置 WebChannel（仅首次）
             if not hasattr(self, 'bridge') or self.bridge is None:
-                from main import WebViewBridge  # 延迟导入避免循环依赖
+                from privacyguard.ui.word_bridge import WebViewBridge
                 channel = QWebChannel(self)
                 self.bridge = WebViewBridge(self, self)
                 channel.registerObject("pyBridge", self.bridge)
@@ -210,6 +210,13 @@ class WordPreviewMixin:
         <style>
             body {{ font-family: {PREVIEW_FONT_STACK}; padding: 20px; line-height: 1.6; }}
             p:empty {{ display: none; margin: 0; }}
+            [data-word-block] {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
+            summary {{ cursor: pointer; font-size: 0.92em; color: #465673; }}
+            details {{ border-top: 1px solid #dde4ee; padding: 10px 0; }}
+            details small {{ display: block; margin: 10px 0 2px; color: #556682; }}
+            details p {{ margin: 0 0 4px; }}
+            [data-pg-caption="images"] {{ background: #fff6da; color: #795400;
+                border-radius: 6px; font-size: 0.88em; padding: 6px 10px; margin-bottom: 12px; }}
             table {{ border-collapse: collapse; width: 100%; margin: 10px 0; }}
             td, th {{ border: 1px solid #ddd; padding: 8px; vertical-align: top; }}
             mark.ocr-highlight {{ background-color: #ffeb3b; color: #000; display: inline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }}
@@ -430,7 +437,8 @@ class WordPreviewMixin:
             text = data.get("text", "")
             if text:
                 # P2: 移除误导性的 "escaped" 字段（原值为未转义原文且从不被读取）
-                text_blocks[key] = {"text": text}
+                text_blocks[key] = {"text": text, "label": data.get("label", key),
+                                    "_positions": data.get("_positions", ())}
         return text_blocks
 
     def _build_word_original_panel_updates(self):
@@ -444,7 +452,7 @@ class WordPreviewMixin:
                 manual_matches=data.get("manual", []),
                 ocr_matches=data.get("ocr", [])
             )
-            updates[key] = self._build_word_original_preview_fragment(key, source_text, merged_matches)
+            updates[key] = panel_marks(merged_matches)
         return updates
 
     def _build_word_original_preview_fragment(self, key, source_text, merged_matches):
@@ -488,6 +496,7 @@ class WordPreviewMixin:
                 source_text,
                 self.word_replace_rules,
                 self.replacement_text,
+                soft_breaks=data.get("_soft_breaks"),
                 manual_matches=data.get("manual", []),
                 # cp63: 关键词行内替换（find|replace）优先于统一替换文本
                 ocr_matches=resolve_word_ocr_replacements(
@@ -496,14 +505,14 @@ class WordPreviewMixin:
                     self.replacement_text
                 )
             )
-            updates[key] = self._build_replaced_preview_fragment(source_text, merged_matches)
+            updates[key] = panel_marks(merged_matches, replaced=True)
         return updates
 
     def _apply_word_panel_updates(self, web_view, block_updates):
         if web_view is None or not block_updates:
             return
 
-        script = build_word_panel_update_script(block_updates)
+        script = build_word_panel_update_script(block_updates, getattr(self, "_word_layout_id", ""))
         web_view.page().runJavaScript(script)
         # 增量更新后重新应用当前来源筛选（新插入的 <mark> 需同步筛选态）
         self._apply_highlight_source_filter(web_view)
@@ -770,111 +779,17 @@ class WordPreviewMixin:
             QTimer.singleShot(0, self._sync_word_compare_scroll_from_original)
 
     def _add_data_key_attributes(self, html, text_blocks):
-        """使用 BeautifulSoup 为文本块添加 data-key 属性
-
-        Args:
-            html: HTML 字符串
-            text_blocks: 文本块字典 {key: {'text': 原始文本, 'escaped': 转义文本}}
-
-        Returns:
-            修改后的 HTML 字符串
-        """
-        try:
-            soup = BeautifulSoup(html, 'html.parser')
-
-            # 支持的标签列表（扩展）
-            target_tags = ['p', 'td', 'th', 'li', 'span', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a']
-
-            # v40.1.4（F1 性能）：单次遍历建索引，替代"每块×每标签×全树重扫"的
-            # 三重循环（复杂度 O(块数×13×全树) → O(全树)；实测 600 块 901ms → 数十 ms）。
-            # 语义与原实现严格一致：按 target_tags 优先级、同标签内文档序，
-            # 取第一个归一化文本完全匹配且未被占用的元素（pop 保证一次性占用）。
-            _index = {}
-            for element in soup.find_all(target_tags):
-                if element.get('data-key'):
-                    continue  # 跳过已经有 data-key 的元素（与原实现一致）
-                normalized = ' '.join(element.get_text().split())
-                if not normalized:
-                    continue
-                _index.setdefault((element.name, normalized), []).append(element)
-
-            for key, info in text_blocks.items():
-                original_text = info['text']
-                if not original_text or not original_text.strip():
-                    continue
-
-                # 归一化文本：将多个空白字符合并为单个空格
-                normalized_original = ' '.join(original_text.split())
-
-                for tag_name in target_tags:
-                    candidates = _index.get((tag_name, normalized_original))
-                    while candidates and (candidates[0].get('data-key') or candidates[0].find(attrs={'data-key': True})):
-                        candidates.pop(0)
-                    if candidates:
-                        element = candidates.pop(0)
-                        element['data-key'] = key
-                        element['data-original-text'] = original_text
-                        element['data-word-block'] = '1'
-                        break
-
-            from privacyguard.utils.word_preview_extra import append_unmapped_blocks
-            append_unmapped_blocks(soup, text_blocks)
-            return str(soup)
-
-        except (ImportError, AttributeError, TypeError, ValueError) as e:
-            import logging as _lg
-            _lg.getLogger(__name__).warning("[Word预览] BeautifulSoup 后备: %s", type(e).__name__)
-            return self._add_data_key_regex_fallback(html, text_blocks)
+        """Bind the original XML position. Uncertain blocks stay in the supplemental panel."""
+        return bind_preview(html, text_blocks, getattr(self, "_word_layout_id", ""),
+                            pictures=getattr(self, "_word_picture_count", 0))
 
     def _add_data_key_regex_fallback(self, html, text_blocks):
-        """使用正则表达式为文本块添加 data-key 属性（后备方案）
-
-        Args:
-            html: HTML 字符串
-            text_blocks: 文本块字典
-
-        Returns:
-            修改后的 HTML 字符串
-        """
-        from html import escape as html_escape
-
-        for key, info in text_blocks.items():
-            original_text = info['text']
-            escaped_text = html_escape(original_text)
-            # P2: key 一并转义（与 _add_data_key_attributes 主路径对称），防注入隐患
-            escaped_key = html_escape(str(key))
-
-            # 尝试各种 HTML 标签
-            patterns = [
-                (
-                    f'<p([^>]*)>({re.escape(escaped_text)})</p>',
-                    f'<p\\1 data-key="{escaped_key}" data-original-text="{escaped_text}" data-word-block="1">\\2</p>'
-                ),
-                (
-                    f'<td([^>]*)>({re.escape(escaped_text)})</td>',
-                    f'<td\\1 data-key="{escaped_key}" data-original-text="{escaped_text}" data-word-block="1">\\2</td>'
-                ),
-                (
-                    f'<li([^>]*)>({re.escape(escaped_text)})</li>',
-                    f'<li\\1 data-key="{escaped_key}" data-original-text="{escaped_text}" data-word-block="1">\\2</li>'
-                ),
-                (
-                    f'<span([^>]*)>({re.escape(escaped_text)})</span>',
-                    f'<span\\1 data-key="{escaped_key}" data-original-text="{escaped_text}" data-word-block="1">\\2</span>'
-                ),
-                (
-                    f'<div([^>]*)>({re.escape(escaped_text)})</div>',
-                    f'<div\\1 data-key="{escaped_key}" data-original-text="{escaped_text}" data-word-block="1">\\2</div>'
-                ),
-            ]
-
-            for pattern, replacement in patterns:
-                if f'data-key="{escaped_key}"' not in html:
-                    if re.search(pattern, html):
-                        html = re.sub(pattern, replacement, html, count=1)
-                        break
-
-        return html
+        """Compatibility entry point for isolated, unmarked HTML fragments."""
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(bind_preview(html, text_blocks), "html.parser")
+        for item in soup.find_all(attrs={"data-word-block": "1"}):
+            item["data-original-text"] = text_blocks[item["data-key"]]["text"]
+        return str(soup)
 
     def _inject_interactive_html(self, html, scroll_restore=''):
         """注入 JavaScript 交互逻辑用于右键菜单和脱敏操作

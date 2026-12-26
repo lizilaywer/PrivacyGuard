@@ -14,7 +14,6 @@ v37.8.11 重构 Phase 1: 从 main.py 提取，原位于 helpers.py。
 包含:
 - 规则规范化 (normalize_word_replace_rules / normalize_custom_keyword_rules
   / migrate_custom_keywords_to_rules)
-- 区间重叠辅助 (_range_overlaps)
 - 规则匹配与应用 (build_word_rule_matches / apply_rule_matches_to_text
   / apply_word_rules_to_text / validate_word_replace_rules)
 - 预览分段 (build_replaced_preview_segments / build_highlight_preview_segments)
@@ -30,7 +29,6 @@ __all__ = [
     "normalize_word_replace_rules",
     "normalize_custom_keyword_rules",
     "migrate_custom_keywords_to_rules",
-    "_range_overlaps",
     "build_word_rule_matches",
     "apply_rule_matches_to_text",
     "apply_word_rules_to_text",
@@ -138,15 +136,7 @@ def migrate_custom_keywords_to_rules(old_str):
     ]
 
 
-def _range_overlaps(start, end, ranges):
-    """判断区间是否与已有区间重叠。"""
-    for s, e in ranges:
-        if not (end <= s or start >= e):
-            return True
-    return False
-
-
-def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]"):
+def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]", *, soft_breaks=()):
     """根据全部规则确定保护范围。替换文字保持 exact 优先、同类规则按设置次序。"""
     if not isinstance(text, str) or not text:
         return []
@@ -165,7 +155,7 @@ def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]")
                 raise RuleBudgetError("正则过长，请缩短至 2048 字以内。")
             try:
                 # W3: 与 WordWorker._find_matches 保持一致，忽略大小写以避免英文敏感词漏脱
-                compiled = re.compile(pattern, re.IGNORECASE)
+                re.compile(pattern, re.IGNORECASE)
             except (re.error, RecursionError, OverflowError):
                 continue
 
@@ -173,7 +163,8 @@ def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]")
                 from .guarded_regex import find_spans
                 spans = find_spans(pattern, text)
             else:
-                spans = ((m.start(), m.end()) for m in compiled.finditer(text))
+                from .word_wrap import exact_spans
+                spans = exact_spans(text, rule["find"], soft_breaks, ignore_case=True)
             for start, end in spans:
                 if start >= end:
                     continue
@@ -339,7 +330,7 @@ def build_highlight_preview_segments(text, matches):
 
 
 def merge_word_matches_with_priority(text, rules, default_replacement_text,
-                                     manual_matches=None, ocr_matches=None):
+                                     manual_matches=None, ocr_matches=None, *, soft_breaks=()):
     """合并规则替换、手动脱敏、OCR 脱敏区间，优先级：规则 > 手动 > OCR。"""
     manual_matches = manual_matches or []
     ocr_matches = ocr_matches or []
@@ -372,9 +363,10 @@ def merge_word_matches_with_priority(text, rules, default_replacement_text,
                 "mode": item.get("mode", "global"),
                 "rule_name": item.get("rule_name", ""),
                 "conflict": bool(item.get("conflict")),
+                **({"manual_start": start, "manual_end": end} if source_name == "manual" else {}),
             })
 
-    _append_candidates(build_word_rule_matches(text, rules, fallback_text), "rule")
+    _append_candidates(build_word_rule_matches(text, rules, fallback_text, soft_breaks=soft_breaks), "rule")
     _append_candidates(manual_matches, "manual")
     _append_candidates(ocr_matches, "ocr")
     from .text_ranges import merge_ranges
@@ -399,6 +391,24 @@ def build_targeted_keyword_rules(terms, replace_text):
 def format_targeted_terms_preview(terms, limit=3):
     """cp65: 信息栏预览文案：最多显示前 limit 个词，超出加省略号。"""
     return "、".join(terms[:limit]) + ("…" if len(terms) > limit else "")
+
+
+def batch_status_notes(summary):
+    lines = []
+    for group, label in (("unconfigured", "没有启用规则，未生成副本"),
+                         ("skipped", "按计划跳过"),
+                         ("not_started", "尚未开始")):
+        paths = summary.get(group)
+        if paths:
+            lines.append(f"{label}：{len(paths)} 个")
+    zero = sum(item.get("total_replacements") == 0 for item in summary.get("success", ()))
+    if zero:
+        lines.append(f"成功文件中有 {zero} 个规则未命中，请核对。")
+    pending = summary.get("needs_review")
+    if pending:
+        count = sum(item["images"] for item in pending)
+        lines.append(f"待复核：{len(pending)} 个文档已处理文字，{count} 处图片未处理。")
+    return lines
 
 
 def build_batch_summary_text(stage, total_selected, replacement_preview, *,
@@ -460,8 +470,7 @@ def build_batch_summary_text(stage, total_selected, replacement_preview, *,
         summary = last_summary or {}
         if summary.get("private_rule_mapping"):
             lines.append("逐文件规则/编号映射仅保留在本次会话，不写入报告。")
-        if summary.get("skipped"):
-            lines.append(f"按计划跳过：{len(summary['skipped'])} 个")
+        lines.extend(batch_status_notes(summary))
         success_items = summary.get("success", []) if isinstance(summary, dict) else []
         failed_items = summary.get("failed", []) if isinstance(summary, dict) else []
         summary_rules = summary.get("rules", default_rules) if isinstance(summary, dict) else default_rules

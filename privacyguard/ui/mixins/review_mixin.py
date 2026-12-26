@@ -12,7 +12,6 @@ _capture_undo_state, _set_info_bar_message, btn_save/btn_undo/btn_redo.
 New document opens call reset_review(); no worker touches review widgets.
 """
 import copy
-import json
 
 import fitz
 from PyQt6.QtCore import Qt, QTimer, QRectF
@@ -20,7 +19,7 @@ from PyQt6.QtWidgets import QDockWidget, QMessageBox
 
 from privacyguard.ui.panels.redaction_review_panel import RedactionReviewPanel
 from privacyguard.utils.export_transaction import ExportValidationError
-from privacyguard.utils.review_decisions import (geometry, page_fingerprint, word_match_key,
+from privacyguard.utils.review_decisions import (page_fingerprint, word_match_key,
                                                  WordReviewStore)
 
 
@@ -118,6 +117,7 @@ class ReviewMixin:
                     for index, hit in enumerate(entry.get(source, [])):
                         state = entry.get("_review", {}).get(word_match_key(hit), "pending")
                         rows.append({"key": key, "source": source, "index": index, "match_key": word_match_key(hit), "state": state,
+                                     "span": [hit.get("start", 0), hit.get("end", 0)],
                                      "label": entry.get("label", key) + " · " + ("自动识别" if source == "ocr" else "手工标记")})
                 for key_match, state in entry.get("_review", {}).items():
                     if state == "excluded" and not any(r.get("key") == key and r.get("match_key") == key_match for r in rows):
@@ -156,8 +156,8 @@ class ReviewMixin:
                     self.review_panel.preview_parts(self.doc[self.current_page], row.get("parts") or [row["geometry"]])
             self._set_info_bar_message(f'已定位第 {self.current_page+1} 页，请核对选定位置。')
         elif self.word_doc is not None and "key" in row:
-            key = json.dumps(row["key"], ensure_ascii=True)
-            script = f"Array.from(document.querySelectorAll('[data-key]')).find(e=>e.dataset.key==={key})?.scrollIntoView({{block:'center'}});"
+            from privacyguard.utils.word_preview_extra import locate_block
+            script = locate_block(row["key"], (row.get("span") or [0])[0])
             self.word_preview.page().runJavaScript(script)
 
     def review_decide(self, row, state):
@@ -272,7 +272,7 @@ class ReviewMixin:
             rows = []
             for block_key, entry in self.word_data.items():
                 try:
-                    matches = build_word_rule_matches(entry.get("text", ""), self.word_replace_rules, self.replacement_text)
+                    matches = build_word_rule_matches(entry.get("text", ""), self.word_replace_rules, self.replacement_text, soft_breaks=entry.get("_soft_breaks"))
                 except RuntimeError:
                     self._rule_review_failed = key
                     raise

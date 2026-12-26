@@ -122,7 +122,7 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
         return checked
 
 
-def save_verified_docx(document, destination, source_path=None, *, source_revision=None):
+def save_verified_docx(document, destination, source_path=None, *, source_revision=None, new_file=False):
     """Reopen DOCX and compare every document part before atomic publication.
 
     This ensures the intended edited package was saved intact; it does not
@@ -131,8 +131,13 @@ def save_verified_docx(document, destination, source_path=None, *, source_revisi
     from .export_validation import verify_docx_export
 
     with AtomicExport(destination, source_path) as output:
+        if new_file and output.destination.exists():
+            raise ExportValidationError("输出文件已存在，未覆盖。请重新执行。")
         document.save(str(output.path))
+        verified_identity = _file_identity(output.path)
         checked = verify_docx_export(output.path, document)
+        if _file_identity(output.path) != verified_identity:
+            raise ExportValidationError("临时文件在核对期间发生变化，未保存。")
         if source_revision is not None:
             source_revision.verify()
         output.commit()

@@ -74,6 +74,9 @@ class WordBatchReplaceWorker(QThread):
             "stopped": False,
             "rules": [] if self.private_rule_mapping else list(self.rules),
             "skipped": [],
+            "unconfigured": [],
+            "needs_review": [],
+            "not_started": [],
             "private_rule_mapping": self.private_rule_mapping,
         }
 
@@ -88,22 +91,27 @@ class WordBatchReplaceWorker(QThread):
                 self.progress_signal.emit(idx, total, current_name)
                 from privacyguard.utils.rule_templates import canonical_file
                 file_rules = self.file_plan.get(canonical_file(file_path)) if self.file_plan is not None else self.rules
-                if file_rules is None:
-                    summary["skipped"].append(file_path)
+                from privacyguard.utils.rule_templates import plan_has_rules
+                if file_rules is None or not plan_has_rules(None, file_rules):
+                    group = "skipped" if file_rules is None else "unconfigured"
+                    summary[group].append(file_path)
                     self.progress_signal.emit(idx + 1, total, current_name)
                     continue
 
                 try:
                     output_path, replace_stats = (self._process_single_file(file_path, file_rules=file_rules)
                                                  if self.file_plan is not None else self._process_single_file(file_path))
-                    summary["success"].append({
+                    images = replace_stats.get("images", 0) if isinstance(replace_stats, dict) else 0
+                    summary["needs_review" if images else "success"].append({
+                        "images": images,
                         "input": file_path,
                         "output": output_path,
                         "total_replacements": max(0, int(replace_stats.get("total_replacements", 0) or 0))
                         if isinstance(replace_stats, dict) else 0,
                         "rule_counts": replace_stats.get("rule_counts", []) if isinstance(replace_stats, dict) else [],
                     })
-                    self.file_done_signal.emit(file_path, output_path)
+                    if not images:
+                        self.file_done_signal.emit(file_path, output_path)
                 except Exception as e:
                     # W6: 兜底捕获全部异常（含 PackageNotFoundError 等未显式列出的类型），
                     # 否则单文件异常会逃出 run()，finished_signal 永不发射，批量 UI 永久卡死
@@ -120,7 +128,9 @@ class WordBatchReplaceWorker(QThread):
                 finally:
                     self.progress_signal.emit(idx + 1, total, current_name)
 
-            summary["processed"] = len(summary["success"]) + len(summary["failed"]) + len(summary["skipped"])
+            summary["processed"] = sum(len(summary[key]) for key in (
+                "success", "needs_review", "skipped", "unconfigured", "failed"))
+            summary["not_started"] = self.file_paths[summary["processed"]:]
             self.finished_signal.emit(summary)
         finally:
             self._cleanup_temp_dirs()
@@ -132,6 +142,8 @@ class WordBatchReplaceWorker(QThread):
         if not is_safe:
             raise ConversionError("输入文件路径不安全", error_msg)
 
+        from privacyguard.utils.document_source import SourceRevision
+        revision = SourceRevision.capture(file_path)
         ext = os.path.splitext(file_path)[1].lower()
         if ext == ".docx":
             source_docx = file_path
@@ -141,36 +153,42 @@ class WordBatchReplaceWorker(QThread):
             raise ConversionError("不支持的文件格式", f"{file_path}")
 
         doc = Document(source_docx)
+        revision.verify()
         replace_stats = self._apply_rules_to_document(doc, file_rules=file_rules)
-        output_path = self._build_output_path(file_path)
+        output_path = self._build_output_path(file_path, needs_review=bool(replace_stats.get("images")))
         from privacyguard.utils.export_transaction import save_verified_docx
-        save_verified_docx(doc, output_path, [file_path, source_docx])
+        save_verified_docx(doc, output_path, [file_path, source_docx], source_revision=revision, new_file=True)
         return output_path, replace_stats
 
     def _apply_rules_to_document(self, doc, file_rules=None):
         from privacyguard.utils.word_parts import apply_word_rules, map_word_content
         from privacyguard.utils.export_transaction import ExportValidationError
-        risks = map_word_content(doc).risks
-        unsupported = [key for key in risks if not key.startswith("\u4fee\u8ba2")]
+        content = map_word_content(doc)
+        images = sum(count for key, count in content.risks.items() if key.startswith("图片"))
+        unsupported = [key for key in content.risks if not key.startswith(("修订", "图片"))]
         if unsupported:
-            raise ExportValidationError("\u6279\u91cf\u6587\u4ef6\u542b\u672a\u8986\u76d6\u5185\u5bb9\uff0c\u8bf7\u5355\u72ec\u6253\u5f00\u590d\u6838\u3002")
-        return apply_word_rules(doc, self.rules if file_rules is None else file_rules, self.default_replacement_text)
+            raise ExportValidationError("批量文件含未覆盖内容，请单独打开复核。")
+        stats = apply_word_rules(doc, self.rules if file_rules is None else file_rules,
+                                 self.default_replacement_text, content=content)
+        stats["images"] = images
+        return stats
 
-    def _build_output_path(self, file_path):
+    def _build_output_path(self, file_path, *, needs_review=False):
+        label = "文字已处理_图片待核对" if needs_review else "replaced"
         base_path = os.path.splitext(file_path)[0]
         timestamp = time.strftime("%Y%m%d_%H%M%S")
-        candidate = f"{base_path}__replaced_{timestamp}.docx"
+        candidate = f"{base_path}__{label}_{timestamp}.docx"
         if not os.path.exists(candidate):
             return candidate
 
         suffix = 1
         while suffix <= 9999:
-            candidate_with_suffix = f"{base_path}__replaced_{timestamp}_{suffix}.docx"
+            candidate_with_suffix = f"{base_path}__{label}_{timestamp}_{suffix}.docx"
             if not os.path.exists(candidate_with_suffix):
                 return candidate_with_suffix
             suffix += 1
         # P2 防御：超过 9999 个同名文件（异常/恶意目录）时避免无界循环，直接返回带大后缀
-        return f"{base_path}__replaced_{timestamp}_{suffix}.docx"
+        return f"{base_path}__{label}_{timestamp}_{suffix}.docx"
 
     def _convert_doc_to_docx(self, doc_path):
         """v37.7.6: 委托给共享转换模块。"""

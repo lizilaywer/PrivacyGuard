@@ -220,7 +220,7 @@ def word_match_key(match):
 
 def word_review_hits(entry, hits):
     decisions = entry.get("_review", {})
-    removed = entry.setdefault("_review_removed", {})
+    removed = entry["_review_removed"] = {}
     for hit in hits:
         if decisions.get(word_match_key(hit)) == "excluded":
             removed[word_match_key(hit)] = hit

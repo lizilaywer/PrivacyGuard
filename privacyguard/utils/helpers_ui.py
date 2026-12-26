@@ -105,6 +105,25 @@ def build_batch_result_rows(summary):
             "fallback_dir": os.path.dirname(input_path) if input_path else "",
         })
 
+    for group, status, detail in (
+        ("unconfigured", "未处理", "没有启用规则，未生成副本"),
+        ("skipped", "已跳过", "按计划跳过，未生成副本"),
+        ("not_started", "未开始", "任务已停止，未生成副本"),
+    ):
+        for path in summary.get(group, []):
+            rows.append({
+                "status": status, "status_key": group, "document": os.path.basename(path),
+                "detail": detail, "action": "双击定位原文件", "open_path": path,
+                "fallback_dir": os.path.dirname(path),
+            })
+    for item in summary.get("needs_review", []):
+        path = item["output"]
+        rows.append({
+            "status": "待复核", "status_key": "review", "document": os.path.basename(item["input"]),
+            "detail": f"已替换 {item['total_replacements']} 处文字，{item['images']} 处图片未处理",
+            "action": "双击打开输出", "open_path": path, "fallback_dir": os.path.dirname(path),
+        })
+
     for item in success_items:
         if not isinstance(item, dict):
             continue
@@ -114,7 +133,8 @@ def build_batch_result_rows(summary):
             "status": "成功",
             "status_key": "success",
             "document": os.path.basename(input_path) if input_path else "未知文档",
-            "detail": os.path.basename(output_path) if output_path else "已生成输出文件",
+            "detail": ("规则未命中，已生成副本" if item.get("total_replacements") == 0
+                       else os.path.basename(output_path) if output_path else "已生成输出文件"),
             "action": "双击打开输出",
             "open_path": output_path,
             "fallback_dir": os.path.dirname(output_path) if output_path else "",

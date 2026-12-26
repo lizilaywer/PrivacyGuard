@@ -75,9 +75,9 @@ class WordWorker(QThread):
                 if self.isInterruptionRequested():
                     break  # 保留已处理结果
 
-                text = output[key].get('text', '')
                 from privacyguard.utils.review_decisions import word_review_hits
-                output[key]['ocr'] = word_review_hits(output[key], self._find_matches(text, person_names))
+                from privacyguard.utils.word_wrap import scan_matches
+                output[key]['ocr'] = word_review_hits(output[key], scan_matches(output[key], self._find_matches, person_names))
 
                 processed += 1
                 # B1: last_emit_time 只在真正发射时才更新（由 _emit_progress 返回）
@@ -114,8 +114,10 @@ class WordWorker(QThread):
             text = output[key].get('text', '')
             if not text:
                 continue
+            from privacyguard.utils.word_wrap import projection
+            projected = projection(text, output[key].get("_soft_breaks"))
             for p in person_patterns:
-                for name, _s, _e in find_person_names_by_pattern(text, p):
+                for name, _s, _e in find_person_names_by_pattern(projected.text if projected else text, p):
                     names.add(name)
         return names
 

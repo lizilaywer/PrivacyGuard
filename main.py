@@ -67,9 +67,10 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QAbstractItemView, QTableWidget, QMenu,
                              QTableWidgetItem, QHeaderView)
 from PyQt6.QtGui import QPixmap, QImage, QColor, QCursor, QIcon, QDesktopServices, QFont, QShortcut, QKeySequence, QPainter
-from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker, QObject, pyqtSlot,
+from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker,
                           QSize, QTimer, QUrl, pyqtSignal, QThread, QEvent)
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+from privacyguard.ui.word_bridge import WebViewBridge as WebViewBridge  # 兼容旧导入路径
 from privacyguard.ui.word_preview_resources import install_word_preview_pages, register_preview_scheme
 from PyQt6 import sip
 
@@ -632,184 +633,6 @@ class _RegionOCRWorker(QThread):
             self.failed.emit()
 
 
-# === WebView Bridge：Python 与 JavaScript 通信 ===
-class WebViewBridge(QObject):
-    """Python 与 JavaScript 通信的桥梁"""
-
-    def __init__(self, main_window, parent=None):
-        super().__init__(parent)
-        self.main_window = main_window
-        self._scroll_position = 0  # 保存的滚动位置
-        self._pending_scroll_restore = False  # 是否有待恢复的滚动位置
-
-    @pyqtSlot(str, int, int, str)
-    def add_manual_redaction(self, key, start, end, selected_text):
-        """添加精确手动脱敏（仅选中区域）
-
-        Args:
-            key: word_data 中的键（如 paragraph_0）
-            start: 起始位置
-            end: 结束位置
-            selected_text: 被选中的文本
-        """
-        # W4: 扫描运行时整体替换 word_data 会丢失用户在此期间添加的手动
-        # 脱敏，并可能因并发写触发 RuntimeError。扫描期间直接拒绝手动操作。
-        if (self.main_window.active_worker is not None
-                and self.main_window.active_worker.isRunning()
-                and getattr(self.main_window, 'doc_type', None) == 'docx'):
-            QMessageBox.information(
-                self.main_window, "扫描进行中",
-                "智能扫描正在进行中，请等待扫描完成后再添加手动脱敏。"
-            )
-            return
-
-        if key in self.main_window.word_data:
-            # 检查重叠
-            for existing in self.main_window.word_data[key]['manual']:
-                if not (end <= existing['start'] or start >= existing['end']):
-                    # 存在重叠，显示提示
-                    QMessageBox.warning(self.main_window, "无法添加", "该区域与已有脱敏区域重叠")
-                    return
-
-            self.main_window.capture_word_change()
-            self.main_window.word_data[key]['manual'].append({
-                'start': start,
-                'end': end,
-                'text': selected_text,
-                'replacement': self.main_window.replacement_text,
-                'mode': 'exact'  # 精确模式：只高亮选中区域
-            })
-            self.main_window.render_word_preview()
-        else:
-            # 添加调试日志
-            logger.warning("键 '%s' 不在 word_data 中", key)
-            QMessageBox.warning(self.main_window, "添加失败", f"无法定位文本区域 (键: {key})")
-
-    @pyqtSlot(str, str)
-    def add_manual_redaction_global(self, key, selected_text):
-        """添加全局手动脱敏（整篇相同文本）
-
-        Args:
-            key: 当前选中的 key（用于定位上下文）
-            selected_text: 选中的文本
-        """
-        # W4: 同 add_manual_redaction，扫描期间拒绝以避免竞态
-        if (self.main_window.active_worker is not None
-                and self.main_window.active_worker.isRunning()
-                and getattr(self.main_window, 'doc_type', None) == 'docx'):
-            QMessageBox.information(
-                self.main_window, "扫描进行中",
-                "智能扫描正在进行中，请等待扫描完成后再添加手动脱敏。"
-            )
-            return
-
-        # 遍历所有 word_data，为每个包含该文本的位置添加脱敏
-        self.main_window.capture_word_change()
-        for k, data in self.main_window.word_data.items():
-            text = data['text']
-            if not text:
-                continue
-
-            # 查找所有匹配位置
-            pattern = re.escape(selected_text)
-            for match in re.finditer(pattern, text):
-                start = match.start()
-                end = match.end()
-
-                # 检查是否与已有脱敏重叠
-                overlap = False
-                for existing in data['manual']:
-                    if not (end <= existing['start'] or start >= existing['end']):
-                        overlap = True
-                        break
-
-                if not overlap:
-                    data['manual'].append({
-                        'start': start,
-                        'end': end,
-                        'text': selected_text,
-                        'replacement': self.main_window.replacement_text,
-                        'mode': 'global'  # 全局模式：高亮所有相同文本
-                    })
-
-        self.main_window.render_word_preview()
-
-    @pyqtSlot(str, int, int)
-    def remove_manual_redaction(self, key, start, end):
-        """删除手动脱敏
-
-        Args:
-            key: word_data 中的键
-            start: 起始位置
-            end: 结束位置
-        """
-        if key in self.main_window.word_data:
-            manual_list = self.main_window.word_data[key]['manual']
-            # 查找要删除的项
-            for i, item in enumerate(manual_list):
-                if item['start'] == start and item['end'] == end:
-                    # 检查是否是全局模式
-                    if item.get('mode') == 'global':
-                        # 全局模式：删除所有相同文本的脱敏
-                        text_to_remove = item['text']
-                        self.remove_global_redaction(text_to_remove)
-                    else:
-                        # 精确模式：只删除当前项
-                        self.main_window.capture_word_change()
-                        manual_list.pop(i)
-                        self.main_window.render_word_preview()
-                    return
-
-    def remove_global_redaction(self, text):
-        """删除所有全局模式的脱敏（批量撤销）
-
-        Args:
-            text: 要删除的文本
-        """
-        self.main_window.capture_word_change()
-        count = 0
-        for key, data in self.main_window.word_data.items():
-            manual_list = data['manual']
-            # 从后往前删除，避免索引问题
-            for i in range(len(manual_list) - 1, -1, -1):
-                item = manual_list[i]
-                if item.get('mode') == 'global' and item['text'] == text:
-                    manual_list.pop(i)
-                    count += 1
-
-        if count > 0:
-            # 安全审计 v40.1: 不记录脱敏原文，只记数量+首尾掩码
-            _m = text[:1] + "***" + text[-1:] if isinstance(text, str) and len(text) > 2 else "***"
-            logger.info("[撤销] 删除了 %s 个全局脱敏(len=%d %s)", count, len(text) if isinstance(text, str) else 0, _m)
-            self.main_window.render_word_preview()
-
-    def get_scroll_position(self):
-        """获取当前保存的滚动位置"""
-        return self._scroll_position
-
-    def set_scroll_position(self, position):
-        """设置要恢复的滚动位置"""
-        self._scroll_position = position
-        self._pending_scroll_restore = True
-
-    def clear_pending_scroll_restore(self):
-        """清除待恢复标志"""
-        self._pending_scroll_restore = False
-
-    def has_pending_scroll_restore(self):
-        """检查是否有待恢复的滚动位置"""
-        return self._pending_scroll_restore
-
-    @pyqtSlot(str, float)
-    def report_word_preview_scroll(self, panel_id, ratio):
-        """接收 Word 双栏预览滚动比例并同步到另一侧。"""
-        try:
-            panel = str(panel_id or "").strip().lower()
-            ratio_value = float(ratio)
-        except (TypeError, ValueError):
-            return
-        self.main_window._sync_word_compare_scroll(panel, ratio_value)
-
 # === Word 文档处理线程 ===
 # v37.7.6: 改为使用模块化 WordWorker，补充 default_rules 参数
 class WordWorker(_ModularWordWorker):
@@ -1237,7 +1060,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def _build_word_html_from_docx(self, docx_path):
         """将 DOCX 转成 HTML，并把嵌入图片提取到临时目录。"""
-        import mammoth
+        from privacyguard.utils.word_layout import preview_html
+        import secrets
 
         asset_dir = self._create_word_preview_asset_dir()
         image_counter = {"value": 0}
@@ -1258,7 +1082,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     "decoding": "async",
                 }
             except Exception as e:
-                logger.warning("[Word预览] 提取嵌入图片失败: %s", e)
+                logger.warning("[Word预览] 提取嵌入图片失败: %s", type(e).__name__)
                 return {
                     "src": WORD_PREVIEW_BROKEN_IMAGE_DATA_URI,
                     "loading": "lazy",
@@ -1266,23 +1090,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     "data-pg-image-error": "1",
                 }
 
-        with open(docx_path, "rb") as docx_file:
-            result = mammoth.convert_to_html(
-                docx_file,
-                convert_image=mammoth.images.img_element(convert_image_to_file),
-            )
-
-        if getattr(result, "messages", None):
-            for message in result.messages:
-                logger.info("[Word预览] Mammoth: %s", message)
-        # P1-3: 对 mammoth 输出做白名单消毒，防止恶意文档经 mammoth 反射未转义内容
-        # 注入脚本（file:// 上下文 + pyBridge 可移除遮罩 = 漏脱风险）。
-        # 消毒发生在 mammoth 输出阶段；可信交互 JS 在下游 _inject_interactive_html 注入，不受影响。
-        from privacyguard.utils.html_sanitize import sanitize_preview_html
-        return sanitize_preview_html(result.value)
+        self._word_layout_id = "pg" + secrets.token_hex(12)
+        return preview_html(self.word_doc, self.word_data, self._word_layout_id, convert_image_to_file)
 
     # ============== v37.6.0: 拖拽打开文件功能 ==============
-
     def dragEnterEvent(self, event):
         """拖拽进入事件 - 验证文件类型并提供视觉反馈"""
         self._drag_active = True
@@ -5777,6 +5588,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         status_colors = {
             "success": Theme.LIGHT["success"],
             "failed": Theme.LIGHT["danger"],
+            "review": "#9A5200",
             "placeholder": Theme.LIGHT["text_secondary"],
         }
         status_backgrounds = {
@@ -7195,6 +7007,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     source_text,
                     self.word_replace_rules,
                     self.replacement_text,
+                    soft_breaks=self.word_data[key].get("_soft_breaks"),
                     manual_matches=self.word_data[key].get("manual", []),
                     # cp63: 关键词行内替换（find|replace）优先于统一替换文本
                     ocr_matches=resolve_word_ocr_replacements(
@@ -7351,7 +7164,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             "success"
         )
         self._refresh_workbench_context()
-        logger.info("[BatchReplace] 完成: %s -> %s", input_path, output_path)
+        logger.info("[BatchReplace] 一份文件已核对并保存")
 
     def _on_batch_replace_file_error(self, index, input_path, error_msg):
         worker = self.batch_worker
@@ -7408,7 +7221,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         success_count = len(success)
         failed_count = len(failed)
         self.batch_total_files = total
-        self.batch_processed_files = total
+        self.batch_processed_files = summary.get("processed", total)
         self.batch_success_count = success_count
         self.batch_failed_count = failed_count
         self.batch_last_summary = summary
@@ -7416,19 +7229,26 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.batch_stage = "stopped" if stopped else "finished"
 
         status_text = "已停止" if stopped else "已完成"
-        self._set_info_bar_message(f"📚 批量替换{status_text}: 成功 {success_count} / 失败 {failed_count}")
-        self._append_batch_log(
-            f"批量替换{status_text}：成功 {success_count} 个，失败 {failed_count} 个。",
-            "warning" if stopped else "success"
-        )
+        from privacyguard.utils.helpers_word_rules import batch_status_notes
+        notes = batch_status_notes(summary)
+        brief = f"批量替换{status_text} · 成功 {success_count} · 失败 {failed_count}"
+        if notes:
+            brief += " · 请查看未处理和待复核项目"
+        self._set_info_bar_message(brief)
+        self._append_batch_log(brief, "warning" if stopped or notes or failed_count else "success")
         self._sync_ui_mode()
 
         lines = [
             f"批量替换{status_text}",
             f"总文件数: {total}",
             f"成功: {success_count}",
-            f"失败: {failed_count}"
+            f"失败: {failed_count}",
+            *notes,
         ]
+        if summary.get("needs_review"):
+            lines.extend(["", "已生成待复核文件（最多显示 10 条）"])
+            for item in summary["needs_review"][:10]:
+                lines.append(f"- {os.path.basename(item['output'])}（{item['images']} 处图片）")
 
         if success:
             lines.append("")
@@ -7786,7 +7606,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             revision = SourceRevision.capture(load_path)
             word_doc = Document(load_path)
             from privacyguard.utils.word_parts import build_word_data
-            word_data = build_word_data(word_doc)
+            notes = {}
+            word_data = build_word_data(word_doc, risks=notes)
             revision.verify()
             self._cleanup_before_open()
             if load_path != getattr(self, "converted_temp_file", None):
@@ -7813,6 +7634,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self._word_scan_meta = None  # W8: 新文档重置扫描状态，避免沿用旧文档的完成标记
 
             self.word_data = word_data
+            self._word_picture_count = sum(n for label, n in notes.items() if label.startswith("图片"))
             self.load_word_review()
 
             # 启用按钮
@@ -7827,13 +7649,17 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.render_word_preview()
 
             self._clear_info_bar_message()
-            # cp113: 加密 Word 打开提示（python-docx 不支持加密保存，导出均不带密码）
+            # cp113: 加密 Word 打开提示（python-docx 不支持加密保存）
+            tips = []
             if word_action == "remove":
-                self._set_info_bar_message("🔓 Word 已解除密码，导出时不带密码")
+                tips.append("🔓 Word 已解除密码，导出时不带密码")
             elif word_action == "open":
-                self._set_info_bar_message(
-                    "ℹ️ Word 已打开。导出时不带密码（python-docx 不支持加密保存）"
-                )
+                tips.append("ℹ️ Word 已打开。导出时不带密码（python-docx 不支持加密保存）")
+            images = self._word_picture_count
+            if images:
+                tips.append(f"含 {images} 处图片，图中文字不会自动替换，请另行核对。")
+            if tips:
+                self._set_info_bar_message("  ".join(tips))
 
         except (OSError, ValueError, KeyError, PackageNotFoundError, BadZipFile, ExportValidationError) as e:
             # W7: 损坏/伪装 docx 抛 PackageNotFoundError；加密 docx 已在上方提前处理
@@ -8276,10 +8102,9 @@ sudo dnf install antiword
             # Word：内存块文本同步搜索（快，无需线程）
             total = 0
             for key, entry in (self.word_data or {}).items():
-                text = (entry or {}).get("text", "") or ""
-                from privacyguard.utils.text_candidates import collect_search_hits
-                for _idx, before, kw_text, after in collect_search_hits(text, keyword, self.search_normalize.isChecked()):
-                    self._append_search_result(("word", key), before, kw_text, after, "段落")
+                from privacyguard.utils.word_wrap import search_word
+                for _idx, before, kw_text, after in search_word(entry, keyword, self.search_normalize.isChecked()):
+                    self._append_search_result(("word", key, _idx), before, kw_text, after, "段落")
                     total += 1
             self.lbl_search_status.setText(f"找到 {total} 处" if total else "未找到匹配内容")
             return
@@ -8384,18 +8209,8 @@ sudo dnf install antiword
             self._flash_search_hit(rect_t)
         elif kind == "word" and self.word_preview is not None:
             target = payload[1]
-            # key 经 json.dumps 转为 JS 字符串字面量（含引号），拼接属性选择器
-            key_js = json.dumps(str(target))
-            js = (
-                "(function(){"
-                f"var el=document.querySelector('[data-key=\"'+{key_js}+'\"]');"
-                "if(el){el.scrollIntoView({behavior:'smooth',block:'center'});"
-                "var old=el.style.backgroundColor;"
-                "el.style.transition='background-color 1.2s';"
-                "el.style.backgroundColor='#FFE066';"
-                "setTimeout(function(){el.style.backgroundColor=old;},1400);}"
-                "})();"
-            )
+            from privacyguard.utils.word_preview_extra import locate_block
+            js = locate_block(target, payload[2] if len(payload) > 2 else 0)
             try:
                 self.word_preview.page().runJavaScript(js)
             except Exception as e:
@@ -9697,8 +9512,8 @@ sudo dnf install antiword
     def word_scan_finished(self, results):
         """Word 文档扫描完成（v36.5: 线程安全）"""
         self.capture_word_change()
-        results_copy = dict(results)
-        scan_meta = results_copy.pop('__scan_meta__', None)
+        from privacyguard.utils.scan_state import word_snapshot
+        results_copy, scan_meta = word_snapshot(self.word_data, results)
 
         # v36.5: 使用锁保护 word_data 访问
         with QMutexLocker(self._word_data_lock):
@@ -9736,6 +9551,7 @@ sudo dnf install antiword
         # W8: 持久化扫描完成状态，供 Word 保存时按 O1 等效逻辑做二次确认
         self._word_scan_meta = {
             'was_cancelled': bool(was_cancelled),
+            'error_type': scan_meta.get("error_type") if scan_meta else None,
             'scanned_blocks': processed_items,
             'total_blocks': total_items,
         }
@@ -9745,7 +9561,7 @@ sudo dnf install antiword
         if header_footer_matches > 0:
             hf_hint = (
                 f"\n\n其中页眉/页脚命中 {header_footer_matches} 处"
-                "（不在预览中显示，保存时将一并脱敏）"
+                "（可在附加内容中复核，保存时将一并脱敏）"
             )
 
         # 判断是部分结果还是完整结果（以取消状态为准）
@@ -10020,6 +9836,7 @@ sudo dnf install antiword
                         self._refresh_undo_redo_buttons()
         # Word 保存
         elif self.word_doc:
+            revision = self._source_revision
             app.setStyleSheet(self._get_file_dialog_style())
             try:
                 fname, _ = QFileDialog.getSaveFileName(self, "保存 Word", "", "Word 文档 (*.docx)")
@@ -10029,6 +9846,11 @@ sudo dnf install antiword
             if fname:
                 # W8: 与 PDF 保存的 O1 对齐——扫描未运行或被取消时，
                 # 文档可能仍有未扫描块，保存前二次确认，避免"误以为已完整脱敏"
+                if self._source_revision is not revision or revision is None:
+                    return
+                if document_busy(self):
+                    QMessageBox.information(self, "正在处理", "请先完成或停止识别，再导出当前文档。")
+                    return
                 scan_meta = getattr(self, '_word_scan_meta', None)
                 if scan_meta is None or scan_meta.get('was_cancelled'):
                     if scan_meta is None:
@@ -10037,7 +9859,7 @@ sudo dnf install antiword
                         scanned = scan_meta.get('scanned_blocks', 0)
                         total = scan_meta.get('total_blocks', 0)
                         warn_msg = (
-                            f"智能扫描曾被取消，仅完成 {scanned}/{total} 个块。\n\n"
+                            f"智能扫描未完成，已检查 {scanned}/{total} 个块。\n\n"
                             f"未扫描的内容可能含有敏感信息，保存后不会对其做智能脱敏。\n\n"
                             f"是否仍要继续保存？"
                         )
@@ -10048,7 +9870,12 @@ sudo dnf install antiword
                     )
                     if reply != QMessageBox.StandardButton.Yes:
                         return
-                self._save_word(fname)
+                if self._source_revision is revision and not document_busy(self):
+                    self._word_export_running = True
+                    try:
+                        self._save_word(fname)
+                    finally:
+                        self._word_export_running = False
 
     def _save_word(self, fname):
         """在内存中打开工作副本，核对原件版本后保存 Word 脱敏结果。"""
@@ -10101,7 +9928,7 @@ sudo dnf install antiword
                 "3. 尝试保存到其他位置"
             )
 
-        except (OSError, IOError, RuntimeError, ValueError, KeyError, AttributeError, PackageNotFoundError) as e:
+        except (OSError, IOError, RuntimeError, ValueError, KeyError, AttributeError, PackageNotFoundError, BadZipFile) as e:
             # W7: 保存时模板 docx 损坏抛 PackageNotFoundError，纳入捕获避免直达全局 hook
             QApplication.restoreOverrideCursor()
             QMessageBox.critical(

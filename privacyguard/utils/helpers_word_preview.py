@@ -75,20 +75,18 @@ def resolve_word_preview_image_suffix(content_type):
 WORD_PREVIEW_BLOCK_SELECTOR = '[data-word-block="1"][data-key]'
 
 
-def build_word_panel_update_script(block_updates):
-    """构建仅更新正文块的 Word 预览增量刷新脚本。"""
+def build_word_panel_update_script(block_updates, session=""):
+    """Patch only text within the current document. Never replace an element's HTML."""
     payload = json.dumps(block_updates or {}, ensure_ascii=False)
+    token = json.dumps(session)
     return f"""
         (function() {{
+            if (document.body?.dataset.pgSession !== {token} || !window.pgRenderWord) return;
             const updates = {payload};
             const elements = document.querySelectorAll('{WORD_PREVIEW_BLOCK_SELECTOR}');
             elements.forEach(function(el) {{
-                const key = el.dataset.key;
-                if (Object.prototype.hasOwnProperty.call(updates, key)) {{
-                    const nextHtml = updates[key];
-                    if (el.innerHTML !== nextHtml) {{
-                        el.innerHTML = nextHtml;
-                    }}
+                if (Object.prototype.hasOwnProperty.call(updates, el.dataset.key)) {{
+                    window.pgRenderWord(el, updates[el.dataset.key]);
                 }}
             }});
         }})();

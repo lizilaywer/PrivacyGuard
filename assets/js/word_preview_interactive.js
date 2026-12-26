@@ -24,7 +24,7 @@
                 console.error('QWebChannel error:', e);
             }
         }
-        setupContextMenu();
+        if (document.body.dataset.pgReadonly !== '1') setupContextMenu();
     });
 
     // v35.1: 备用右键位置（用于复杂 DOM 结构中 getSelection() 返回空值的情况）
@@ -70,7 +70,7 @@
         let highlightElement = target.closest('.manual-highlight');
 
         // 点击手动脱敏标记
-        if (highlightElement) {
+        if (highlightElement && !selectedText) {
             console.log('[ContextMenu] 点击了手动脱敏标记');
             showRemoveMenu(e.clientX, e.clientY, highlightElement);
             return;
@@ -141,24 +141,12 @@
         const range = selection.getRangeAt(0);
         const textInfo = findTextPosition(selectedText, range);
 
-        // 即使 textInfo 为 null 也不直接返回，使用全局模式
-        let buttonConfigs = [];
-
-        if (!textInfo || textInfo.mode === 'global' || textInfo.key === '__GLOBAL__') {
-            // 降级到全局模式：只显示全文脱敏选项
-            console.log('[showAddMenu] 使用全局降级模式');
-            // v36.1 安全修复：使用配置对象替代 HTML 字符串
-            buttonConfigs = [
-                { text: '📄 全文脱敏此内容', action: 'add-global-only', textData: selectedText }
-            ];
-        } else {
-            // 正常情况：提供精确和全局两种选项
-            buttonConfigs = [
-                { text: '🎯 选中区域添加脱敏', action: 'add-exact', key: textInfo.key, start: textInfo.start, end: textInfo.end, textData: selectedText },
-                { text: '📄 整篇相同字节添加脱敏', action: 'add-global', key: textInfo.key, textData: selectedText }
-            ];
-        }
-
+        const buttonConfigs = !textInfo ? [
+            { text: '请在同一段内选择，或到下方附加内容中标记', disabled: true }
+        ] : [
+            { text: '🎯 选中区域添加脱敏', action: 'add-exact', ...textInfo },
+            { text: '📄 全文脱敏相同文字', action: 'add-global', ...textInfo }
+        ];
         const menu = createMenu(buttonConfigs);
         positionMenu(menu, x, y);
         attachMenuHandlers();
@@ -176,298 +164,141 @@
                 const key = this.dataset.key;
                 const start = parseInt(this.dataset.start);
                 const end = parseInt(this.dataset.end);
-                const text = this.dataset.text;
+                const text = this.pgSelectedText;
 
                 if (action === 'remove') {
                     callRemove(key, start, end);
                 } else if (action === 'add-exact') {
                     callAddExact(key, start, end, text);
                 } else if (action === 'add-global') {
-                    callAddGlobal(key, text);
-                } else if (action === 'add-global-only') {
-                    // 全局降级模式，不需要 key 参数
-                    callAddGlobal(null, text);
+                    callAddGlobal(key, start, end, text);
                 }
             });
         });
     }
 
+    function afterChange(accepted) {
+        if (accepted) window.getSelection().removeAllRanges();
+    }
+
     function callRemove(key, start, end) {
-        console.log('[callRemove] 调用撤销: key=' + key + ' start=' + start + ' end=' + end);
-        console.log('[callRemove] pyBridge=', pyBridge, 'webChannelReady=', webChannelReady);
         if (pyBridge && webChannelReady) {
-            try {
-                pyBridge.remove_manual_redaction(key, start, end);
-                console.log('[callRemove] ✓ 撤销调用成功');
-            } catch(e) {
-                console.error('[callRemove] ✗ 撤销调用失败:', e);
-            }
-        } else {
-            console.error('[callRemove] ✗ pyBridge 或 webChannel 未就绪');
+            pyBridge.remove_manual_redaction(document.body.dataset.pgSession, key, start, end, afterChange);
         }
         hideContextMenu();
     }
 
     function callAddExact(key, start, end, text) {
         if (pyBridge && webChannelReady) {
-            pyBridge.add_manual_redaction(key, start, end, text);
+            pyBridge.add_manual_redaction(document.body.dataset.pgSession, key, start, end, text, afterChange);
         }
         hideContextMenu();
-        const selection = window.getSelection();
-        selection.removeAllRanges();
     }
 
-    function callAddGlobal(key, text) {
-        // v36.5: 移除敏感信息日志
-        console.log('[callAddGlobal] 调用全局脱敏（文本已隐藏）');
+    function callAddGlobal(key, start, end, text) {
         if (pyBridge && webChannelReady) {
-            // key 为 null 时表示纯全局模式
-            pyBridge.add_manual_redaction_global(key || '', text);
+            pyBridge.add_manual_redaction_global(document.body.dataset.pgSession, key, start, end, text, afterChange);
         }
         hideContextMenu();
-        const selection = window.getSelection();
-        selection.removeAllRanges();
+    }
+
+    // The DOM counts UTF-16 code units. The source map counts Unicode code
+    // points and includes one character for each Word text-wrapping break.
+    function sourceText(fragment) {
+        fragment.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+        return fragment.textContent;
     }
 
     function findTextPosition(selectedText, range) {
         try {
-            // v36.5: 移除敏感信息日志
-            console.log('[findTextPosition] ========== 开始查找 ==========');
-            console.log('[findTextPosition] 选中文本（已隐藏内容）');
-            console.log('[findTextPosition] Range:', {
-                startContainer: range.startContainer?.nodeName,
-                startOffset: range.startOffset,
-                endContainer: range.endContainer?.nodeName,
-                endOffset: range.endOffset
-                // 移除 text 字段，避免泄露敏感信息
-            });
-
-            let container = range.commonAncestorContainer;
-            if (!container) {
-                console.warn('[findTextPosition] ✗ 无 commonAncestorContainer，使用全局降级');
-                return createGlobalFallbackResult(selectedText);
-            }
-
-            console.log('[findTextPosition] commonAncestorContainer:', container.nodeName, container.nodeType);
-
-            // 如果是文本节点，获取其父元素
-            if (container.nodeType === 3) {
-                container = container.parentNode;
-            }
-
-            // 查找包含 data-key 的元素（向上遍历）
-            let element = container;
-            let maxIterations = 50;
-            let iterations = 0;
-            let foundKey = null;
-
-            while (element && iterations < maxIterations) {
-                iterations++;
-                if (element.dataset && element.dataset.key) {
-                    foundKey = element.dataset.key;
-                    console.log('[findTextPosition] ✓ 找到 data-key:', foundKey);
-                    break;
-                }
-                element = element.parentNode;
-                if (element === document.body || element === document.documentElement) {
-                    console.warn('[findTextPosition] 到达文档顶部，未找到 data-key，尝试文本内容定位');
-                    break;  // 不返回 null，继续尝试其他方法
-                }
-            }
-
-            // 方法 1: 精确计算（如果有 data-key）
-            if (foundKey && element) {
-                const key = foundKey;
-
-                // === 方法 1a: 直接使用 Range 计算位置（最可靠）===
-                try {
-                    const textNodes = [];
-                    const walker = document.createTreeWalker(
-                        element,
-                        NodeFilter.SHOW_TEXT,
-                        {
-                            acceptNode: function(node) {
-                                // 接受所有非空文本节点
-                                return NodeFilter.FILTER_ACCEPT;
-                            }
-                        }
-                    );
-
-                    let node;
-                    while (node = walker.nextNode()) {
-                        textNodes.push(node);
-                    }
-
-                    console.log('[findTextPosition] 找到', textNodes.length, '个文本节点');
-
-                    // 打印所有文本节点信息
-                    for (let i = 0; i < Math.min(textNodes.length, 10); i++) {
-                        const tn = textNodes[i];
-                        console.log(`[findTextPosition] 节点[${i}]:`, {
-                            text: tn.textContent.substring(0, 30),
-                            isStart: tn === range.startContainer,
-                            isEnd: tn === range.endContainer
-                        });
-                    }
-
-                    // 计算起始位置
-                    let startOffset = 0;
-                    let startFound = false;
-
-                    // 特殊处理：如果 startContainer 是元素节点，找到它的第一个文本节点
-                    let startContainer = range.startContainer;
-                    if (startContainer.nodeType === 1) {  // 元素节点
-                        console.log('[findTextPosition] startContainer 是元素节点，查找第一个文本子节点');
-                        for (let i = 0; i < textNodes.length; i++) {
-                            if (element.contains(textNodes[i]) || element === textNodes[i].parentNode) {
-                                startContainer = textNodes[i];
-                                break;
-                            }
-                        }
-                    }
-
-                    for (let i = 0; i < textNodes.length; i++) {
-                        const tn = textNodes[i];
-                        if (!startFound) {
-                            if (tn === startContainer || (startContainer && tn.contains && tn.contains(startContainer))) {
-                                startOffset += range.startOffset;
-                                startFound = true;
-                                console.log('[findTextPosition] ✓ 起始节点匹配, offset:', range.startOffset);
-                            } else {
-                                startOffset += tn.textContent.length;
-                            }
-                        }
-                    }
-
-                    // 计算结束位置
-                    let endOffset = 0;
-                    let endFound = false;
-
-                    let endContainer = range.endContainer;
-                    if (endContainer.nodeType === 1) {
-                        console.log('[findTextPosition] endContainer 是元素节点，查找第一个文本子节点');
-                        for (let i = 0; i < textNodes.length; i++) {
-                            if (element.contains(textNodes[i]) || element === textNodes[i].parentNode) {
-                                endContainer = textNodes[i];
-                                break;
-                            }
-                        }
-                    }
-
-                    for (let i = 0; i < textNodes.length; i++) {
-                        const tn = textNodes[i];
-                        if (!endFound) {
-                            if (tn === endContainer || (endContainer && tn.contains && tn.contains(endContainer))) {
-                                endOffset += range.endOffset;
-                                endFound = true;
-                                console.log('[findTextPosition] ✓ 结束节点匹配, offset:', range.endOffset);
-                            } else {
-                                endOffset += tn.textContent.length;
-                            }
-                        }
-                    }
-
-                    console.log('[findTextPosition] Range 计算结果:', { startFound, endFound, startOffset, endOffset });
-
-                    if (startFound && endFound && startOffset >= 0 && endOffset > startOffset) {
-                        console.log('[findTextPosition] ✓✓✓ Range 计算成功 ✓✓✓');
-                        return { key, start: startOffset, end: endOffset };
-                    }
-                } catch (e) {
-                    console.error('[findTextPosition] Range 计算出错:', e);
-                }
-
-                // === 方法 1b: 文本匹配（后备）===
-                console.log('[findTextPosition] 尝试文本匹配方法...');
-                let originalText = '';
-                if (element.dataset.originalText) {
-                    // 安全解码：使用 DOMParser 替代 innerHTML，防止 XSS
-                    const parser = new DOMParser();
-                    const doc = parser.parseFromString(element.dataset.originalText, 'text/html');
-                    originalText = doc.body.textContent || '';
-                    console.log('[findTextPosition] 原始文本长度:', originalText.length);
-                }
-
-                if (!originalText) {
-                    originalText = element.textContent || '';
-                }
-
-                // 尝试直接匹配
-                let foundStart = originalText.indexOf(selectedText);
-                if (foundStart !== -1) {
-                    console.log('[findTextPosition] ✓✓✓ 直接匹配成功 ✓✓✓');
-                    return { key, start: foundStart, end: foundStart + selectedText.length };
-                }
-
-                // 尝试归一化匹配
-                const normalizedSelected = selectedText.replace(/\s+/g, ' ').trim();
-                const normalizedOriginal = originalText.replace(/\s+/g, ' ');
-                foundStart = normalizedOriginal.indexOf(normalizedSelected);
-                if (foundStart !== -1) {
-                    console.log('[findTextPosition] ✓✓✓ 归一化匹配成功 ✓✓✓');
-                    return { key, start: foundStart, end: foundStart + selectedText.length };
-                }
-            }
-
-            // 方法 2: 文本内容定位（遍历所有 data-key 元素）
-            console.log('[findTextPosition] 尝试文本内容定位方法...');
-            const textResult = findPositionByTextContent(selectedText);
-            if (textResult) {
-                console.log('[findTextPosition] ✓✓✓ 文本内容定位成功 ✓✓✓');
-                return textResult;
-            }
-
-            // 方法 3: 全局脱敏降级
-            console.log('[findTextPosition] 所有精确方法失败，使用全局降级模式');
-            return createGlobalFallbackResult(selectedText);
-
-        } catch (e) {
-            console.error('[findTextPosition] 异常:', e);
-            return createGlobalFallbackResult(selectedText);
+            const node = range.commonAncestorContainer;
+            const container = node.nodeType === 1 ? node : node.parentElement;
+            const element = container?.closest('[data-word-block="1"][data-key]');
+            if (!element || document.body.dataset.pgReadonly === '1') return null;
+            const prefix = document.createRange();
+            prefix.selectNodeContents(element);
+            prefix.setEnd(range.startContainer, range.startOffset);
+            const before = sourceText(prefix.cloneContents());
+            const raw = sourceText(range.cloneContents());
+            const text = raw.trim();
+            const normalize = value => value.trim().replace(/\s+/g, '');
+            if (!text || normalize(text) !== normalize(selectedText)) return null;
+            const padding = Array.from(raw).length - Array.from(raw.trimStart()).length;
+            const start = Number(element.dataset.start || 0) + Array.from(before).length + padding;
+            return { key: element.dataset.key, start, end: start + Array.from(text).length, textData: text };
+        } catch (_) {
+            return null;
         }
     }
 
-    function createGlobalFallbackResult(selectedText) {
-        console.log('[findTextPosition] 创建全局降级结果，文本长度:', selectedText.length);
-        return {
-            key: '__GLOBAL__',
-            start: 0,
-            end: selectedText.length,
-            mode: 'global',
-            text: selectedText
-        };
-    }
-
-    function findPositionByTextContent(selectedText) {
-        // 遍历所有带有 data-key 的元素，查找包含选中文本的元素
-        const elements = document.querySelectorAll('[data-key]');
-        const normalizedSelected = selectedText.replace(/\s+/g, ' ').trim();
-
-        for (const el of elements) {
-            const key = el.dataset.key;
-            if (!key || key === '__GLOBAL__') continue;
-
-            let originalText = '';
-            if (el.dataset.originalText) {
-                // 安全解码：使用 DOMParser 替代 innerHTML，防止 XSS
-                const parser = new DOMParser();
-                const doc = parser.parseFromString(el.dataset.originalText, 'text/html');
-                originalText = doc.body.textContent || '';
-            } else {
-                originalText = el.textContent || '';
-            }
-
-            const normalizedOriginal = originalText.replace(/\s+/g, ' ');
-            const foundStart = normalizedOriginal.indexOf(normalizedSelected);
-
-            if (foundStart !== -1) {
-                console.log('[findTextPosition] 文本内容定位找到匹配，key:', key);
-                return { key, start: foundStart, end: foundStart + selectedText.length };
+    const wordSlots = new WeakMap();
+    function collectSlots(el) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+        let offset = Number(el.dataset.start || 0);
+        const slots = [];
+        let node;
+        while ((node = walker.nextNode())) {
+            if (node.nodeName === 'BR') {
+                offset += 1;
+            } else if (node.nodeType === Node.TEXT_NODE && node.length) {
+                const text = node.nodeValue;
+                const end = offset + Array.from(text).length;
+                slots.push({start: offset, end, text, node});
+                offset = end;
             }
         }
-
-        return null;
+        for (const slot of slots) {
+            const holder = document.createElement('span');
+            slot.node.replaceWith(holder);
+            holder.append(slot.node);
+            slot.node = holder;
+        }
+        wordSlots.set(el, slots);
+        return slots;
     }
+
+    window.pgRenderWord = function(el, changes) {
+        if (!changes.length && !wordSlots.has(el)) return;
+        const details = el.closest('details');
+        if (changes.length && details) details.open = true;
+        const slots = wordSlots.get(el) || collectSlots(el);
+        const right = document.body.dataset.pgReadonly === '1';
+        let first = 0;
+        for (const slot of slots) {
+            while (first < changes.length && changes[first].end <= slot.start) first++;
+            if (first >= changes.length || changes[first].start >= slot.end) {
+                if (slot.edited) slot.node.textContent = slot.text;
+                slot.edited = false;
+                continue;
+            }
+            const content = document.createDocumentFragment();
+            const chars = Array.from(slot.text);
+            let cursor = 0;
+            for (let i = first; i < changes.length && changes[i].start < slot.end; i++) {
+                const item = changes[i];
+                const a = Math.max(0, item.start - slot.start);
+                const b = Math.min(chars.length, item.end - slot.start);
+                if (cursor < a) content.append(chars.slice(cursor, a).join(''));
+                if (!right || item.start >= slot.start) {
+                    const mark = document.createElement('mark');
+                    const manual = item.source === 'manual';
+                    mark.className = right ? 'replace-preview-highlight' :
+                        (manual ? 'manual-highlight' : 'ocr-highlight');
+                    mark.dataset.source = item.source;
+                    mark.dataset.key = el.dataset.key;
+                    mark.dataset.start = item.manual_start ?? item.start;
+                    mark.dataset.end = item.manual_end ?? item.end;
+                    mark.title = manual ? '手动脱敏' : (item.rule_name || (right ? '文本替换' : '智能脱敏'));
+                    mark.textContent = right ? item.replacement : chars.slice(a, b).join('');
+                    content.append(mark);
+                }
+                cursor = b;
+            }
+            if (cursor < chars.length) content.append(chars.slice(cursor).join(''));
+            slot.node.replaceChildren(content);
+            slot.edited = true;
+        }
+    };
 
     // v36.1 安全修复：使用 DOM 方法替代 innerHTML，防止 XSS
     function createMenu(buttonConfigs) {
@@ -493,7 +324,7 @@
             if (config.key !== undefined) btn.setAttribute('data-key', config.key);
             if (config.start !== undefined) btn.setAttribute('data-start', config.start);
             if (config.end !== undefined) btn.setAttribute('data-end', config.end);
-            if (config.textData !== undefined) btn.setAttribute('data-text', config.textData);
+            if (config.textData !== undefined) btn.pgSelectedText = config.textData;
 
             // 设置 disabled 状态
             if (config.disabled) {
