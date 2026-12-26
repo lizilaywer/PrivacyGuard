@@ -7,12 +7,12 @@ This file is the primary development guide for Codex and other coding agents wor
 ## Project Overview
 
 **Project**: PrivacyGuard 脱敏卫士  
-**Current Version**: v40.4.0 (release candidate)
+**Current Version**: v40.4.0
 **Last Updated**: 2026-12-26
 
 开发前先读 [整改与复验记录](docs/current/REMEDIATION_RESULTS_20261226.md)，原始问题见 [独立审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
-**Status**: v40.4.0 为候选源码，尚未发布。跨行姓名、关键词和手机号按一次命中分段复核，保留原来的单行入口。PDF 编辑后校验再切换，工作台用单一线程处理 PyMuPDF 调用。Word 预览和导出按 XML 位置对应。RapidOCR 3.9.2 和既有模型保持不变，字符候选仍默认关闭。正式下载仍为 v40.3.7，Windows 独立标签 `v40.3.7-windows`，v40.2.3 Windows 包仍不可分发。GPL-3.0-only、署名、NOTICE 和分阶段协作流程保持不变。
+**Status**: v40.4.0 正式版，两个便携包及校验文件使用同一标签。跨行姓名、关键词和手机号按一次命中分段复核，保留原来的单行入口。PDF 编辑后校验再切换，工作台用单一线程处理 PyMuPDF 调用。Word 预览和导出按 XML 位置对应。RapidOCR 3.9.2 和既有模型保持不变，字符候选仍默认关闭。回退版本保留 v40.3.7，Windows 独立标签 `v40.3.7-windows`，v40.2.3 Windows 包仍不可分发。GPL-3.0-only、署名、NOTICE 和分阶段协作流程保持不变。
 
 PrivacyGuard is a Python + PyQt6 desktop application for intelligent redaction of PDF and Word documents.
 

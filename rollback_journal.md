@@ -1,5 +1,9 @@
 # Rollback Journal - Word Batch Replace Iteration
 
+## 2026-12-26 · v40.4.0 正式版
+
+以 `v40.4.0` 标识本次发布。应用代码同 `d3637b8`，复验见 [整改记录](docs/current/REMEDIATION_RESULTS_20261226.md)。回退时保留当前原件与导出件，关闭软件，将 [Windows v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) 或 [Mac v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) 解压到新目录，核对旧版摘要后启动。旧版无法处理新跨行复核记录，请基于原件重新检查，切勿直接复用草稿。不要改写已发布标签。
+
 ## 2026-12-26 · v40.4.0 候选版
 
 - 变更前为 `codex/github-publication` 的 `867f43a`。审查记录 `558b1c9`。本次代码仅在 `codex/redaction-integrity` 分阶段提交，无正式标签。

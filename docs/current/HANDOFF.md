@@ -1,7 +1,7 @@
 # 交接现场
 
-- 2026-12-26，Windows 11 x64。分支 `codex/redaction-integrity`，源码候选 v40.4.0。前两轮构建提交 `1d4d267`、`044cf61`。最新候选已补充手工框选和 Word 冷启动修复，精确 HEAD 用 `git rev-parse HEAD` 核对。
-- 起点 `codex/github-publication` 的 `867f43a`，比 `origin/main` 的 `ee88bf2` 多一次协作规程提交。本机 `main` 历史独立，切勿互合并。保留既有 v40.3.7 两个发布，不发标签或覆盖下载。
+- 2026-12-26。v40.4.0 正式发布线，基于 `codex/redaction-integrity` 的 `d3637b8` 和正式版文档。核对 [发布标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) 与远端 `main`，不要把本机独立的 `main` 合进来。旧版 v40.3.7、v40.3.7-windows 保留回退，不发 v40.2.3 Windows。
+- 应用源码不变。两端通过[上一轮原生构建](https://github.com/lizilaywer/PrivacyGuard/actions/runs/51948204740)，本轮从正式说明所在提交重新打包。校验以正式版附件为准。官网在独立仓库 `lizilaywer/privacyguard-site`，发布后按检查表触发同步。
 - 工作树交接范围仅为已提交的代码、工具、测试、文档和一张虚构样本截图。个人配置、临时脚本、样本、日志、构建目录和便携成品均不入库。不要按提交号拼装源文件，取完整候选树。
 - 先读[本轮实测](REMEDIATION_RESULTS_20261226.md)、[最新状态](STATUS.md)和[开发日志首条](DEV_LOG.md)。缺陷原貌在[独立审查](INDEPENDENT_AUDIT_20261226.md)，部分内容仅适用于旧版。
 - 主体变更
@@ -17,4 +17,4 @@
 - 首轮 macOS 源码通过，后续两次有任务因托管资源不足取消。当前工作流复用已跑过回归的原生主机，Windows 和 macOS 均需逐项核对解压成品自检。
 - 本地已验证 Windows 构建资料包解压后可生成便携包。最终候选以实际提交对应的 [CI 记录](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml?query=branch%3Acodex%2Fredaction-integrity) 和同批 ZIP 摘要为准。以 `verify-portable:` 开头的推送会触发两端原生构建，不自动发布。
 - 未做 Windows 10、Intel Mac、全版本 macOS、Microsoft Word 桌面版和全部真实案卷覆盖。Mac 目标仍为 Apple Silicon、macOS 14 以上、临时签名，未公证。历史 v40.2.3 Windows 包禁发。
-- 下一轮如需正式发布，先核对目标提交的两端构建、解压自检、署名文件、资源摘要和隐私清单，按 [发布检查表](RELEASE_CHECKLIST.md) 操作。
+- 新版本按 [发布检查表](RELEASE_CHECKLIST.md) 重新核对两端构建、校验文件和官网同步情况。

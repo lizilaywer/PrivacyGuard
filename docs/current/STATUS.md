@@ -1,5 +1,11 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## v40.4.0 正式版 · 2026-12-26
+
+- [两个平台的便携包与 SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-0) · [复验范围与边界](REMEDIATION_RESULTS_20261226.md)
+- 使用同一个 `v40.4.0` 标签。Windows x64 未签名，macOS 14+ 仅支持 Apple Silicon，使用临时签名、未公证。回退见 [Windows v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) 和 [macOS v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7)。
+- 双平台应用代码基线 `d3637b8` 已通过[原生构建与解压自检](https://github.com/lizilaywer/PrivacyGuard/actions/runs/51948204740)。发布前另跑 Windows 全量回归、31 项界面测试和 17 项离线自检。正式包随更新后的说明重新构建，校验请使用发布页附件。下方候选阶段记录保留供追溯。
+
 ## v40.4.0 候选版 · 2026-12-26
 
 - 开发分支 `codex/redaction-integrity`。本轮候选与已发布的 v40.3.7 分开。未替换任何现有下载，不分发 v40.2.3 Windows 包。

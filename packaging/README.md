@@ -50,7 +50,7 @@
 
 首次可双击根目录 `BUILD_WINDOWS_PORTABLE.bat`，要求 Windows Python 3.11 x64。
 Windows 便携中间产物：`dist/windows-portable/PrivacyGuard`；旧安装器仍使用 `dist/PrivacyGuard`，不能混用。
-BuildKit 只提供构建输入。两端分别在原生环境构建，验收范围见[候选版复验记录](../docs/current/REMEDIATION_RESULTS_20261226.md)。
+BuildKit 只提供构建输入。两端分别在原生环境构建，验收范围见[双平台复验记录](../docs/current/REMEDIATION_RESULTS_20261226.md)。
 
 ```cmd
 packaging\windows\scripts\build_complete.bat

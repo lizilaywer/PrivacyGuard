@@ -1,8 +1,14 @@
-# v40.4.0 候选版整改与复验
+# v40.4.0 整改与复验
 
 2026-12-26，在 Windows 11 x64 上复核。整改基线为 `867f43a`，候选分支为 `codex/redaction-integrity`。本文对应[开发前的独立审查](INDEPENDENT_AUDIT_20261226.md)，正式发布和下载仍以 [Releases](https://github.com/lizilaywer/PrivacyGuard/releases) 为准。
 
 [操作手册](../../user-guides/用户使用手册.md) · [开发日志](DEV_LOG.md) · [版本记录](../../CHANGELOG.md) · [构建与自检](#build)
+
+## 发布验证
+
+- [正式下载及两端校验文件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) · [跨行操作示例](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-0) · [出包前的双平台核对](https://github.com/lizilaywer/PrivacyGuard/actions/runs/51948204740)
+- 两端各运行 1,035 项回归，Windows 1,032 项通过，macOS 1,033 项通过。两端均缺两份真实样本，Windows 另有一项受符号链接权限限制。另独立复跑 31 项界面测试和 17 项自检。Windows 程序未签名，Mac 使用临时签名、未经公证，最低系统为 macOS 14，原生测试运行在 Apple Silicon 上。
+- 用另一个阅读引擎复核扫描件及混合页两种查找、三种导出的 18 份结果。其中 12 份另行提取底图并核对目标与旁字。补测 Word 打开 112 次、双栏核对 36 次、关闭窗口 16 次。以上均使用虚构样本。
 
 ## 用原来的入口即可
 

@@ -9,12 +9,16 @@
 一个由中国基层律师从真实文书工作需求出发、借助 AI 持续开发的开源桌面工具。
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/source-40.4.0-167d89)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v40.4.0-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20macOS-526479)](#下载与运行)
 [![Stars](https://img.shields.io/github/stars/lizilaywer/PrivacyGuard?style=social)](https://github.com/lizilaywer/PrivacyGuard/stargazers)
 
-[官网](https://lizilaywer.github.io/privacyguard-site/) · [下载与运行](#下载与运行) · [功能一览](#功能一览) · [使用手册](user-guides/用户使用手册.md) · [English](README_EN.md) · [反馈问题](https://github.com/lizilaywer/PrivacyGuard/issues)
+[官网](https://lizilaywer.github.io/privacyguard-site/) · [下载与运行](#下载与运行) · [更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html) · [功能一览](#功能一览) · [使用手册](user-guides/用户使用手册.md) · [English](README_EN.md) · [反馈问题](https://github.com/lizilaywer/PrivacyGuard/issues)
+
+**[下载 Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip)　·　[下载 macOS 苹果芯片版](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip)**
+
+v40.4.0　·　[版本说明与校验文件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)　·　[新手指南](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)
 
 </div>
 
@@ -28,7 +32,7 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 ## 看看实际界面
 
-### v40.4.0 候选版 · 姓名换行也能一起复核
+### v40.4.0 · 姓名换行也能一起复核
 
 这一页里，“顾予”在上一行最右侧，“宁”在下一行最左侧。在自定义关键词里填 `顾予宁|某甲`，运行智能脱敏，打开复核就能同时查看两段。在右侧点一次 **确认**，两处都遮住，替换词“某甲”只写一次。同一页的“顾予安”原样保留。
 
@@ -91,15 +95,16 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 ### 直接使用
 
-> 当前源码为 **v40.4.0 候选版**。下方已发布的 v40.3.7 便携包不包含本次跨行复核等改动。
+**[v40.4.0 正式版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)**　请下载对应平台的 ZIP 并完整解压，无需另装 Python。打开前可对照同名的 SHA-256 文件核验。
 
-**官网：<https://lizilaywer.github.io/privacyguard-site/>。** [官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html)汇总了两个平台的安装包、SHA-256 校验值、macOS 首次打开步骤和国内网盘线路；访问 GitHub 较慢时可以从那里下载。
+| 平台 | 便携包 | 校验文件 | 如何运行 |
+|---|---|---|---|
+| Windows 10 / 11，64 位 | [下载 Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip.sha256) | 运行 `PrivacyGuard\PrivacyGuard.exe`，程序未签名 |
+| macOS 14 及以上，Apple Silicon | [下载 macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip.sha256) | 打开 `PrivacyGuard.app`，临时签名，未公证，不支持 Intel Mac |
 
-也可以直接前往 **[GitHub Releases](https://github.com/lizilaywer/PrivacyGuard/releases)**，按发布说明选择平台和版本。源码版本与已上传便携包可能不同，请核对发布页中的版本、架构、校验值和已知问题。
+首次使用请看[官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html)和[跨行复核示例](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-0)。升级时建议保留原文件夹，新版解压到新目录。
 
-- **Windows**：[下载 v40.3.7 便携版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows)。解压后运行 `PrivacyGuard\PrivacyGuard.exe`，无需安装 Python。
-- **macOS**：[下载 v40.3.7 便携版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7)。适用于 Apple Silicon 和 macOS 14 或更新版本，解压后双击 `PrivacyGuard.app`，无需安装 Python。应用采用 ad-hoc 签名，未公证；首次打开会被系统拦下，需要到「系统设置 → 隐私与安全性」点「仍要打开」，步骤见[官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)。
-- v40.3.7 已修复 v40.3.5 的扫描结束 `TypeError`，并支持在「高级设置 → 浏览与手势」调节 PDF 捏合、滚轮缩放和页边翻页；Windows 上为 Ctrl 加滚轮缩放，并适配了精密滚轮。
+- **回退到 v40.3.7**　[Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) · [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7)。旧版没有 v40.4.0 的跨行复核和导出修复。请先保留原件并完成当前复核。
 - 历史 **v40.2.3 Windows 包不可分发**，请勿使用或转发。验收范围见 [当前状态](docs/current/STATUS.md)。
 - v40.3.0 源码、便携候选包与平台验证状态见 [升级验收记录](docs/current/UPGRADE_COMPLETION_20261119.md)；只有通过原生验证的包才可分发，BuildKit 是源码资料包。
 
@@ -156,7 +161,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-Windows 本机对 v40.4.0 候选源码运行了 **1,035 项回归，1,032 项通过，3 项跳过**。另单独复跑 31 项桌面集成和 17 项内置自检。各套检查有重叠，不能据此计算识别准确率。[查看验证记录](docs/current/REMEDIATION_RESULTS_20261226.md)。
+v40.4.0 在 Windows 和 macOS 上各运行 1,035 项回归，分别通过 1,032 和 1,033 项。两端各缺两份本地样本，Windows 另跳过一项需要符号链接权限的检查。两端另跑 31 项界面测试和 17 项离线自检。各套检查有重叠，不能据此计算识别准确率。[查看验证记录](docs/current/REMEDIATION_RESULTS_20261226.md)。
 
 [贡献指南](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [开发约定](AGENTS.md) · [更新日志](CHANGELOG.md) · [安全反馈](SECURITY.md)
 

@@ -2,7 +2,11 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
-## v40.4.0 候选版（2026-12-26）
+## [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) - 2026-12-26 · 跨行复核、整词替换和导出检查
+
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-0)
+
+两个便携包在同一发布页提供，各附 SHA-256 校验文件。保留 [Windows v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) 和 [macOS v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) 供回退。
 
 - **姓名跨行**　查找或输入完整的“刘德华”，可以同时查看第一行的“刘德”和下一行的“华”。确认一次，两段都遮，替换词只写一次。跨行待确认项尚未生效，请在交付前复核。
 - **框选和预览**　手选时轻微擦到邻字，预填文字不再轻易多带一个字。Word 首次打开和连续切换时核对当前文档，避免打开后长时间停在空白预览。
@@ -11,6 +15,7 @@
 - **扫描和导出**　改善混合页窄条、紧行和红印附近的定位。区分取消、失败和零命中。清理隐藏信息时处理原有裁边之外的内容。重开成品核对替换文字和邻字，内容疑点可返回或继续保存。
 - **Word**　修复重复段落、表格、扩展汉字、同段软换行及图文混排时的预览和导出差异。批量结果区分未配置、未开始、失败、跳过和零命中。图片仍须人工复核。
 - **浏览**　高分屏按实际像素渲染，缩略图限制缓存，放大后页面右侧可滚动到达。打开侧栏后用户的缩放优先。
+- **验证**　两端各跑 1,035 项回归，Windows 通过 1,032 项、跳过 3 项，macOS 通过 1,033 项、跳过 2 项。另复跑桌面集成和程序自检，详见复验记录。
 - 沿用本地 OCR 引擎和模型。详见[手册](user-guides/用户使用手册.md)和[实测范围](docs/current/REMEDIATION_RESULTS_20261226.md)。
 
 ---

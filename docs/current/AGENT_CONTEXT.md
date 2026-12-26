@@ -1,6 +1,6 @@
 # Agent Context — 背景与历史（从 AGENTS.md 外移）
 
-## v40.4.0 候选版增量（2026-12-26）
+## v40.4.0 正式版增量（2026-12-26）
 
 - 本次按 [独立审查](INDEPENDENT_AUDIT_20261226.md) 分阶段整改，操作与边界见 [实测结果](REMEDIATION_RESULTS_20261226.md)。
 - PDF 通过 `PdfOwner` 访问工作台文档。异步结果绑定当前版本，结构变化由 `PageEdit`、`pdf_workspace` 和 `scan_state` 协作，避免旧定位或未验证快照落回当前页。

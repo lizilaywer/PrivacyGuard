@@ -9,10 +9,10 @@
 Built by a practicing lawyer in China, with AI assistance, for everyday document workflows.
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/source-40.4.0-167d89)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/release-v40.4.0-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
+[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -24,11 +24,11 @@ Sharing case materials, preparing training documents, and using AI assistance of
 
 ### Review a name split across two PDF lines
 
-In the **v40.4.0 source candidate**, enter `顾予宁|某甲` as a custom keyword and run the scan. In the review panel, inspect both highlighted fragments, then confirm once to mask both and print a single replacement. The similar name 顾予安 stays untouched. This Windows screenshot uses fictional content.
+In **v40.4.0**, enter `顾予宁|某甲` as a custom keyword and run the scan. In the review panel, inspect both highlighted fragments, then confirm once to mask both and print a single replacement. The similar name 顾予安 stays untouched. This Windows screenshot uses fictional content.
 
 ![Wrapped name and its two review regions in a fictional hearing record](assets/showcase/wrapped-review-v40.4.png)
 
-Pending PDF matches remain unmasked until confirmed. Inspect columns, tables and page breaks manually. The v40.3.7 portable downloads below predate this feature. [Test scope and remaining limitations, in Chinese](docs/current/REMEDIATION_RESULTS_20261226.md).
+Pending PDF matches remain unmasked until confirmed. Inspect columns, tables and page breaks manually. [Test scope and remaining limitations, in Chinese](docs/current/REMEDIATION_RESULTS_20261226.md).
 
 The following screenshots show v40.2.5 running from source on Windows with entirely fictional documents. On-screen masks are editing previews; export and inspect the resulting file before sharing.
 
@@ -51,15 +51,14 @@ The following screenshots show v40.2.5 running from source on Windows with entir
 
 ## Get started
 
-Visit [Releases](https://github.com/lizilaywer/PrivacyGuard/releases) and read the platform, architecture, checksums, and known issues for each artifact. Source and published binaries may have different versions. **The historical v40.2.3 Windows artifact must not be distributed.**
+**[v40.4.0 release notes](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)** · [Installation guide in Chinese](https://lizilaywer.github.io/privacyguard-site/download.html) · [Full changelog](CHANGELOG.md)
 
-Website (Chinese): <https://lizilaywer.github.io/privacyguard-site/>. Its [download page](https://lizilaywer.github.io/privacyguard-site/download.html) lists both installers with SHA-256 checksums, the first-launch steps for macOS, and a mirror download for mainland China.
+| Platform | Portable download | Checksum | Launch |
+|---|---|---|---|
+| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
+| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
 
-[Download the v40.3.7 Windows portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows). Unzip and run `PrivacyGuard\PrivacyGuard.exe`; Python is bundled.
-
-[Download the v40.3.7 macOS portable build](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) for Apple Silicon and macOS 14 or later. Unzip and open `PrivacyGuard.app`; Python is bundled. The app is ad-hoc signed, not notarized, and not compatible with Intel Macs. macOS blocks the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**. See the [current validation record](docs/current/STATUS.md) for tested workflows.
-
-v40.3.7 fixes the post-scan `TypeError` in v40.3.5 and adds PDF pinch, modifier-wheel zoom, and edge page-turn preferences in Advanced Settings. Its Windows source also adapts to Ctrl-wheel and high-resolution wheel input.
+Keep the previous installation in a separate folder. Python is bundled. To roll back, use the v40.3.7 [Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) or [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) release. Older builds lack the latest review and export fixes. **The historical v40.2.3 Windows artifact must not be distributed.**
 
 ### Run from source (64-bit Python 3.11)
 
@@ -115,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-The Windows v40.4.0 candidate ran **1,035 regression tests with 1,032 passes and 3 skips**. We also reran 31 desktop integration tests and 17 built-in self-checks. These suites overlap and do not measure detection accuracy.
+Each platform ran **1,035 regression tests** for v40.4.0. Windows passed 1,032 with 3 skips. macOS passed 1,033 with 2 skips. We also reran 31 desktop integration tests and 17 built-in self-checks. These suites overlap and do not measure detection accuracy.
 
 Contributions to Word XML coverage, PDF sanitization, platform testing, docs, and synthetic fixtures are welcome. Please never attach private documents or passwords to public issues. Read [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 

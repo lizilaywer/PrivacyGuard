@@ -2,7 +2,9 @@
 
 cp89(D5): 每次定版（vX.Y.Z）按序执行，防漏步。
 
-v40.4.0 候选版使用独立分支，提交以 `verify-portable:` 开头时触发两端构建，保留验证产物 7 天，不自动发布、打标签或替换旧下载。下列定版操作留到正式发布阶段。见[本轮复验](REMEDIATION_RESULTS_20261226.md)。
+发布线通过独立分支验证。提交以 `verify-portable:` 开头时触发两端构建，保留验证产物 7 天，不自动发布。核对两个平台的构建、解压自检、SHA-256 和许可证后，把两个 ZIP 和两个同名 .sha256 先传到同一份草稿。逐项核对 GitHub 返回的文件名、大小和摘要后再公开。不可变发布无法事后补上传。见[本轮复验](REMEDIATION_RESULTS_20261226.md)。
+
+正式发布后立即运行 `gh workflow run sync-releases.yml -R lizilaywer/privacyguard-site --ref main`，核对[官网更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html)、首页与下载页。网站定期补查。网盘需要另行上传和核验，不能沿用 GitHub 的文件摘要。
 
 ## 1. 回归锁基线
 

@@ -39,7 +39,7 @@
 - 推荐便携构建：`packaging/macos/scripts/build_portable.sh`
 - 发布环境：`venv_macos_release/bin/python3`，或显式设置 `PRIVACYGUARD_PYTHON`
 - 目标：Apple Silicon arm64 / macOS 14+；全包 Mach-O 审核通过才产生 ZIP
-- [v40.4.0 候选版验证与已知限制](../current/REMEDIATION_RESULTS_20261226.md)
+- [v40.4.0 正式版验证与已知限制](../current/REMEDIATION_RESULTS_20261226.md)
 - 历史 DMG 脚本：`packaging/macos/scripts/build_complete.sh`（不作为本次 ZIP 发布入口）
 - 简化构建脚本：`packaging/macos/scripts/build_macos_app.sh`
 - 证书与公证凭据通过环境变量注入
