@@ -25,6 +25,83 @@ from privacyguard.workers.ocr_worker import OCRWorker
 
 
 class InkTests(unittest.TestCase):
+    def test_digits_use_real_gaps_among_punctuation_and_reject_partial_numbers(self):
+        from privacyguard.ocr.ink_alignment import _digit_run
+
+        proj = np.zeros(244, dtype=int)
+        proj[20:36] = 8
+        for i, c in enumerate("11101010202"):
+            x = 57 + 12 * i
+            width = 5 if c == "1" else 9
+            proj[x : x + width] = 12
+        # A small punctuation mark is also a separate island of ink.
+        proj[189:193] = 2
+        proj[209:229] = 8
+        text = "号11101010202，甲"
+        self.assertEqual(_digit_run(text, (1, 12), proj, 22, 51, 173, False), (57, 186))
+        self.assertIsNone(_digit_run(text, (1, 10), proj, 22, 51, 173, False))
+        self.assertIsNone(_digit_run(text, (2, 12), proj, 22, 51, 173, False))
+        proj[57:67] = 0
+        self.assertIsNone(_digit_run(text, (1, 12), proj, 22, 51, 173, False))
+
+    def test_overprinted_line_requires_review_but_a_red_word_is_still_text(self):
+        box = [[8, 12], [167, 12], [167, 40], [8, 40]]
+        for case in ("ordinary", "edge", "stamp"):
+            with self.subTest(case=case):
+                image = np.full((54, 180, 3), 255, np.uint8)
+                for i in range(7):
+                    x = 10 + i * 22
+                    color = (0, 0, 215) if case != "stamp" and 2 <= i < 5 else (0, 0, 0)
+                    image[14:36, x + 2 : x + 20] = color
+                    image[16:34, x + 4 : x + 18] = 255
+                if case == "stamp":
+                    image[:, 143:148] = (50, 44, 214)
+                if case == "edge":
+                    image[:, 64:69] = (50, 44, 214)
+                (x, y, w, h), review = ink_sub_rect(box, "甲乙丙丁戊己庚", (2, 5), image, 1)
+                self.assertLessEqual(x, 56)
+                self.assertGreaterEqual(x + w, 118)
+                self.assertGreater(x, 49)
+                self.assertLess(x + w, 124)
+                self.assertLessEqual(y, 14)
+                self.assertGreaterEqual(y + h, 36)
+                if case != "ordinary":
+                    self.assertTrue(review)
+
+    def test_tight_and_slanted_boxes_keep_strokes_and_ignore_next_row(self):
+        for slope in (0, 0.052, -0.058):
+            for shrink in (-2, 2):
+                with self.subTest(slope=slope, shrink=shrink):
+                    image = np.full((82, 225, 3), 255, np.uint8)
+                    target = np.zeros(image.shape[:2], bool)
+                    others = target.copy()
+                    for col in range(12, 212):
+                        if (col - 12) % 20 in (0, 1, 18, 19):
+                            continue
+                        y = round(31 + (col - 12) * slope)
+                        if (col - 12) % 20 in (2, 3, 16, 17):
+                            image[y : y + 18, col] = 0
+                        else:
+                            image[y : y + 2, col] = 0
+                            image[y + 16 : y + 18, col] = 0
+                        if 72 <= col < 132:
+                            target[y : y + 18, col] = image[y : y + 18, col, 0] == 0
+                        if shrink < 0:
+                            others[y - 15 : y - 4, col] = True
+                            others[y + 22 : y + 33, col] = True
+                    image[others] = 0
+                    box = [
+                        [12, 31 + shrink],
+                        [212, 31 + shrink + 200 * slope],
+                        [212, 48 - shrink + 200 * slope],
+                        [12, 48 - shrink],
+                    ]
+                    (x, y, width, height), _ = ink_sub_rect(box, "甲乙丙丁戊己庚辛壬癸", (3, 6), image, 1)
+                    cover = np.zeros_like(target)
+                    cover[int(y) : int(y + height), int(x) : int(x + width)] = True
+                    self.assertFalse((target & ~cover).any())
+                    self.assertFalse((others & cover).any())
+
     def test_known_ink_and_adjacent_columns(self):
         for width in (13, 22, 31):
             image = np.full((50, 10 + width * 7, 3), 255, np.uint8)

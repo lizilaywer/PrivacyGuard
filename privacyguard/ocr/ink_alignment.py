@@ -41,6 +41,8 @@ def _weights(text, variant, latin):
 
 
 def _margin(c, terminal, weight):
+    if terminal and c in "）】》」』":
+        return 0.55
     if c in "。，、；：":
         return (0.57 if c in "：；" else 0.65) if terminal else 0.14
     if c.isspace():
@@ -87,12 +89,147 @@ def _estimate(text, proj):
     return best[1], best[0], best[2]
 
 
+def _digit_run(text, span, proj, em, left, right, stamped):
+    """Recover an isolated run of uniform digits when nearby text distorts the line fit."""
+    a, b = span
+    token = text[a:b]
+    suffix = 1 if stamped and token[-1].isalpha() and unicodedata.east_asian_width(token[-1]) in "WF" else 0
+    digits = token[: len(token) - suffix]
+    if not (4 <= len(digits) <= 24 and digits.isascii() and digits.isdecimal()):
+        return None
+    if (a and text[a - 1].isdecimal()) or (b < len(text) and text[b].isdecimal()):
+        return None
+
+    lo = np.flatnonzero((proj > 0) & np.r_[True, proj[:-1] == 0])
+    hi = np.flatnonzero((proj > 0) & np.r_[proj[1:] == 0, True]) + 1
+    # Full-width ideographs set the scale. A run of digits typically has
+    # half that advance. Reject irregular spacing, specks and punctuation.
+    n = len(digits)
+    if len(lo) < n or len(lo) > 1024:
+        return None
+    ink_per_run = np.add.reduceat(proj, lo)
+    if stamped and n >= 7 and len(lo) > n:
+        keep = ink_per_run >= max(5, 0.12 * np.median(ink_per_run))
+        lo, hi, ink_per_run = lo[keep], hi[keep], ink_per_run[keep]
+    options = []
+    for i in np.flatnonzero(np.abs(lo - left) < (2.0 if stamped else 1.2) * em):
+        if i + n + suffix > len(lo):
+            break
+        stop = i + n
+        widths = hi[i:stop] - lo[i:stop]
+        centers = (lo[i:stop] + hi[i:stop]) * 0.5
+        pitch = (centers[-1] - centers[0]) / (n - 1)
+        if not (0.37 * em <= pitch <= 0.70 * em and widths.min() >= pitch * 0.30 and widths.max() <= pitch * 1.14):
+            continue
+        if np.max(np.abs(np.diff(centers) - pitch)) > 0.31 * pitch:
+            continue
+        masses = ink_per_run[i:stop]
+        if masses.min() < 0.32 * np.median(masses):
+            continue
+        # A narrow mark just before a candidate may be its first digit.
+        # Never slide the match past it to include a neighbouring symbol.
+        if (
+            i
+            and hi[stop + suffix - 1] > right + 0.25 * em
+            and lo[i] > left + 0.33 * em
+            and lo[i - 1] >= left - 0.15 * em
+            and centers[0] - (lo[i - 1] + hi[i - 1]) / 2 <= 1.36 * pitch
+        ):
+            continue
+        if suffix and not 1.3 * pitch <= hi[stop] - lo[stop] <= 2.25 * pitch:
+            continue
+        end = int(hi[stop + suffix - 1])
+        if abs(end - right) <= em * (1.7 if stamped else 1.1):
+            loss = 0.0
+            # Repeated digits should have similar widths. A tie leaves the
+            # coordinates at the original line fit rather than guessing.
+            for digit in sorted(set(digits)):
+                indices = [k for k, c in enumerate(digits) if c == digit]
+                loss += np.ptp(widths[indices]) / pitch
+            options.append((loss, int(lo[i]), end))
+    options.sort()
+    if len(options) == 1 or (options and options[0][0] + 0.2 < options[1][0]):
+        return options[0][1:]
+    return None
+
+
+def _refine_number(text, span, proj, em, cut_left, cut_right, stamped):
+    """Correct uncertain horizontal bounds without moving a known outer edge."""
+    start, end = span
+    refined = _digit_run(text, span, proj, em, cut_left, cut_right, stamped)
+    if stamped:
+        # A bold digit may touch a neighbour through a single compressed pixel.
+        # Require two consistent projections. On long numbers with a fixed
+        # start we can also exclude a weak trailing punctuation mark.
+        dense = _digit_run(text, span, np.where(proj > 1, proj, 0), em, cut_left, cut_right, True)
+        if dense and dense != refined:
+            firm = _digit_run(text, span, np.where(proj > 2, proj, 0), em, cut_left, cut_right, True)
+            if (firm and max(abs(dense[j] - firm[j]) for j in (0, 1)) <= 0.12 * em) or (
+                refined is None
+                and len(text[start:end]) >= 8
+                and abs(cut_left - dense[0]) < 0.25 * em
+                and cut_right > dense[1] + em * 0.4
+            ):
+                refined = dense
+    if refined is not None and max(abs(refined[0] - cut_left), abs(refined[1] - cut_right)) > 0.26 * em:
+        # Do not contract across a marginal stroke. A large shift requires
+        # evidence of an overprint corrupting the line's character count.
+        lx, rx = refined
+        if not stamped and lx < cut_left - 0.3 * em and rx < cut_right - 0.3 * em:
+            return cut_left, cut_right
+        if start and (lx <= cut_left or (stamped and lx - cut_left > 0.55 * em)):
+            cut_left = lx
+        if end < len(text) and (rx >= cut_right or (stamped and cut_right - rx > 0.55 * em)):
+            cut_right = rx
+    return cut_left, cut_right
+
+
+def _isolate_line(ink, box, x0, y0, pad):
+    """Cut only at whitespace beside the line. A tight OCR box can cross a stroke."""
+    (left, top), (right, other), (_, bottom), (_, last) = box
+    if ink.shape[1] > 24000 or right - left < 4 or min(last - top, bottom - other) < 4:
+        return ink
+    height, width = ink.shape
+    columns = np.arange(width)
+    slope = (other - top) / (right - left)
+    if abs(slope) > 0.15:
+        return ink
+    offsets = (columns + (x0 - left)) * slope
+    upper = np.rint(offsets + top - y0).astype(np.int32)
+    lower = np.rint(offsets + last - y0).astype(np.int32)
+    margin = max(3, min(pad, 5))
+    cuts = []
+    # Inspect a narrow band beside each edge. Offsets run outward.
+    for edge, sign in ((upper, -1), (lower, 1)):
+        choices = np.arange(-2, margin + 1, dtype=np.int32)
+        indices = edge[None, :] + sign * choices[:, None]
+        outside = (indices < 0) | (indices >= height)
+        values = ink[indices.clip(0, height - 1), columns] & ~outside
+        gaps = ~values.any(axis=1)
+        free = np.flatnonzero(gaps & np.r_[gaps[1:], False])
+        cut = int(choices[free[0]]) if len(free) else margin
+        if not len(free):
+            # Closely set text can leave only one clear scan line. A true
+            # trough is followed by a second band of substantial ink.
+            mass = values.sum(axis=1)
+            idx = int(mass.argmin())
+            if (
+                0 < idx < len(mass) - 1
+                and mass[idx] <= width * 0.01
+                and mass[idx + 1 :].max() >= max(6, width * 0.035, mass[idx] * 5)
+            ):
+                cut = int(choices[idx])
+        cuts.append(edge + sign * cut)
+    y = np.arange(height, dtype=np.int32)[:, None]
+    return ink & (y >= cuts[0]) & (y <= cuts[1])
+
+
 def _locate(box, text, span, image):
     start, end = span
     xs, ys = zip(*box)
     left, top, right, bottom = min(xs), min(ys), max(xs), max(ys)
     height = bottom - top
-    if height < 5 or right - left < height * 0.32 or abs(ys[0] - ys[1]) > 0.45 * height:
+    if height < 5 or right - left < height * 0.32 or abs(ys[0] - ys[1]) > max(0.45 * height, (right - left) * 0.10):
         return None
     pad = max(2, min(8, int(height * 0.12)))
     x0 = max(0, math.floor(left) - pad)
@@ -106,14 +243,35 @@ def _locate(box, text, span, image):
     if gray.max() - int(gray.min()) < 30:
         return None
     ink = gray < 160
+    stamped = False
+    if roi.ndim == 3 and roi.shape[2] == 3:
+        # Suppress an overprinted warm stroke only for measuring glyph positions.
+        # Ordinary red lettering within a line must still count as text.
+        colored = (roi[:, :, 2] >= 180) & ink
+        count = int(colored.sum())
+        crosses = colored[:2].sum() >= 4 or colored[-2:].sum() >= 4
+        if crosses and 0.02 * ink.sum() < count < 0.8 * ink.sum():
+            stamped = True
+            # Keep a separately printed red word if it would leave a long empty interval.
+            dark = ink & ~colored
+            occupied = np.flatnonzero(dark.any(axis=0))
+            gaps = np.diff(np.r_[-1, occupied, dark.shape[1]])
+            if gaps.max() < 1.1 * height:
+                ink = dark
+    slope = abs(ys[1] - ys[0]) > height * 0.10
+    if not stamped and (slope or ink[0].any() or ink[-1].any()):
+        ink = _isolate_line(ink, box, x0, y0, pad)
     if ink.mean() > 0.59:
         return None
-    yy, xx = np.where(ink)
+    # Bound temporary memory by row and column count, not by the number of dark pixels.
+    yy = np.flatnonzero(ink.any(axis=1))
     if not len(yy):
         return None
-    begin = xx.min()
-    stop = xx.max() + 1
-    proj = np.sum(ink[:, begin:stop], axis=0)
+    columns = ink.sum(axis=0)
+    xx = np.flatnonzero(columns)
+    begin = int(xx[0])
+    stop = int(xx[-1]) + 1
+    proj = columns[begin:stop]
     # A neighboring Latin word sometimes extends a few pixels into a separate
     # number box. Drop its fragment only when every digit is still accounted for.
     if text.isascii() and text.isdecimal() and len(text) >= 4:
@@ -123,26 +281,65 @@ def _locate(box, text, span, image):
             begin += int(starts[1])
             proj = proj[starts[1] :]
     boundaries, score, em = _estimate(text, proj)
-    if np.any(np.diff(boundaries) <= 0):
-        return None
+    # Coincident cuts between tightly set interior glyphs do not invalidate
+    # the two outside cuts of a whole phrase. Ask for a visual check.
+    ambiguous = bool(np.any(np.diff(boundaries) <= 0))
     cut_left, cut_right = int(boundaries[start]), int(boundaries[end])
     if cut_right - cut_left < 2:
         return None
     uncertain = bool(
-        score > 0.035
+        stamped
+        or ambiguous
+        or score > 0.035
         or abs(ys[0] - ys[1]) > 0.12 * height
         or (start > 0 and proj[cut_left] > 0)
         or (end < len(text) and proj[cut_right] > 0)
         or gray.max() < 185
         or "□" in text
     )
-    if score > 0.16 or em > 2.8 * height:
+    # Dense print may have imperfect internal spacing. Retain usable
+    # outer cuts with a review flag. Reject a badly fitted line.
+    if score > 0.36 or em > 2.8 * height:
         return None
+    if uncertain and text[start].isdecimal():
+        cut_left, cut_right = _refine_number(text, span, proj, em, cut_left, cut_right, stamped)
+        if end - start >= 6 and text[start:end].isascii() and text[start:end].isdecimal():
+            # A digit touching its neighbour can leave a spuriously thin end cell.
+            # Here the local pitch may only enlarge the protection.
+            steps = np.diff(boundaries[start : end + 1])
+            typical = np.median(steps)
+            if 0.35 * em <= typical <= 0.74 * em:
+                if steps[0] < 0.5 * typical:
+                    cut_left = min(cut_left, max(0, round(boundaries[start + 1] - typical)))
+                if steps[-1] < 0.5 * typical:
+                    cut_right = max(cut_right, min(len(proj), round(boundaries[end - 1] + typical)))
+        if cut_right - cut_left < 2:
+            return None
     ax = x0 + begin
     ay = y0
     # X cuts pass between adjacent glyphs. Each cut includes part of available whitespace.
     cut_left -= 1 if start == 0 else 0
-    cut_right += 1 if end == len(text) else (1 if proj[cut_right] > 0 else 0)
+    cut_right += 1 if end == len(text) else (1 if cut_right < len(proj) and proj[cut_right] > 0 else 0)
+    if (
+        uncertain
+        and text[end - 1].isdecimal()
+        and end < len(text)
+        and cut_right < len(proj)
+        and proj[cut_right - 1] > 0
+    ):
+        cut_right += 1
+    if slope:
+        local = ink[:, max(0, begin + cut_left) : begin + cut_right]
+        ys_local = np.flatnonzero(local.any(axis=1))
+        if len(ys_local) and ys_local[-1] - ys_local[0] > em * 0.4:
+            yy = ys_local
+    if stamped:
+        # Measure height at the selected glyphs. Ignore a few isolated dots of overprint.
+        masses = ink[:, max(0, begin + cut_left) : begin + cut_right].sum(axis=1)
+        active = np.flatnonzero(masses >= max(2, masses.max() * 0.075))
+        if len(active) and active[-1] - active[0] > em * 0.45:
+            inset = max(3, math.ceil(em * 0.24))
+            yy = np.array([max(yy.min(), active[0] - inset), min(yy.max(), active[-1] + inset)])
     return (
         max(0, int(ax + cut_left)),
         max(0, int(ay + yy.min() - 1)),
