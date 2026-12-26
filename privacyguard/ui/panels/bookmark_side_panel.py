@@ -185,6 +185,9 @@ class BookmarkSidePanel(QFrame):
             item = QTreeWidgetItem(parent_item)
             item.setText(0, node.get("title", ""))
             item.setData(0, Qt.ItemDataRole.UserRole, node.get("page", 1))
+            if node.get("page", 1) < 1:
+                item.setToolTip(0, "此书签没有有效的文档内目标页，请核对。")
+                item.setIcon(0, self.style().standardIcon(self.style().StandardPixmap.SP_MessageBoxWarning))
             if node.get("children"):
                 self._build_tree_items(node["children"], item)
 

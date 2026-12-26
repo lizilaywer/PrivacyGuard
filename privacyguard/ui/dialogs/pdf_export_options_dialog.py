@@ -47,10 +47,30 @@ class PdfExportOptionsDialog(QDialog):
         layout.addWidget(buttons)
 
 
+def confirm_output_permissions(parent):
+    """Warn only if this output would drop protection present in the source."""
+    opening = bool(parent.pdf_open_password)
+    editing = bool(parent.pdf_edit_password)
+    lost = []
+    if getattr(parent, "_source_restricted", False) and not editing:
+        lost.append("原件的编辑或复制限制不会保留")
+    if getattr(parent, "_source_had_password", False) and not opening:
+        lost.append("打开文件将无需密码")
+    if not lost:
+        return True
+    summary = ("需要打开密码" if opening else "无需打开密码") + "，" + (
+        "设有编辑密码" if editing else "未设置编辑密码")
+    answer = QMessageBox.question(
+        parent, "请核对导出权限", f"成品{summary}。\n{'。'.join(lost)}。\n"
+        "如需更改，请返回工具栏的密码设置。继续保存吗？",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+    return answer == QMessageBox.StandardButton.Yes
+
+
 def choose_pdf_export_policy(parent, document, selected_filter=""):
     counts = inventory_pdf(document)
     # Normal exports with no extra objects keep the familiar one-dialog flow.
-    if not any(counts[k] for k in counts if k not in ("metadata", "xml")) and "更多" not in selected_filter:
+    if not any(counts.values()) and "更多" not in selected_filter:
         return "preserve", "隐藏部件清点（保持版式，未净化附加内容）：\n" + inventory_summary(counts)
     dialog = PdfExportOptionsDialog(counts, parent)
     if dialog.exec() != QDialog.DialogCode.Accepted:

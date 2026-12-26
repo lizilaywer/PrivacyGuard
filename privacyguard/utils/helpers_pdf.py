@@ -399,8 +399,13 @@ def snapshot_page_data(page_data):
             for it in items:
                 rect = _hit_rect(it)
                 replace = _hit_replace_text(it)
-                tuples.append((float(rect.x()), float(rect.y()),
-                               float(rect.width()), float(rect.height()), replace))
+                coords = (float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), replace)
+                # cp83: 旧 5 元组仍可读取。只保留定位和决定，不写入识别原文。
+                fields = ("rule", "group", "part", "rule_id", "status", "source", "review_hint",
+                          "conflict", "priority", "kind", "action", "origin")
+                meta = {k: it[k] for k in fields if isinstance(it, dict) and k in it
+                        and isinstance(it[k], (str, int, bool))}
+                tuples.append(coords + (meta,) if meta else coords)
             snap_entry[key] = tuples
         snap[pn] = snap_entry
         if entry.get("_review"):
@@ -420,8 +425,15 @@ def restore_page_data(snapshot_pd):
         entry = {"ocr": [], "manual": []}
         for key in ("ocr", "manual"):
             for t in (snap_entry.get(key, []) or []):
-                x, y, w, h, replace = t
-                entry[key].append({'rect': QRectF(x, y, w, h),
+                x, y, w, h, replace = t[:5]
+                if len(t) not in (5, 6) or (len(t) == 6 and not isinstance(t[5], dict)):
+                    raise ValueError("遮罩快照格式无效")
+                import math
+                if (not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y, w, h))
+                        or w <= 0 or h <= 0 or not isinstance(replace or "", str)):
+                    raise ValueError("遮罩快照坐标无效")
+                extra = dict(t[5]) if len(t) == 6 else {}
+                entry[key].append({**extra, 'rect': QRectF(x, y, w, h),
                                    'replace_text': replace or ''})
         result[pn] = entry
         if snap_entry.get("_review"):

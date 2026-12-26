@@ -37,6 +37,7 @@ from privacyguard.utils.app_paths import default_config_path, resource_root
 from privacyguard.utils.license_notice import COPYRIGHT_HOLDER, COPYRIGHT_YEAR, NOTICE_URL
 from privacyguard.utils.document_source import SourceRevision
 from privacyguard.utils.export_transaction import ExportValidationError
+from privacyguard.utils import pdf_workspace
 from privacyguard.utils.scan_state import (
     accept_pdf_result, advance_generation, cancelled, document_busy, incomplete_message, sync_bookmarks,
 )
@@ -1412,9 +1413,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 QMessageBox.warning(self, "无法打开文件", str(error))
                 return
 
-        self._cleanup_before_open()
-        self._cleanup_temp_file()
         try:
+            if multiple and kinds[0] != "image":
+                self._cleanup_before_open()
+                self._cleanup_temp_file()
             if kinds[0] == "image":
                 self._open_images_merge(file_paths)
             elif multiple:
@@ -1469,6 +1471,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         - 打开新文档时卡顿/未响应
         - 文件选择窗口内容不显示
         """
+        # cp88: 在清空书签、页标识和认证状态之前保存上一份文档。
+        if getattr(self, "_draft_timer", None) is not None and self._draft_timer.isActive():
+            self._draft_timer.stop()
+            self._flush_session_draft()
+        self._draft_unresolved = False
+        self._draft_pdf_bytes_pending = False
         self._reset_pdf_navigation()
         advance_generation(self)
         self._scan_issues = {}
@@ -1510,10 +1518,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if hasattr(self, "bookmark_panel"):
             self._reset_bookmark_state()
         # cp83: 清空撤销/恢复双栈并禁用按钮
-        # cp88: 换文档前先 flush 旧文档未落盘的草稿变更
-        if getattr(self, "_draft_timer", None) is not None and self._draft_timer.isActive():
-            self._draft_timer.stop()
-            self._flush_session_draft()
+        self._undo_baseline = None
         self._undo_stack = []
         self._redo_stack = []
         self._refresh_undo_redo_buttons()
@@ -7521,6 +7526,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if not self.doc or (hasattr(self.doc, "is_closed") and self.doc.is_closed):
             QMessageBox.information(self, "提示", "请先打开 PDF 文件")
             return
+        if document_busy(self) or not self._ensure_edit_permission():
+            return
         if self.doc_type != 'pdf':
             QMessageBox.information(self, "提示", "去水印功能仅支持 PDF 文件")
             return
@@ -7555,7 +7562,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             f"共识别到 {len(all_watermarks)} 处卷宗水印"
             f"（跨 {len(affected_pages)} 页，共 {self.doc.page_count} 页）。\n"
             f"示例水印文本：{sample!r}\n\n"
-            f"点击「是」将从内容流删除水印绘制指令（非遮罩，不留白块，不影响正文），不可撤销。是否继续？",
+            f"点击「是」将从内容流删除水印绘制指令（非遮罩，不留白块，不影响正文），可在当前会话撤销。是否继续？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )
@@ -7571,6 +7578,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 removed = remove_watermark_from_stream(self.doc, page)
                 total_removed += removed
             self._pdf_modified = True
+            self._search_ocr_cache.clear()
+            self._ocr_processed_pages.difference_update(affected_pages)
+            self._capture_undo_state(structural=True)
             QApplication.restoreOverrideCursor()
         except Exception as e:
             QApplication.restoreOverrideCursor()
@@ -7605,7 +7615,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             f"请点击「导出」保存修改后的 PDF。"
         )
 
-    def _authenticate_pdf_on_open(self, fname, state):
+    def _authenticate_pdf_on_open(self, fname, state, candidate):
         """cp113: 打开加密 PDF 时弹密码框验证，按动作设置导出加密状态。
 
         与锁按钮共享 pdf_open_password/pdf_edit_password：用户在此选择"打开"
@@ -7617,97 +7627,76 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             state: detect_pdf_password_state 返回的 dict
 
         Returns:
-            bool: True 表示继续打开（已认证，或 owner 限制下用户取消=保留限制打开）；
-                  False 表示用户取消且文档需打开密码，应放弃打开。
+            (读取密码，导出打开密码，导出编辑密码)，取消时不切换工作台。
         """
         needs_user_pw = state["needs_user_pw"]
         file_name = os.path.basename(fname)
         while True:
             dlg = PasswordOpenDialog(self, file_name=file_name, file_type="pdf")
             if dlg.exec() != QDialog.DialogCode.Accepted:
-                # 用户取消
-                if needs_user_pw:
-                    self.doc.close()
-                    self.doc = None
-                    return False
-                # owner restriction：保留限制直接打开
-                return True
+                return None if needs_user_pw else ("", "", "")
             pw = dlg.password
             # fitz.authenticate 返回权限位（>0 成功，0 失败）
-            if self.doc.authenticate(pw) <= 0:
+            if candidate.authenticate(pw) <= 0:
                 QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
                 continue
             # 验证成功，按 action 设置导出加密状态
             action = dlg.action
             # cp114: 无论何种动作，pw 已通过 authenticate 验证，
             # 原文件仍加密，后续 OCR/save_pdf 从磁盘重读需此密码认证
-            self._pdf_auth_password = pw
-            if action == "open":
-                self.pdf_open_password = pw
-                self.pdf_edit_password = ""
-            elif action == "remove":
-                self.pdf_open_password = ""
-                self.pdf_edit_password = ""
-            elif action == "change":
+            if action == "remove":
+                return pw, "", ""
+            if action == "change":
                 new_dlg = EncryptSettingsDialog(self)
                 if new_dlg.exec() == QDialog.DialogCode.Accepted:
-                    self.pdf_open_password = new_dlg.open_password
-                    self.pdf_edit_password = new_dlg.edit_password
-                else:
-                    # 取消修改则保留原密码
-                    self.pdf_open_password = pw
-                    self.pdf_edit_password = ""
-            break
-        self._refresh_encrypt_button_state()
-        return True
+                    return pw, new_dlg.open_password, new_dlg.edit_password
+            return pw, pw, ""
 
     def _open_pdf_file(self, fname):
-        """内部方法：打开 PDF 文件"""
+        """cp113/114: 打开、认证和验证候选文档后再释放原工作台。"""
+        safe, reason = validate_safe_path(fname, allowed_extensions=['.pdf'])
+        if not safe:
+            QMessageBox.critical(self, "路径不安全", f"文件路径未通过安全校验：\n{reason}")
+            return
+        candidate = None
+        try:
+            revision = SourceRevision.capture(fname)
+            candidate = fitz.open(fname)
+            state = detect_pdf_password_state(candidate)
+            passwords = ("", "", "")
+            if state["needs_user_pw"] or state["has_owner_restriction"]:
+                passwords = self._authenticate_pdf_on_open(fname, state, candidate)
+                if passwords is None:
+                    candidate.close()
+                    return
+            restricted = bool(state["has_owner_restriction"] or
+                              not (candidate.permissions & fitz.PDF_PERM_MODIFY) or
+                              not (candidate.permissions & fitz.PDF_PERM_COPY))
+            if not len(candidate):
+                raise ValueError("文档没有页面")
+            revision.verify()
+        except Exception as error:
+            if candidate is not None:
+                candidate.close()
+            QMessageBox.critical(self, "打开失败",
+                                 f"PDF 文件无法打开：{os.path.basename(fname)}\n"
+                                 f"{type(error).__name__}，请检查文件后重试。")
+            return
+        if fname != getattr(self, "_image_source", None):
+            self._cleanup_before_open()
+            self._cleanup_temp_file()
         self.reset_review()
         self._pdf_modified = False
-        self._source_revision = None
-        # 关闭已打开的PDF文档（防止资源泄露）
-        if self.doc:
-            self.doc.close()
-            self.doc = None
-
         self.image_merge_in_progress = False
         self.image_merge_total_images = 0
         self._reset_batch_session_state()
         self._clear_info_bar_message()
         self.file_path = fname
-        # 安全修复: 打开 PDF 前校验路径安全性（防注入/遍历）
-        _safe, _err = validate_safe_path(fname, allowed_extensions=['.pdf'])
-        if not _safe:
-            self.doc = None
-            QMessageBox.critical(
-                self, "路径不安全",
-                f"文件路径未通过安全校验：\n{_err}"
-            )
-            return
-        # O5: fitz.open 对损坏 PDF 抛 FileDataError（继承 RuntimeError），
-        # 上层捕获列表不含该类型会直达全局 exception_hook。此处统一拦截并提示。
-        try:
-            revision = SourceRevision.capture(fname)
-            self.doc = fitz.open(fname)
-            revision.verify()
-        except Exception as e:
-            if self.doc is not None:
-                self.doc.close()
-            self.doc = None
-            QMessageBox.critical(
-                self, "打开失败",
-                f"PDF 文件无法打开：{os.path.basename(fname)}\n\n"
-                f"{type(e).__name__}: {e}\n\n"
-                "文件可能已损坏或不是有效的 PDF。"
-            )
-            return
-
-        # cp113: 加密 PDF 支持——检测密码状态，弹密码框验证，按动作设置导出加密状态
-        state = detect_pdf_password_state(self.doc)
-        if state["needs_user_pw"] or state["has_owner_restriction"]:
-            if not self._authenticate_pdf_on_open(fname, state):
-                return  # 需打开密码且用户取消 → 放弃打开
+        self.doc = candidate
+        self._pdf_auth_password, self.pdf_open_password, self.pdf_edit_password = passwords
+        self._source_restricted = restricted
+        self._source_had_password = state["needs_user_pw"]
+        self._refresh_encrypt_button_state()
         self._source_revision = revision
 
         self.doc_type = 'pdf'
@@ -7735,10 +7724,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.fit_page()
         # cp_bookmark: 预加载 TOC（若面板已展开则立即显示，否则首次展开时再用）
         self._load_pdf_toc()
-        # cp88: 检查并提示恢复未完成的脱敏进度（在撤销基线之前，恢复后状态即基线）
-        self._maybe_restore_session_draft()
-        # cp83: PDF/图片加载完成后压入基线快照（首次撤销有底）
+        # cp88: 先保存原始基线，草稿作为独立状态可一次撤销。
         self._seed_undo_baseline()
+        if self._maybe_restore_session_draft():
+            self._undo_stack.append(self._build_undo_snapshot(structural=True))
+            self._refresh_undo_redo_buttons()
 
     def _decrypt_word_for_open(self, fname):
         """cp113: 弹密码框解密加密 docx，返回 (load_path, password, action)。
@@ -7757,8 +7747,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         """
         from privacyguard.utils.word_crypto import decrypt_docx_to_temp
 
-        # 先清理上一次的转换/解密临时文件，避免堆积
-        self._cleanup_temp_file()
+        # cp113: 新文件验证通过后才能释放原工作台的解密副本。
         temp_dir = self.temp_manager.create_temp_dir()
         base_name = os.path.basename(fname)
         output_path = os.path.join(temp_dir, base_name)
@@ -7776,8 +7765,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             except (OSError, TypeError) as e:
                 QMessageBox.critical(self, "解密失败", f"Word 文档解密失败：{e}")
                 return None, "", ""
-            # 解密成功：登记到 converted_temp_file 以复用清理机制
-            self.converted_temp_file = output_path
+            # 完整加载成功后才登记为当前工作副本。
             return output_path, pw, dlg.action
 
     def _open_word_docx(self, fname):
@@ -7795,6 +7783,18 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 if load_path is None:
                     return  # 用户取消
 
+            revision = SourceRevision.capture(load_path)
+            word_doc = Document(load_path)
+            from privacyguard.utils.word_parts import build_word_data
+            word_data = build_word_data(word_doc)
+            revision.verify()
+            self._cleanup_before_open()
+            if load_path != getattr(self, "converted_temp_file", None):
+                self._cleanup_temp_file()
+            if load_path != fname:
+                self.converted_temp_file = load_path
+                self.converted_temp_dir = os.path.dirname(load_path)
+
             # 打开新文件时失效缓存，避免复用旧 HTML
             self._reset_word_preview_cache()
             self.image_merge_in_progress = False
@@ -7802,9 +7802,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self._reset_batch_session_state()
             self.word_compare_mode = False
             self.word_compare_user_hidden = False
-            revision = SourceRevision.capture(load_path)
-            word_doc = Document(load_path)
-            revision.verify()
             self.word_doc = word_doc
             self._source_revision = revision
             self.file_path = load_path  # cp113: 加密文档指向解密临时文件，预览/保存读取一致
@@ -7815,8 +7812,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.page_data = {}
             self._word_scan_meta = None  # W8: 新文档重置扫描状态，避免沿用旧文档的完成标记
 
-            from privacyguard.utils.word_parts import build_word_data
-            self.word_data = build_word_data(self.word_doc)
+            self.word_data = word_data
             self.load_word_review()
 
             # 启用按钮
@@ -7873,6 +7869,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 转换并打开
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
+            self._cleanup_before_open()
+            self._cleanup_temp_file()
             docx_path = self._convert_doc_to_docx(fname, method)
             if docx_path:
                 # 使用转换后的文件打开
@@ -8028,6 +8026,11 @@ sudo dnf install antiword
                 image_paths = dlg.get_ordered_paths()
                 self.image_merge_total_images = len(image_paths)
 
+            self._cleanup_before_open()
+            self._cleanup_temp_file()
+            self.image_merge_in_progress = True
+            self.image_merge_total_images = len(image_paths)
+            self._set_ui_mode("image_merge")
             # 2. 仅建议另存位置，绝不自动向原图目录写入合并副本。
             base_dir = os.path.dirname(image_paths[0])
             stem = Path(image_paths[0]).stem if len(image_paths) == 1 else "合并图片"
@@ -8446,9 +8449,10 @@ sudo dnf install antiword
         引用复用零拷贝、零额外内存。
         """
         pdf_bytes = None
+        inherited = {}
         if structural and self.doc is not None and not self.doc.is_closed:
             try:
-                new_bytes = self.doc.tobytes()
+                new_bytes = self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
             except Exception as e:
                 logger.error("[cp83] doc.tobytes 失败: %s: %s", type(e).__name__, e)
                 new_bytes = None
@@ -8463,17 +8467,20 @@ sudo dnf install antiword
                     pdf_bytes = new_bytes
             else:
                 pdf_bytes = new_bytes
-        elif not structural:
-            # S1 修复：继承最近结构快照的字节引用（见 docstring）
-            for prev in reversed(self._undo_stack):
-                prev_bytes = prev.get("pdf_bytes")
-                if prev_bytes is not None:
-                    pdf_bytes = prev_bytes
-                    break
+        elif not structural and self._undo_stack:
+            # F2: 只能继承上一版本的快照，包括已落盘的整组引用。
+            previous = self._undo_stack[-1]
+            pdf_bytes = previous.get("pdf_bytes")
+            inherited = {k: previous[k] for k in ("pdf_spill_path", "spill_digest") if k in previous}
         return {
+            **inherited,
             "page_data": snapshot_page_data(self.page_data),
             "pdf_bytes": pdf_bytes,
             "current_page": self.current_page,
+            "page_count": len(self.doc),
+            "processed_pages": sorted(getattr(self, "_ocr_processed_pages", ())),
+            "targeted_incomplete": bool(getattr(self, "_targeted_incomplete", False)),
+            "bookmarks": pdf_workspace.bookmark_state(self),
             "pdf_modified": getattr(self, "_pdf_modified", False),
         }
 
@@ -8518,7 +8525,7 @@ sudo dnf install antiword
             budget = getattr(self, "_UNDO_BYTES_BUDGET", 192 * 1024 * 1024)
             groups = {}   # id(bytes) -> {"bytes": bytes, "snaps": [snap...]}
             order = []    # 首次出现顺序（undo 栈底 → 栈顶 → redo 栈）
-            for stack in (self._undo_stack, self._redo_stack):
+            for stack in ([getattr(self, "_undo_baseline", None) or {}], self._undo_stack, self._redo_stack):
                 for snap in stack:
                     b = snap.get("pdf_bytes")
                     if b is None:
@@ -8531,21 +8538,21 @@ sudo dnf install antiword
             total = sum(len(g["bytes"]) for g in groups.values())
             if total <= budget or len(order) <= 2:
                 return
-            import tempfile
+            import hashlib
             spilled = 0
             for key in order:
                 if total <= budget or len(order) - spilled <= 2:
                     break
                 g = groups[key]
                 try:
-                    fd, path = tempfile.mkstemp(prefix="pgundo_", suffix=".pdf")
-                    with os.fdopen(fd, "wb") as f:
-                        f.write(g["bytes"])
+                    path = self.temp_manager.create_temp_file(suffix=".pdf", content=g["bytes"])
+                    digest = hashlib.sha256(g["bytes"]).hexdigest()
                 except OSError:
                     continue  # 写盘失败保底留在内存（宁可占内存不丢撤销能力）
                 for snap in g["snaps"]:
                     snap["pdf_bytes"] = None
                     snap["pdf_spill_path"] = path
+                    snap["spill_digest"] = digest
                 self._undo_spill_files.add(path)
                 total -= len(g["bytes"])
                 spilled += 1
@@ -8558,106 +8565,67 @@ sudo dnf install antiword
         if not registry:
             return
         referenced = set()
-        for stack in (self._undo_stack, self._redo_stack):
+        for stack in ([getattr(self, "_undo_baseline", None) or {}], self._undo_stack, self._redo_stack):
             for snap in stack:
                 p = snap.get("pdf_spill_path")
                 if p:
                     referenced.add(p)
         for p in list(registry - referenced):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
-            registry.discard(p)
+            if self.temp_manager.release_file(p):
+                registry.discard(p)
 
     def _seed_undo_baseline(self):
         """cp83: 打开文档/扫描完成后压入基线快照（保证首次撤销有底）。"""
         if self.doc is None:
             return
-        self._undo_stack = [self._build_undo_snapshot(structural=True)]
+        self._undo_baseline = self._build_undo_snapshot(structural=True)
+        self._undo_stack = [self._undo_baseline]
         self._redo_stack = []
         self._refresh_undo_redo_buttons()
         self._sweep_undo_spill_files()  # v40.1.4（F2）：旧栈引用的落盘文件清理
 
-    def _apply_snapshot(self, snap):
-        """cp83: 恢复到指定快照（页面结构+遮罩+当前页）。"""
-        if not snap:
-            return
+    def _apply_snapshot(self, snap, *, disk=False, data=None):
+        """cp83: 先整体验证，成功以后才切换活动文档。"""
+        try:
+            prepared = pdf_workspace.validate_restore(self, snap, disk=disk, data=data)
+        except Exception as exc:
+            logger.warning("[cp83] 快照未恢复: %s", type(exc).__name__)
+            QMessageBox.warning(self, "未恢复脱敏进度",
+                                "页面副本缺失、已损坏或与遮罩不匹配。没有套用旧遮罩，原有记录已保留。")
+            return False
         advance_generation(self)
         self._restoring_snapshot = True
-        structure_changed = False
         try:
-            # 结构快照：重开字节流恢复页面（旋转/插入/删除回退）
-            pdf_bytes = snap.get("pdf_bytes")
-            if pdf_bytes is None and snap.get("pdf_spill_path"):
-                # v40.1.4（F2）：超预算被落盘的字节流，应用时读回（0600 临时文件）
-                try:
-                    with open(snap["pdf_spill_path"], "rb") as f:
-                        pdf_bytes = f.read()
-                except OSError as e:
-                    logger.error("[undo] 读取落盘快照失败: %s", type(e).__name__)
-                    pdf_bytes = None
-            if pdf_bytes:
-                try:
-                    new_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                    old_doc = self.doc
-                    self.doc = new_doc
-                    if old_doc is not None and not old_doc.is_closed:
-                        try:
-                            old_doc.close()
-                        except Exception:
-                            pass
-                    self._invalidate_grid_cache()
-                    self._search_ocr_cache.clear()
-                    structure_changed = True
-                except Exception as e:
-                    logger.error("[cp83] 快照重开文档失败: %s: %s", type(e).__name__, e)
-            # 遮罩重建
-            self.page_data = restore_page_data(snap.get("page_data"))
-            self._pdf_modified = snap.get("pdf_modified", False)
-            total = len(self.doc) if self.doc else 0
-            self.current_page = max(0, min(snap.get("current_page", 0), max(0, total - 1)))
-            if getattr(self, "_pdf_modified", False) and hasattr(self, "btn_save"):
+            previous = self.doc
+            self.doc, self.page_data, self.current_page, self._ocr_processed_pages, bookmarks = prepared
+            self._targeted_incomplete = bool(snap.get("targeted_incomplete", False))
+            self._pdf_modified = bool(snap.get("pdf_modified", False))
+            if previous is not self.doc:
+                previous.close()
+            self._invalidate_grid_cache()
+            self._search_ocr_cache.clear()
+            self._refresh_derived_state_after_restore()
+            pdf_workspace.restore_bookmarks(self, bookmarks)
+            if hasattr(self, "btn_save") and (self._pdf_modified or bookmarks or any(
+                    p.get("ocr") or p.get("manual") for p in self.page_data.values())):
                 self.btn_save.setEnabled(True)
-            # 安全审计 v40.1.4（P2-1）：结构恢复后刷新派生状态——
-            # OCR 已扫页集 / 书签 TOC / 搜索结果都持有旧结构页码，不同步会
-            # 让 O1 未扫描告警失真、书签导出回写陈旧页码、搜索定位错页。
-            if structure_changed:
-                self._refresh_derived_state_after_restore()
-            # 重建视图
             if getattr(self, "page_view_mode", False):
                 self._rebuild_page_grid()
             else:
                 self.render_view()
         finally:
             self._restoring_snapshot = False
+        if not disk:
+            self._draft_pdf_bytes_pending = self._pdf_modified
+            self._draft_timer.start()
         self._refresh_undo_redo_buttons()
+        return True
 
     def _refresh_derived_state_after_restore(self):
-        """v40.1.4（P2-1）：结构恢复（undo/redo/重置）后同步派生状态。
-
-        ① _ocr_processed_pages：按恢复后的 page_data 重建（有 ocr 命中的页）。
-        近似值——"扫描过但零命中"的页不计入，可能让 O1 告警偏保守（宁可多提示
-        也不静默放行未扫描导出）；旧集合的页码在新结构下无意义，必须丢弃。
-        ② 书签 TOC：重读 doc，防止书签面板残留旧结构页码（导出回写错页/中止）。
-        ③ 搜索结果：清空旧结构条目（定位/高亮错位）。
-        """
-        try:
-            processed = set()
-            for pn, entry in (self.page_data or {}).items():
-                try:
-                    if isinstance(entry, dict) and entry.get("ocr"):
-                        processed.add(int(pn))
-                except (TypeError, ValueError):
-                    continue
-            self._ocr_processed_pages = processed
-        except Exception:
-            self._ocr_processed_pages = set()
-        try:
-            if hasattr(self, "_load_pdf_toc"):
-                self._load_pdf_toc()
-        except Exception as e:
-            logger.warning("[undo] 结构恢复后刷新书签失败: %s", type(e).__name__)
+        """v40.1.4 P2-1: 清除旧结构搜索结果，覆盖页与书签从快照准确恢复。"""
+        self._inspection_candidates = []
+        self._inspection_fingerprint = None
+        self.grid_selected_pages = set()
         try:
             worker = getattr(self, "_search_worker", None)
             if worker is not None and worker.isRunning():
@@ -8680,12 +8648,14 @@ sudo dnf install antiword
         """cp83: 撤销上一步。栈顶为当前状态，弹出后恢复上一个。"""
         if len(self._undo_stack) < 2:
             return
+        if not self._apply_snapshot(self._undo_stack[-2]):
+            return
         current = self._undo_stack.pop()
         self._redo_stack.append(current)
         # 安全修复: 用 del 切片替代 pop(0) 循环
         if len(self._redo_stack) > self._UNDO_MAX:
             del self._redo_stack[:len(self._redo_stack) - self._UNDO_MAX]
-        self._apply_snapshot(self._undo_stack[-1])
+        self._refresh_undo_redo_buttons()
         self._set_info_bar_message("↶ 已撤销上一步")
 
     def redo(self):
@@ -8697,16 +8667,18 @@ sudo dnf install antiword
         """cp83: 恢复到上一步（重做）。"""
         if not self._redo_stack:
             return
+        if not self._apply_snapshot(self._redo_stack[-1]):
+            return
         snap = self._redo_stack.pop()
         push_undo_snapshot(self._undo_stack, snap, self._UNDO_MAX)
-        self._apply_snapshot(snap)
+        self._refresh_undo_redo_buttons()
         self._sweep_undo_spill_files()
         self._set_info_bar_message("↷ 已恢复到上一步")
 
     def reset_document(self):
         """cp121: 重置文档——恢复到刚打开时的初始状态（清除所有遮罩与编辑）。
 
-        _undo_stack[0] 是文档加载完成时 _seed_undo_baseline 压入的基线快照
+        _undo_baseline 是文档加载完成时 _seed_undo_baseline 压入的基线快照
         （无任何遮罩/编辑），恢复到它即可。恢复后重新 seed 栈（基线成为唯一快照），
         清空 redo，与刚打开文档时的状态完全一致。
 
@@ -8744,11 +8716,17 @@ sudo dnf install antiword
                 self.exit_crop_mode()
             except Exception:
                 pass
-        baseline = self._undo_stack[0]
-        self._apply_snapshot(baseline)
+        baseline = getattr(self, "_undo_baseline", None) or self._undo_stack[0]
+        if not self._apply_snapshot(baseline):
+            return
+        self._draft_timer.stop()
+        self._draft_pdf_bytes_pending = False
+        self._draft_unresolved = False
+
         # 重新 seed：基线成为唯一快照，清空 redo
         self._undo_stack = [baseline]
         self._redo_stack = []
+        self._sweep_undo_spill_files()
         self._refresh_undo_redo_buttons()
         # cp_bookmark: 重置书签状态——清临时脱敏规则 + 从 doc 重读原始 TOC 刷新面板
         # （等价于"重新打开文档"：用户的手动编辑 toc_edited / 全文遮罩临时脱敏全部丢弃；
@@ -8799,24 +8777,30 @@ sudo dnf install antiword
         v40.1.4（性能 #8）：pdf_bytes 可由调用方传入（_capture_undo_state 刚算出
         的快照字节流直接复用），避免同一变更做两次 doc.tobytes() 全档序列化。
         """
-        if (self.doc is None or not self.file_path or self.doc_type != 'pdf'
+        if (getattr(self, "_draft_unresolved", False) or self.doc is None or not self.file_path or self.doc_type != 'pdf'
                 or getattr(self, "_image_source", None) == self.file_path):
             return
         try:
+            if getattr(self, "_source_revision", None) is not None:
+                self._source_revision.verify()
             if pdf_bytes is None and self._draft_pdf_bytes_pending and not self.doc.is_closed:
-                try:
-                    pdf_bytes = self.doc.tobytes()
-                except Exception as e:
-                    logger.error("[cp88] 结构快照字节流失败: %s: %s", type(e).__name__, e)
+                pdf_bytes = self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
             c = self.current_color
-            self._session_store.save_draft(
+            path = self._session_store.save_draft(
                 self.file_path,
                 snapshot_page_data(self.page_data),
                 current_page=self.current_page,
                 mask_color=(c.red(), c.green(), c.blue()),
                 pdf_modified=getattr(self, "_pdf_modified", False),
                 pdf_bytes=pdf_bytes,
+                processed_pages=self._ocr_processed_pages,
+                bookmarks=pdf_workspace.bookmark_state(self, disk=True),
+                targeted_incomplete=getattr(self, "_targeted_incomplete", False),
             )
+            if not path:
+                self._draft_pdf_bytes_pending = self._pdf_modified
+                self._set_info_bar_message("草稿未能更新，请另存当前文档。")
+                return
             self._draft_pdf_bytes_pending = False
             self._session_store.prune_drafts(keep=20)
         except Exception as e:
@@ -8834,14 +8818,24 @@ sudo dnf install antiword
             logger.warning("[cp88] 草稿读取异常: %s: %s", type(e).__name__, e)
             return False
         if not draft:
+            if hasattr(self._session_store, "has_draft") and self._session_store.has_draft(self.file_path):
+                self._draft_unresolved = True
+                QMessageBox.warning(self, "未恢复脱敏进度", "无法读取草稿，已保留原记录。请重新检查后另存。")
             return False
-        total_masks = sum(
-            len(entry.get(k, [])) for entry in draft["page_data"].values()
-            for k in ("ocr", "manual"))
-        if total_masks <= 0 and not draft.get("pdf_modified"):
+        try:
+            total_masks = pdf_workspace.draft_mask_count(draft)
+            saved_str = datetime.fromtimestamp(draft.get("saved_at", 0)).strftime("%m-%d %H:%M")
+        except (TypeError, ValueError, OverflowError, OSError, AttributeError):
+            self._draft_unresolved = True
+            QMessageBox.warning(self, "未恢复脱敏进度", "草稿记录不完整，已保留原记录。")
             return False
-        saved_str = datetime.fromtimestamp(draft.get("saved_at", 0)).strftime("%m-%d %H:%M")
-        warn = "" if match == "exact" else "\n\n⚠ 原文件已变化，恢复后遮罩位置可能错位。"
+        if total_masks <= 0 and not draft.get("pdf_modified") and not draft.get("bookmarks"):
+            return False
+        if match != "exact":
+            self._draft_unresolved = True
+            QMessageBox.warning(self, "原件已变化", "旧草稿已保留，未套用旧位置。本次请重新检查并另存。")
+            return False
+        warn = ""
         reply = QMessageBox.question(
             self, "发现未完成的脱敏进度",
             f"检测到该文档未完成的脱敏进度（{total_masks} 处遮罩，保存于 {saved_str}）。\n\n"
@@ -8852,24 +8846,10 @@ sudo dnf install antiword
             self._session_store.delete_draft(self.file_path)
             return False
         # 结构快照：先换 doc
-        if draft.get("pdf_snap"):
-            snap_bytes = self._session_store.load_pdf_snap(self.file_path)
-            if snap_bytes:
-                try:
-                    new_doc = fitz.open(stream=snap_bytes, filetype="pdf")
-                    old_doc = self.doc
-                    self.doc = new_doc
-                    if old_doc is not None and not old_doc.is_closed:
-                        old_doc.close()
-                    self._invalidate_grid_cache()
-                except Exception as e:
-                    logger.error("[cp88] 结构快照恢复失败: %s: %s", type(e).__name__, e)
-        # 遮罩重建（补齐缺页条目，保持 page_data 全页覆盖不变式）
-        restored = restore_page_data(draft["page_data"])
-        total = len(self.doc) if self.doc else 0
-        self.page_data = {i: restored.get(i, {"ocr": [], "manual": []}) for i in range(total)}
-        self._pdf_modified = bool(draft.get("pdf_modified", False))
-        self.current_page = max(0, min(draft.get("current_page", 0), max(0, total - 1)))
+        data = self._session_store.load_pdf_snap(self.file_path, draft) if draft.get("pdf_snap") else None
+        if not self._apply_snapshot(draft, disk=True, data=data):
+            self._draft_unresolved = True
+            return False
         mc = draft.get("mask_color") or [0, 0, 0]
         try:
             self.current_color = QColor(int(mc[0]), int(mc[1]), int(mc[2]))
@@ -9812,8 +9792,10 @@ sudo dnf install antiword
                 if not self._ensure_edit_permission():
                     return
                 from privacyguard.ui.dialogs.pdf_export_options_dialog import (
-                    choose_pdf_export_policy, confirm_pdf_text_warnings,
+                    choose_pdf_export_policy, confirm_pdf_text_warnings, confirm_output_permissions,
                 )
+                if not confirm_output_permissions(self):
+                    return
                 from privacyguard.ui.dialogs.pdf_export_progress import PdfExportProgress
                 from privacyguard.utils.pdf_structure import PDF_ENGINE_ERRORS, pdf_export_error_message, reachable_pdf_xrefs
                 try:
@@ -9971,16 +9953,7 @@ sudo dnf install antiword
                     #   3. 用户删除全部书签时显式 set_toc([]) 尊重删除意图；
                     #   4. 异常日志不打印可能含敏感标题的 message。
                     try:
-                        if getattr(self, "toc_edited", None) and hasattr(self, "bookmark_panel"):
-                            edited_toc = self.bookmark_panel.collect_toc()
-                            # edited_toc 为空也是合法状态（用户删光书签）→ 显式清空
-                            doc_save.set_toc(edited_toc)
-                        if getattr(self, "bookmark_redact_enabled", False):
-                            toc = doc_save.get_toc(simple=True)
-                            if toc:
-                                # 复用预览的统一规则源，保证所见即所导
-                                new_toc = redact_toc_titles(toc, self._collect_active_toc_rules())
-                                doc_save.set_toc(new_toc)
+                        pdf_workspace.write_bookmarks(self, doc_save)
                     except Exception as e:
                         # 脱敏失败：绝不能继续导出（否则可能泄漏未脱敏书签）
                         logger.error("[书签] 导出时书签处理失败: %s", type(e).__name__)
@@ -10036,7 +10009,8 @@ sudo dnf install antiword
                         try:
                             if self._draft_timer.isActive():
                                 self._draft_timer.stop()
-                            self._session_store.delete_draft(self.file_path)
+                            if not getattr(self, "_draft_unresolved", False):
+                                self._session_store.delete_draft(self.file_path)
                         except Exception:
                             pass  # 草稿删除失败不影响导出成功
 

@@ -86,6 +86,7 @@ class BookmarkMixin:
             toc = []
         self._toc_original = toc  # 缓存原始 TOC（脱敏刷新的基线）
         display_toc = self._compute_display_toc(toc)
+        self._toc_effective = display_toc
         panel.load_toc(display_toc)
         self.toc_edited = None  # 重置编辑缓存
         self._toc_loaded = True
@@ -137,6 +138,7 @@ class BookmarkMixin:
         panel = getattr(self, "bookmark_panel", None)
         if getattr(self, "toc_edited", None) and panel is not None:
             toc = panel.collect_toc()
+            self._toc_effective = toc
         else:
             toc = doc.get_toc(simple=True)
         if toc and redact_toc_titles(toc, self._collect_active_toc_rules()) != toc:
@@ -163,7 +165,11 @@ class BookmarkMixin:
         if panel is None or not getattr(self, "_toc_loaded", False):
             return
         original = getattr(self, "_toc_original", [])
-        display_toc = self._compute_display_toc(original)
+        if getattr(self, "toc_edited", False):
+            display_toc = redact_toc_titles(panel.collect_toc(), build_targeted_keyword_rules(terms, replace_text))
+        else:
+            display_toc = self._compute_display_toc(original)
+        self._toc_effective = display_toc
         panel.load_toc(display_toc)
         self.toc_edited = True  # 标记：导出时回写脱敏后的 TOC
 
@@ -190,12 +196,18 @@ class BookmarkMixin:
         # 不应让书签侧的脱敏效果静默丢失（否则导出会泄漏已遮罩的词）。
         # _targeted_toc_rules 只在 reset_document（重置）或文档关闭时清。
         display_toc = self._compute_display_toc(original)
+        self._toc_effective = display_toc
         panel.load_toc(display_toc)
         self.toc_edited = None  # 刷新后重置编辑标记
 
     def _on_toc_changed(self):
         """面板内容变更 → 标记已编辑（导出时优先用编辑后的 TOC）。"""
         self.toc_edited = True  # 标记位：True 表示有未导出的编辑
+        self._toc_effective = self.bookmark_panel.collect_toc()
+        if hasattr(self, "btn_save"):
+            self.btn_save.setEnabled(True)
+        if hasattr(self, "_capture_undo_state"):
+            self._capture_undo_state()
 
     # === 跳转 ===
 
@@ -324,5 +336,6 @@ class BookmarkMixin:
         self.toc_edited = None
         self._toc_loaded = False
         self._toc_original = []
+        self._toc_effective = None
         self._targeted_toc_rules = None  # 手动框选"全文遮罩"触发的临时书签规则
         self._bookmark_redact_applied = False  # v40.1.4：换文档清"已应用"标志

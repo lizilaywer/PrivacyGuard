@@ -582,6 +582,8 @@ class PageViewMixin:
         except Exception as e:
             QMessageBox.warning(self, "插入失败", f"插入空白页失败：{type(e).__name__}: {e}")
             return
+        from privacyguard.utils.pdf_workspace import remap_bookmarks
+        remap_bookmarks(self, insert_at=insert_at, count=1)
         self.page_data = shift_page_data_for_insert(self.page_data, insert_at)
         self._ocr_processed_pages = shift_page_set_for_insert(
             getattr(self, '_ocr_processed_pages', set()) or set(), insert_at)
@@ -636,6 +638,8 @@ class PageViewMixin:
             QMessageBox.warning(self, "插入失败", "没有文件被成功插入。" + (
                 f"失败：{', '.join(failed)}" if failed else ""))
             return
+        from privacyguard.utils.pdf_workspace import remap_bookmarks
+        remap_bookmarks(self, insert_at=anchor+1, count=inserted_count)
         self._search_ocr_cache.clear()
         self._pdf_modified = True
         if hasattr(self, "btn_save"):
@@ -719,6 +723,8 @@ class PageViewMixin:
             self._rebuild_page_grid()
             return
         self.page_data = shift_page_data_for_delete(self.page_data, selected)
+        from privacyguard.utils.pdf_workspace import remap_bookmarks
+        remap_bookmarks(self, deleted=selected)
         self._ocr_processed_pages = shift_page_set_for_delete(
             getattr(self, '_ocr_processed_pages', set()) or set(), selected)
         self.grid_selected_pages.clear()

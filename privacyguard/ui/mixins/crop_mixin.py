@@ -98,6 +98,8 @@ class CropMixin:
             return
         # Retained content must retain its masks, including masks crossing the cut.
         self.page_data[page_idx] = mapped_hits
+        from privacyguard.utils.pdf_workspace import remap_bookmarks
+        remap_bookmarks(self)
         getattr(self, '_ocr_processed_pages', set()).discard(page_idx)
         if hasattr(self, '_search_ocr_cache'):
             self._search_ocr_cache.clear()

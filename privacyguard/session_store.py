@@ -19,6 +19,8 @@ import json
 import logging
 import os
 import time
+import tempfile
+from functools import lru_cache
 
 logger = logging.getLogger(__name__)
 
@@ -36,17 +38,46 @@ def _default_base_dir():
     return os.path.join(root, "PrivacyGuard", "sessions")
 
 
+@lru_cache(maxsize=32)
+def _file_digest(path, identity):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def build_fingerprint(pdf_path):
-    """构造文件指纹 dict；文件不存在返回 None。"""
+    """Cache by file identity and nanosecond timestamps, never by path alone."""
     try:
         st = os.stat(pdf_path)
+        identity = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        return {"size": st.st_size, "mtime": int(st.st_mtime),
+                "sha256": _file_digest(os.path.abspath(pdf_path), identity)}
     except OSError:
         return None
-    return {
-        # 安全审计 v40.1: 不存绝对路径（含用户名），只用 size+mtime 做指纹比对
-        "size": st.st_size,
-        "mtime": int(st.st_mtime),
-    }
+
+
+def _atomic_write(path, data):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".pgdraft-")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+
+
+def _discard(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 def _draft_key(pdf_path):
@@ -70,32 +101,45 @@ class SessionStore:
 
     # --- 写 ---
 
-    def save_draft(self, pdf_path, page_data_snapshot, current_page=0,
-                   mask_color=(0, 0, 0), pdf_modified=False, pdf_bytes=None):
-        """保存草稿。pdf_bytes 仅结构修改时传入（写旁文件）；None 保留已有旁文件。
+    def _slots(self, pdf_path):
+        base = self._snap_path(pdf_path)
+        return base, base[:-8] + ".next.pdfsnap"
 
-        Returns: 草稿路径；失败返回 None（不抛）。
-        """
+    def _bound_snap(self, pdf_path, draft):
+        # Only ever open the two paths derived locally from the source key.
+        return next((p for p in self._slots(pdf_path)
+                     if draft.get("pdf_snap") == os.path.basename(p)), None)
+
+    def save_draft(self, pdf_path, page_data_snapshot, current_page=0,
+                   mask_color=(0, 0, 0), pdf_modified=False, pdf_bytes=None,
+                   processed_pages=(), bookmarks=None, targeted_incomplete=False):
+        """cp88: Publish the JSON pointer last. A failed commit leaves the last pair intact."""
         fp = build_fingerprint(pdf_path)
         if fp is None:
             return None
+        fresh = None
         try:
-            # 安全审计 v40.1.4：sessions 目录收紧为 0700（pdfsnap 是未脱敏原文完整副本）
             os.makedirs(self.base_dir, mode=0o700, exist_ok=True)
             try:
                 os.chmod(self.base_dir, 0o700)
             except OSError:
                 pass
-            snap_file = None
+            prior, match = self.load_draft(pdf_path)
+            prior = prior or {}
+            old = self._bound_snap(pdf_path, prior)
+            snap_file = digest = None
             if pdf_bytes:
-                snap_file = self._snap_path(pdf_path)
-                # 0600：未脱敏原文快照，防多用户主机同机账户可读
-                _fd = os.open(snap_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(_fd, "wb") as f:
-                    f.write(pdf_bytes)
-            elif pdf_modified and os.path.exists(self._snap_path(pdf_path)):
-                snap_file = self._snap_path(pdf_path)  # 沿用已有结构快照
-
+                fresh = next(p for p in self._slots(pdf_path) if p != old)
+                _atomic_write(fresh, pdf_bytes)
+                digest = hashlib.sha256(pdf_bytes).hexdigest()
+                snap_file = fresh
+            elif pdf_modified:
+                if match != "exact" or not old or not os.path.isfile(old):
+                    return None
+                digest = prior.get("snap_sha256")
+                if not digest:
+                    return None
+                snap_file = old
             draft = {
                 "version": DRAFT_VERSION,
                 "fingerprint": fp,
@@ -104,27 +148,26 @@ class SessionStore:
                 "mask_color": list(mask_color),
                 "pdf_modified": bool(pdf_modified),
                 "pdf_snap": os.path.basename(snap_file) if snap_file else None,
-                # page_data 快照：{页码(str): {"ocr": [[x,y,w,h,replace]...], ...}}
-                "page_data": {
-                    str(pn): {k: ([list(t) for t in items] if k in ("ocr", "manual") else items)
-                              for k, items in entry.items()}
-                    for pn, entry in (page_data_snapshot or {}).items()
-                },
+                "snap_sha256": digest,
+                "processed_pages": sorted(processed_pages),
+                "targeted_incomplete": bool(targeted_incomplete),
+                "bookmarks": bookmarks,
+                "page_data": {str(pn): entry for pn, entry in (page_data_snapshot or {}).items()},
             }
             path = self._draft_path(pdf_path)
-            tmp = path + ".tmp"
-            # 0600：草稿含遮罩元数据（0600 与 pdfsnap 一致的敏感等级）
-            _fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(_fd, "w", encoding="utf-8") as f:
-                json.dump(draft, f, ensure_ascii=False)
-            os.replace(tmp, path)  # 原子替换，避免半截文件
+            _atomic_write(path, json.dumps(draft, ensure_ascii=False, allow_nan=False).encode("utf8"))
+            for file in self._slots(pdf_path):
+                if file != snap_file:
+                    _discard(file)
             return path
-        except OSError as e:
-            # 安全审计 v40.1: 不打印异常 message（可能含路径），只记类型
-            logger.warning("[cp88] 草稿保存失败: %s", type(e).__name__)
+        except (OSError, ValueError, TypeError) as error:
+            if fresh:
+                _discard(fresh)
+            logger.warning("[cp88] 草稿保存失败: %s", type(error).__name__)
             return None
 
-    # --- 读 ---
+    def has_draft(self, pdf_path):
+        return os.path.isfile(self._draft_path(pdf_path))
 
     def load_draft(self, pdf_path):
         """加载草稿并核对指纹。
@@ -150,7 +193,8 @@ class SessionStore:
         if current_fp is None:
             return None, None
         match = "exact" if (saved_fp.get("size") == current_fp["size"]
-                            and saved_fp.get("mtime") == current_fp["mtime"]) else "path_only"
+                            and saved_fp.get("mtime") == current_fp["mtime"]
+                            and ("sha256" not in saved_fp or saved_fp["sha256"] == current_fp["sha256"])) else "path_only"
 
         try:
             restored = {}
@@ -163,22 +207,25 @@ class SessionStore:
             return None, None
         return draft, match
 
-    def load_pdf_snap(self, pdf_path):
-        """读取结构快照字节流；无/失败返回 None。"""
+    def load_pdf_snap(self, pdf_path, draft=None):
+        """Bind the selected bytes to the exact JSON revision being restored."""
+        if draft is None:
+            draft, _ = self.load_draft(pdf_path)
+        path = self._bound_snap(pdf_path, draft or {})
+        if not path:
+            return None
         try:
-            with open(self._snap_path(pdf_path), "rb") as f:
-                return f.read()
+            with open(path, "rb") as f:
+                data = f.read()
+            if "snap_sha256" in draft and hashlib.sha256(data).hexdigest() != draft["snap_sha256"]:
+                return None
+            return data
         except OSError:
             return None
 
-    # --- 管理 ---
-
     def delete_draft(self, pdf_path):
-        for p in (self._draft_path(pdf_path), self._snap_path(pdf_path)):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
+        for p in (self._draft_path(pdf_path), *self._slots(pdf_path)):
+            _discard(p)
 
     def list_drafts(self):
         """返回 [(草稿路径, saved_at)]，按时间降序；目录不存在返回空。"""
@@ -206,7 +253,7 @@ class SessionStore:
         removed = 0
         for full, _saved in self.list_drafts()[keep:]:
             snap = full.replace(".pgdraft.json", ".pdfsnap")
-            for p in (full, snap):
+            for p in (full, snap, snap[:-8] + ".next.pdfsnap"):
                 try:
                     os.remove(p)
                     removed += 1
@@ -219,7 +266,7 @@ class SessionStore:
         count = 0
         for full, _saved in self.list_drafts():
             snap = full.replace(".pgdraft.json", ".pdfsnap")
-            for p in (full, snap):
+            for p in (full, snap, snap[:-8] + ".next.pdfsnap"):
                 try:
                     os.remove(p)
                 except OSError:

@@ -450,6 +450,16 @@ class ExtractMixin:
         if doc is None or len(doc) == 0:
             QMessageBox.information(self, "提示", "还没有提取任何内容。")
             return
+        if (any(item.get("manual") or item.get("ocr") for item in self.page_data.values())
+                or self.pdf_open_password or self.pdf_edit_password
+                or getattr(self, "_source_restricted", False) or getattr(self, "_source_had_password", False)):
+            choice = QMessageBox.question(
+                self, "提取的是原文", "提取结果不含当前遮罩和导出密码，选中区域内的原文仍可读取。\n"
+                "可在保存后点“回炉打开”继续脱敏。确定保存原文吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No)
+            if choice != QMessageBox.StandardButton.Yes:
+                return
         fname, _ = QFileDialog.getSaveFileName(
             self, "保存提取结果", "", "PDF Files (*.pdf)")
         if not fname:
@@ -510,7 +520,6 @@ class ExtractMixin:
         # 防止上一文档的 _ocr_processed_pages/_search_ocr_cache/_targeted_toc_rules
         # 跨文档残留（绕过未扫描告警 / 污染搜索与书签预览）。
         try:
-            self._cleanup_before_open()
             self._open_pdf_file(fname)
             self._set_info_bar_message(f"🔄 已回炉打开提取结果：{os.path.basename(fname)}，可继续脱敏")
         except Exception as e:
