@@ -5,7 +5,7 @@
 > [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-最后更新：2026-12-12 ｜ 当前基线：v40.3.7 ｜
+最后更新：2026-12-26 ｜ 当前基线：v40.3.7 ｜
 `main.py` 10,259 行 ｜ `privacyguard/` 97 个文件 / 20,723 行（as of v40.3.7）
 
 ---
@@ -115,10 +115,10 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 | 依赖 | 用途 | 加载策略 |
 |---|---|---|
 | PyQt6 / PyQt6-WebEngine | GUI 框架 + Word 预览 | 启动即加载 |
-| PyMuPDF (fitz) | PDF 解析、文本搜索、遮罩、净化、加密 | 按需 |
+| PyMuPDF (fitz) | PDF 解析、文本搜索、遮罩、净化、加密 | `main.py` 启动时导入 |
 | RapidOCR + onnxruntime | 图片/扫描件 OCR（PP-OCRv6，CPU） | **懒加载**，仅 OCR 执行时初始化 |
-| OpenCV | 图像处理、印章/签名检测 | 按需 |
-| python-docx / mammoth / msoffcrypto | Word 解析、预览、加密文档解密 | 按需 |
+| OpenCV | 图像处理、印章/签名检测 | `main.py` 启动时导入并设置线程数 |
+| python-docx / mammoth / msoffcrypto | Word 解析、预览、加密文档解密 | 启动时已导入 docx 异常类型，预览转换与解密按需加载 |
 
 ---
 
@@ -160,11 +160,11 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 | 文件 | 职责 | 关键信号 |
 |---|---|---|
 | `ocr_worker.py`（1,376 行） | PDF OCR + 印章 + 签名检测编排 | `finished_signal` / `progress_signal` / `page_result_signal` / `error_signal` |
-| `word_worker.py` | Word 智能脱敏 | `finished_signal` / `error_signal` |
-| `batch_replace_worker.py` | 批量 Word 替换 | `progress_signal` / `finished_signal` |
-| `search_worker.py` | 全文搜索（文本层/扫描页 OCR/Word 块） | `result_signal` |
-| `image_merge.py` | 多图合并 PDF | `finished_signal` |
-| `inspection_worker.py` | 单页补查 | 结果信号 |
+| `word_worker.py` | Word 智能脱敏 | `progress_signal` / `finished_signal`，后者的 `__scan_meta__` 包含进度、取消及错误类型 |
+| `batch_replace_worker.py` | `WordBatchReplaceWorker` 批量 Word 替换 | `progress_signal` / `file_done_signal` / `file_error_signal` / `finished_signal` |
+| `search_worker.py` | `DocSearchWorker` 搜索 PDF 文字层和图像，Word 块搜索另走主窗口 | `hit_signal` / `progress_signal` / `finished_signal` / `error_signal` |
+| `image_merge.py` | 图片合并 PDF | `progress_signal` / `finished_signal` / `error_signal` |
+| `inspection_worker.py` | 单页补查 | `result` / `failed` / QThread 的 `finished` |
 
 ### 3.4 `privacyguard/ui/` — UI 组件
 
@@ -219,10 +219,10 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 混合页不能当纯文本或纯扫描处理。活动路径：
 
 1. 文本层命中收集
-2. `page.get_text("dict")` 发现嵌入图片块
+2. `page.get_text("dict")` 发现嵌入图片块。默认过滤宽或高小于 24 点、面积小于 400 平方点的块。无文字、无合格图片块且有内容流时，扫描器回退到整页
 3. 图片块 OCR
 4. 局部 OCR box 偏移回页面坐标
-5. 合并去重；OCR/渲染失败的图片块按保守策略整块覆盖
+5. 合并去重。普通规则下，部分渲染和识别错误会触发小块整块覆盖。超过页面面积 30% 或只用关键词的失败回调会抛出异常。低对比度检查存在吞掉该异常的路径，详见[实测记录](docs/current/INDEPENDENT_AUDIT_20261226.md)
 
 共享逻辑在 `privacyguard/ocr/mixed_pdf.py`。
 
@@ -244,7 +244,9 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 - 三档策略：`preserve`（默认，保持版式）、`sanitize`（删 XMP/Info/JS/附件/
   OpenAction，重建书签）、`raster`（纯图重建，丢失文字层）。
 - `sanitize` 遇到表单/图层/隐藏文字/结构/签名时拒绝执行，要求改用纯图。
-- 导出后重开逐字符校验遮罩区无残留（`export_validation.py`）。
+- 临时文件重开后，`export_validation.py` 对比页结构、书签、加密与已标记区域内的文字。
+  检出额外文字时，普通 PDF 导出提供“返回复核”和“仍然导出”。
+  这项检查不覆盖未命中的位置、图像中的残字、邻字被删或漏写的替换词。
 
 ### 4.8 复核与候选（v40.3）
 
@@ -274,7 +276,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
    │
    ▼ 点击“智能脱敏”
 OCRWorker(QThread)
-   ├─ 文本型页：text_pdf 命中收集 → 正则 → 校验位复核 → 命中矩形
+   ├─ 文本型页：pdf_keyword_hits 按行定位完整关键词，text_pdf 处理正则及校验位
    ├─ 扫描/图片页：预处理 → RapidOCR → 框收缩/边界
    ├─ 混合页：mixed_pdf 合并文本层与图片块
    ├─ 印章：seal_detection
@@ -295,7 +297,7 @@ choose_pdf_export_policy（preserve / sanitize / raster）
 ```
 打开 .docx/.doc → doc_converter 转 .docx（旧格式）
    → WordPreviewMixin 双栏：mammoth → 消毒 HTML → QWebEngineView
-   → 规则/关键词/OCR/手动 → WordWorker 或同步处理
+   → 规则/关键词/手动 → WordWorker 或同步处理（ocr 键存自动结果，Word 图片不做 OCR）
    → word_parts 覆盖正文/表格/页眉页脚/脚注尾注/批注/文本框/
      隐藏文字/修订/字段/属性
    → 增量刷新右侧预览（data-key 局部替换）
@@ -332,8 +334,10 @@ tests/
 - 回归入口：`scripts/run_regression.ps1` / `.sh`（compileall + discover）。
 - CI：Windows + macOS 矩阵，Python 3.11，ruff + compileall + unittest +
   版本一致性。
-- 已知缺口：只有一处集成测试会实例化真主窗口；无覆盖率度量；无端到端
-  “打开→扫描→导出→重开”冒烟（改进计划 P4）。
+- `tests/unit/test_pdf_navigation.py` 从默认回归中以子进程运行导航集成套件，汇总时计为一项。
+- `privacyguard/diagnostics.py::_verify_scan_completion` 在 `--self-test` 中用真窗口执行
+  打开、扫描、导出、重开和源文件核对。普通 CI 的 unittest 步骤不单独执行这段自检。
+  已有自检检查图像页有命中，未逐像素核对最终输出中的目标和邻字。
 
 ---
 
@@ -361,10 +365,11 @@ tests/
 - **高分屏渲染**：未乘设备像素比，150% 缩放下页面发虚（P3）。
 - **主题**：`auto` 配置未生效，深色为死代码（P5）。
 - **检测能力**：人名/机构为纯规则；按用户 2026-12-10 决策，不接入模型（P8 搁置）。
-- **运行时**：Python 3.11 已进入仅安全修复阶段；PyMuPDF 1.27.1 落后大版本（P7d/P7e）。
+- **运行时**：当前发布环境为 Python 3.11，`requirements.txt` 固定 PyMuPDF 1.27.1。升级评估见 P7d/P7e。
 - **工程化**：无 `pyproject.toml`/锁文件、无依赖漏洞扫描、无类型检查（P7a–c）。
 - **架构**：`main.py` 约 1 万行，导出编排仍在 UI 层（P6）。
-- **测试**：缺主窗口端到端冒烟（P4）。
+- **测试**：需把已有冒烟和取消、撤销、重叠、换行、Word 选区等用例接入常规验证。
+  复现条件、适用范围与优先级见[独立审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
 ---
 

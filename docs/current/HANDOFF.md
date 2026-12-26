@@ -1,25 +1,28 @@
 # 交接现场
 
-- 最后更新：2026-12-12（Windows 11 / ZCode）
-- 分支 / HEAD / 版本：`codex/github-publication` / `ee88bf2` / `40.3.7`（= origin/main）
-- 本次已完成：文档治理落地。
-  - 新增 `docs/AI_COLLABORATION.md`（多 AI / 多机协作规程）。
-  - 新增本文件 `docs/current/HANDOFF.md`（交接现场）。
-  - 新增 `docs/current/IMPROVEMENT_PLAN_20261212.md`（改进评估清单，待逐项决策）。
-  - 重写 `ARCHITECTURE.md` 到 v40.3.7 实际结构。
-  - 同步 `AGENTS.md`、`PROJECT_STRUCTURE.md`、`RELEASE_CHECKLIST.md`、
-    `CONTRIBUTING.md` 头部；`STATUS.md` 与 `DEV_LOG.md` 各加一条。
-- 本轮改动：已提交为 `docs:` 提交（HEAD 见 `git log -1`）；工作区无代码改动。
-  涉及 `AGENTS.md`、`ARCHITECTURE.md`、`CONTRIBUTING.md`、`docs/AI_COLLABORATION.md`、
-  `docs/current/{HANDOFF,IMPROVEMENT_PLAN_20261212,STATUS,DEV_LOG,PROJECT_STRUCTURE,RELEASE_CHECKLIST}.md`。
-- 远端状态：`git log origin/main..HEAD` 为空即已同步；非空说明尚未推送。
-- 未验证项：本轮只改文档，未跑代码回归、未改版本号、未构建安装包。
-- 推送状态：2026-12-12 尝试推送失败（无法连接 `github.com:443`，超时）；
-  提交仍在本地，待网络恢复后重试。
-- 下一位注意：
-  1. 先按 `docs/AI_COLLABORATION.md` §1 的顺序读，不要通读 CHANGELOG。
-  2. 本机 `main` 相对发布线 ahead 103 / behind 27，**不要同步或互合并**；
-     日常开发留在发布线或 `codex/<topic>` 任务分支。
-  3. `IMPROVEMENT_PLAN_20261212.md` 是待评估清单，尚未实施；其中 NER 项与
-     2026-12-10“不接入大模型或小模型”的用户决策冲突，默认搁置。
-  4. 本轮文档改动已提交；开始代码任务前先确认远端是否同步（见上一条）。
+- 最后更新为 2026-12-26 15:15（Windows 11 / Codex），as of v40.3.7。
+- 本地发布线 `codex/github-publication`，HEAD `867f43a`。审查前工作区干净。
+  `origin/main` 为 `ee88bf2`，当前领先 1 个提交。上轮 ZCode 的协作文档在本地，尚未推送。
+  本机 `main` 相对发布线领先 103、落后 28，切勿互合并。
+- 本轮任务是开发前的独立审查和跨行识别可行性试验。未修改软件、项目配置、依赖或版本。
+  没有提交、推送、合并或发布。先读[审查结果](INDEPENDENT_AUDIT_20261226.md)，区分实测和建议。
+- 本轮未提交的本地文档
+  - `AGENTS.md` 增加审查入口，校正导航测试计数。
+  - `ARCHITECTURE.md` 依据代码更新初始化、信号、识别、写出、自检及其边界。
+  - `docs/current/INDEPENDENT_AUDIT_20261226.md` 新增复现条件、技术判断和分批验收。
+  - `docs/current/IMPROVEMENT_PLAN_20261212.md` 校正 P4 已有自检的范围。计划仍待评估。
+  - `docs/current/DEV_LOG.md` 记录本轮复测和结果。
+  - `docs/current/HANDOFF.md` 更新现场和下一步。
+- 复测（as of v40.3.7）
+  - Windows 5 次完整回归均 905 通过 / 3 跳过（两个真实样本缺失、符号链接权限）。
+    导航 16 项另跑通过。源码自检、已发布 Windows 包和两次临时构建自检均 15/15。
+  - 新环境直接安装 psutil 5.9.0 缺 C++ 构建工具，仅在对照环境中用 7.2.2 跑通。未改项目依赖。
+  - 公开目录三组对照均只替换 11 处目标，原有 37 处保留。不能推及断行。
+  - 跨行原型在仓库外独立交付，未落地。第二轮分栏定位试验 288 正例、324 反例、36 歧义。
+    39 份复测样本和图解也未入库，不要上传真实卷宗、日志、构建产物或本地配置。
+  - 48 页 OCR 几何评估未过验收，保持字符候选关闭。未切换模型。
+- 尚未验证 macOS 真机运行与构建、Microsoft Word 桌面版、Windows 10 及真实卷宗全覆盖。
+  已核对 macOS 发布包结构和资源，不能当作运行验收。v40.2.3 Windows 历史包仍不得分发。
+- 下一步建议先按报告 P0 复现并固化回归，修复代次错配、漏遮和误报完成。
+  换行方案按完整词分两框、一次确认、一次替换来设计。单独处理子集字体、裁边隐藏文字、旋转偏位和图像残字。
+  后续实施按 `docs/AI_COLLABORATION.md` 在任务分支开展，保留 GPL-3.0-only、署名和离线轻量约束。

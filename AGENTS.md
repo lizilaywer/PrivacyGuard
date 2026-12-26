@@ -8,7 +8,11 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.3.7
-**Last Updated**: 2026-12-12
+**Last Updated**: 2026-12-26
+
+开发前请先核对 [2026-12-26 独立审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
+其中的换行识别与坐标修正均为隔离试验，正式版仍有未修复项。
+
 **Status**: 后续稳健升级已接入：PDF 隐藏部件清点/显式净化/纯图导出，Word 共用 XML 内容映射，位置复核与草稿，模板及逐文件计划，正则进程超时，本页补查和混合页搜索。发布验证与剩余边界见 docs/current/UPGRADE_COMPLETION_20261119.md。OCR 字符候选仍默认关闭；3.10.0 试验未证实识别收益，保留原版本与模型；v40.3.7 的 Windows 便携版已于 2026-12-09 以 `v40.3.7-windows` 标签单独发布（同为不可变发布，详见 docs/current/STATUS.md）；v40.2.3 Windows 包仍不可分发。2026-12-11 起署名与许可标识强化（版本号不变）：保持 GPL-3.0，`NOTICE` 按 GPL 第 7 条增加附加条款，源文件版权声明由守卫测试与打包校验把关。2026-12-12 起文档治理落地：新增 `docs/AI_COLLABORATION.md`（协作规程）、`docs/current/HANDOFF.md`（交接现场）与 `docs/current/IMPROVEMENT_PLAN_20261212.md`（待评估改进清单）；`ARCHITECTURE.md` 已同步到 v40.3.7 实际结构。
 
 PrivacyGuard is a Python + PyQt6 desktop application for intelligent redaction of PDF and Word documents.
@@ -81,7 +85,8 @@ Then route by task type, on demand:
 - Remediation backlog → `docs/current/PRIORITY_REMEDIATION_PLAN.md`
 - Background/history (capabilities, runtime data structures, checkpoints) → `docs/current/AGENT_CONTEXT.md`
 - Packaging → `docs/packaging/README.md`
-- Latest audit / portable artifact / known blind spots → `docs/current/RELEASE_AUDIT_20261024.md`
+- Independent functional audit / reproducible defects / PDF line wrapping → `docs/current/INDEPENDENT_AUDIT_20261226.md`
+- Earlier release audit / portable artifact → `docs/current/RELEASE_AUDIT_20261024.md`
 
 ---
 
@@ -262,11 +267,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-当前 Windows `venv_win` 实测（2026-12-11，v40.3.7）：908 discovered / 905 passed / 3 skipped；
-`tests/integration` 16 项不参与默认 discover。下方旧版本数字仅作历史记录。
-Windows `venv_win` 实测（2026-12-11，v40.3.7 源码加署名强化）：908 discovered / 905 passed / 3 skipped
+Windows `venv_win` 复测（2026-12-26，as of v40.3.7）共 908 项，905 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
+`tests/unit/test_pdf_navigation.py` 会通过子进程运行 16 项导航集成测试，
+在上述 908 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -337,7 +342,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
   -v
 ```
 
-Current verified baseline: `418` 项（v37.8.11，Windows venv_win 实测，`scripts/run_regression.ps1` discover 全量）：
+Historical baseline: `418` 项（v37.8.11，Windows venv_win 实测，`scripts/run_regression.ps1` discover 全量）：
 
 - 项目根目录存在真实样本 `提取自诉讼文书卷三.pdf` 及本地手印样本（路径由环境变量 `PRIVACYGUARD_SIGNATURE_SAMPLE` 指定，真实案卷一律不入库、不写进代码）时：`418/418` 全绿。
 - 真实样本缺失时（典型干净检出）：`416 passed + 2 skipped`（跳过
