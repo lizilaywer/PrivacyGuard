@@ -35,32 +35,43 @@ def page_fingerprint(page):
     return digest.hexdigest()
 
 
-def _identity(hit):
+def _choice_key(info):
+    """First rectangles may coincide for a word and a longer wrapped phrase."""
+    from .pdf_hits import token
+    return token(info.get("parts", [info["geometry"]]), info.get("rule", ""),
+                 info.get("rule_id", ""), info.get("replace_text", ""),
+                 info.get("action") == "targeted")
+
+
+def _hit_choice(group):
     from .pdf_hits import value
-    return (value(hit, "rule"), value(hit, "replace_text"), value(hit, "rule_id"))
+    hit = group[0]
+    return {"geometry": geometry(hit), "parts": [geometry(h) for h in group],
+            "action": value(hit, "action"), "review_hint": value(hit, "review_hint"),
+            "replace_text": next((value(h, "replace_text") for h in group if value(h, "replace_text")), ""),
+            "rule": value(hit, "rule"), "rule_id": value(hit, "rule_id"), "group": value(hit, "group"),
+            "conflict": any(value(h, "conflict") for h in group)}
 
 
 def pdf_review_hits(entry, hits, fingerprint, *, targeted=False):
     """Only reuse a decision for the same revision, parts, rule and label."""
     from .pdf_hits import hit_groups, value
-    by_pos = {tuple(d["geometry"]): d for d in entry.get("_review", [])}
-    for decision in by_pos.values():
-        if not targeted and decision.get("action") != "targeted":
+    positions = {tuple(geometry(h)) for h in hits} if targeted else set()
+    choices = {}
+    for decision in entry.get("_review", []):
+        if (decision.get("action") == "targeted") != targeted:
+            continue
+        if not targeted or tuple(decision["geometry"]) in positions:
             decision["stale"] = True
+        choices[_choice_key(decision)] = decision
     result = []
     for group in hit_groups(hits):
-        hit = group[0]
-        decision = by_pos.get(tuple(geometry(hit)))
-        if decision and bool(decision.get("action") == "targeted") == targeted:
-            parts = [geometry(item) for item in group]
-            label = next((value(h, "replace_text") for h in group if value(h, "replace_text")), "")
-            same = (decision.get("fingerprint") == fingerprint
-                    and decision.get("parts", [decision["geometry"]]) == parts
-                    and _identity(decision) == (value(hit, "rule"), label, value(hit, "rule_id")))
-            decision["stale"] = not same
-            if same and decision["state"] == "excluded":
+        decision = choices.get(_choice_key(_hit_choice(group)))
+        if decision and decision.get("fingerprint") == fingerprint:
+            decision["stale"] = False
+            if decision["state"] == "excluded":
                 continue
-            if same and decision["state"] == "confirmed" and value(hit, "status") == "suggested":
+            if decision["state"] == "confirmed" and value(group[0], "status") == "suggested":
                 group = [dict(item, status="confirmed") for item in group]
         result.extend(group)
     return result
@@ -69,14 +80,14 @@ def pdf_review_hits(entry, hits, fingerprint, *, targeted=False):
 def apply_scan_groups(entry, hits, page=None, *, targeted=False, incomplete=False):
     """Keep proposals out of canvas masks and of the export path."""
     from .pdf_hits import add_targeted, group_key, value
+    incoming = {group_key(h) for h in hits if group_key(h)}
     if entry.get("_review"):
         hits = pdf_review_hits(entry, hits, page_fingerprint(page), targeted=targeted)
     pending = [h for h in hits if value(h, "status") == "suggested"]
     active = [h for h in hits if value(h, "status") != "suggested"]
-    incoming = {group_key(h) for h in hits if group_key(h)}
     old = entry.get("_pending", [])
-    keep = [h for h in old if group_key(h) not in incoming
-            and (targeted or incomplete or value(h, "action") == "targeted")]
+    keep = [h for h in old if (value(h, "action") == "targeted") != targeted
+            or ((targeted or incomplete) and group_key(h) not in incoming)]
     if old or pending:
         entry["_pending"] = keep + pending
     if targeted:
@@ -91,13 +102,44 @@ def pending_message(data):
                 if isinstance(entry, dict) and entry.get("_pending"))
     if not count:
         return ""
-    return f"还有 {count} 处跨行候选尚未遮罩。请在「脱敏复核」中点击查看，确认后才会遮罩。"
+    return f"还有 {count} 处跨行或关联候选尚未确认。请在「脱敏复核」中点击查看，确认后才会应用这些标记。"
+
+
+def conflict_message(resolved):
+    """One count per visible hit, without putting chosen words into the report."""
+    from .pdf_hits import hit_groups, value
+    pages = []
+    count = 0
+    for page, entry in resolved.items():
+        n = sum(any(value(h, "conflict") for h in group)
+                for k in ("ocr", "manual") for group in hit_groups(entry[k]))
+        if n:
+            pages.append(page + 1)
+            count += n
+    if not count:
+        return ""
+    numbers = "、".join(map(str, sorted(pages)[:10])) + ("…" if len(pages) > 10 else "")
+    return (f"第 {numbers} 页有 {count} 处替换规则重叠，已保留全部遮罩范围。"
+            "同一处按预览只处理一次，优先使用手工标记，其次使用已确认的完整词。")
+
+
+def forget_removed_confirmations(entry):
+    """Right-click deletion must not reconfirm a wrapped name on a future scan."""
+    from .pdf_hits import hit_groups
+    if not entry.get("_review"):
+        return
+    active = {_choice_key(_hit_choice(group)) for k in ("ocr", "manual")
+              for group in hit_groups(entry.get(k, []))}
+    entry["_review"][:] = [d for d in entry["_review"]
+                           if d.get("state") != "confirmed" or _choice_key(d) in active]
 
 
 def scan_notice(data):
     """Distinguish proposed masks from masks already applied with a warning."""
     from .pdf_hits import value
-    pending = pending_message(data)
+    from .helpers_pdf import effective_pdf_export_masks
+    pending = "\n".join(filter(None, (pending_message(data),
+                        conflict_message(effective_pdf_export_masks(data or {})))))
     warnings = 0
     for entry in (data or {}).values():
         for key in ("ocr", "manual"):
@@ -114,38 +156,39 @@ def decide_pdf_group(entry, row, state, fingerprint):
     from PyQt6.QtCore import QRectF
     from .pdf_hits import grouped_parts, hit_groups, value
     decisions = entry.setdefault("_review", [])
-    prior = next((d for d in decisions if d.get("geometry") == row["geometry"]), None)
+    choice_key = row.get("choice_key")
     if state == "restore":
+        matches = [d for d in decisions if d.get("geometry") == row["geometry"]
+                   and (not choice_key or choice_key == _choice_key(d))]
+        prior = matches[0] if len(matches) == 1 else None
         if (not prior or prior.get("stale") or prior["state"] != "excluded"
                 or prior["fingerprint"] != fingerprint):
             return False
         boxes = [QRectF(*b) for b in prior.get("parts", [prior["geometry"]])]
         label = prior.get("replace_text", "")
-        params = {k: prior[k] for k in ("rule", "rule_id", "action", "review_hint") if prior.get(k)}
-        if len(boxes) > 1:
+        params = {k: prior[k] for k in ("rule", "rule_id", "action", "review_hint", "conflict") if prior.get(k)}
+        if len(boxes) > 1 or prior.get("group"):
             restored = grouped_parts(boxes, label, prior.get("group"), status="confirmed", **params)
             entry["manual" if prior.get("action") == "targeted" else "ocr"].extend(restored)
             prior["state"] = "confirmed"
             return True
         else:
-            entry["ocr"].append(dict(params, rect=boxes[0], replace_text=label))
+            entry["manual" if prior.get("action") == "targeted" else "ocr"].append(
+                dict(params, rect=boxes[0], replace_text=label))
         decisions.remove(prior)
         return True
     hits = entry.get(row["source"], [])
     group = next((g for g in hit_groups(hits) if geometry(g[0]) == row["geometry"]
-                  and (not row.get("group") or value(g[0], "group") == row["group"])), None)
+                  and (not row.get("group") or value(g[0], "group") == row["group"])
+                  and (not choice_key or _choice_key(_hit_choice(g)) == choice_key)), None)
     if not group:
         return False
     hit = group[0]
     if row.get("parts") and row["parts"] != [geometry(h) for h in group]:
         return False
-    if prior:
-        decisions.remove(prior)
-    record = {"geometry": geometry(hit), "parts": [geometry(h) for h in group],
-              "state": state, "fingerprint": fingerprint,
-              "action": value(hit, "action"), "review_hint": value(hit, "review_hint"),
-              "replace_text": next((value(h, "replace_text") for h in group if value(h, "replace_text")), ""),
-              "rule": value(hit, "rule"), "rule_id": value(hit, "rule_id"), "group": value(hit, "group")}
+    record = dict(_hit_choice(group), state=state, fingerprint=fingerprint)
+    key = _choice_key(record)
+    decisions[:] = [d for d in decisions if _choice_key(d) != key]
     decisions.append(record)
     if state == "excluded" or row["source"] == "_pending":
         selected = {id(h) for h in group}
@@ -160,12 +203,13 @@ def decide_pdf_group(entry, row, state, fingerprint):
 
 def pdf_review_rows(page, entry):
     from .pdf_hits import hit_groups, value
-    decisions = {tuple(d["geometry"]): d for d in entry.get("_review", []) if not d.get("stale")}
+    decisions = {_choice_key(d): d for d in entry.get("_review", []) if not d.get("stale")}
     for source in ("ocr", "manual", "_pending"):
         for index, group in enumerate(hit_groups(entry.get(source, []))):
             hit = group[0]
             position = geometry(hit)
-            decision = decisions.get(tuple(position), {}) if source == "ocr" else {}
+            key = _choice_key(_hit_choice(group))
+            decision = decisions.get(key, {}) if source == "ocr" else {}
             label = value(hit, "rule") or ("手工标记" if source == "manual" else "自动识别")
             if len(group) > 1:
                 label += f" · {len(group)} 段"
@@ -176,15 +220,17 @@ def pdf_review_rows(page, entry):
             hint = value(hit, "review_hint")
             if hint and not (source == "_pending" and hint == "跨行"):
                 label += " · " + hint
-            yield {"page": page, "source": source, "index": index, "geometry": position,
+            yield {"page": page, "source": source, "index": index, "geometry": position, "choice_key": key,
                    "parts": [geometry(h) for h in group], "group": value(hit, "group"),
                    "reason": hint or label, "check_bounds": hint.startswith("图片框"),
                    "label": f"第 {page+1} 页 · " + label,
-                   "state": "confirmed" if source == "manual" else decision.get("state", "pending")}
+                   "state": "confirmed" if source == "manual" or value(hit, "status") == "confirmed"
+                   else decision.get("state", "pending")}
     for d in entry.get("_review", []):
         if d.get("state") == "excluded":
             stale = d.get("stale", False)
             yield {"page": page, "source": "status" if stale else "ocr", "geometry": d["geometry"],
+                   "choice_key": _choice_key(d),
                    "parts": d.get("parts", [d["geometry"]]), "state": "stale" if stale else "excluded",
                    "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")}
 

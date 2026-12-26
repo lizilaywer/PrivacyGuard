@@ -93,6 +93,27 @@ class PdfRedaction:
         except (OSError, ValueError, TypeError, OverflowError, *PDF_ENGINE_ERRORS):
             self.issues[number].add("部分替换文字未能写入，请核对遮罩")
 
+    def _vector_labels(self, page, items, number):
+        """A form's font alias is not valid in the parent page's stream.
+
+        PyMuPDF may reuse a /china-s resource found *inside* a clipped PDF
+        form. Put labels in their own resource scope when that name is taken,
+        including a source using a different encoding under the same alias.
+        """
+        labels = [(rect, text) for rect, text in items if text]
+        if not labels:
+            return
+        if not any(font[4] == "china-s" for font in page.get_fonts(full=True)):
+            for rect, text in labels:
+                self._label(page, rect, text, number)
+            return
+        with fitz.open() as overlay:
+            layer = overlay.new_page(width=page.rect.width, height=page.rect.height)
+            for rect, text in labels:
+                self._label(layer, rect, text, number)
+            if layer.get_contents():
+                page.show_pdf_page(page.rect, overlay, 0, keep_proportion=False, overlay=True)
+
     def apply_vector(self, document, progress=None):
         """Never offer the temporary overlay used in raster mode as a PDF."""
         if self.policy == "raster":
@@ -112,8 +133,7 @@ class PdfRedaction:
                     raise ExportValidationError(f"第 {number} 页未能应用遮罩，未保存文件。")
                 for rect, _ in items:
                     page.draw_rect(rect, fill=self.fill, color=None, width=0, overlay=True)
-                for rect, text in items:
-                    self._label(page, rect, text, number)
+                self._vector_labels(page, items, number)
                 # v37.3: delete interactive annotations from the export copy.
                 for annot in list(page.annots()):
                     page.delete_annot(annot)

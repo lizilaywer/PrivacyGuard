@@ -103,7 +103,7 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
         if regions is not None and results:
             from .line_wrap import image_dividers
             origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
-            region = (origin, image_dividers(image, origin, 2))
+            region = (origin, image_dividers(image, origin, 2) if len(results) > 1 else ())
         for result in sorted(results, key=lambda r: (min(p[1] for p in r.box), min(p[0] for p in r.box))):
             if result.confidence < .5 or not result.text:
                 continue

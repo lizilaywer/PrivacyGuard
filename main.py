@@ -8828,7 +8828,10 @@ sudo dnf install antiword
         # if is_manual: del self.page_data[page_idx]['manual'][rect_idx]  # 不需要，canvas 已经删除
         # else: del self.page_data[page_idx]['ocr'][rect_idx]
         self.render_view()
+        from privacyguard.utils.review_decisions import forget_removed_confirmations
+        forget_removed_confirmations(self.page_data.get(page_idx, {}))
         self._capture_undo_state()  # cp83: 右键删除遮罩后快照
+        self.refresh_review()
 
     def change_page(self, delta):
         if not self.doc: return
@@ -9641,13 +9644,16 @@ sudo dnf install antiword
                 total_pages = len(self.page_data)
                 scanned_pages = len(getattr(self, '_ocr_processed_pages', set()) or set())
                 scan_incomplete = scanned_pages < total_pages or getattr(self, "_targeted_incomplete", False)
-                from privacyguard.utils.review_decisions import pending_message
-                pending = pending_message(self.page_data)
+                from privacyguard.utils.helpers_pdf import effective_pdf_export_masks
+                from privacyguard.utils.review_decisions import conflict_message, pending_message
+                export_masks = effective_pdf_export_masks(self.page_data)
+                candidates = pending_message(self.page_data)
+                pending = "\n\n".join(filter(None, (candidates, conflict_message(export_masks))))
                 if scan_incomplete or pending:
                     warning = (f"智能扫描仅覆盖 {scanned_pages}/{total_pages} 页，\n"
                                "未完成扫描或全文查找的页面可能仍含敏感信息。" if scan_incomplete else "")
                     reply = QMessageBox.warning(
-                        self, "扫描未完成" if scan_incomplete else "有候选尚未确认",
+                        self, "扫描未完成" if scan_incomplete else ("有候选尚未确认" if candidates else "替换规则有重叠"),
                         "\n\n".join(s for s in (warning, pending, "确定仍要保存吗？") if s),
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                         QMessageBox.StandardButton.No
@@ -9687,8 +9693,6 @@ sudo dnf install antiword
                                     "请重新打开文档并输入正确密码。"
                                 )
                     reachable_pdf_xrefs(doc_save)
-                    from privacyguard.utils.helpers_pdf import effective_pdf_export_masks
-                    export_masks = effective_pdf_export_masks(self.page_data)
                     # v37.7.10 cp39: 按 current_color 实际 RGB 归一化（fitz fill 接受 0-1 浮点元组）
                     c = self.current_color
                     fill_col = (c.red() / 255.0, c.green() / 255.0, c.blue() / 255.0)
@@ -9819,10 +9823,9 @@ sudo dnf install antiword
                     box.exec()
                     clicked = box.clickedButton()
                     if clicked is btn_export_report:
-                        report_path = os.path.splitext(fname)[0] + "_脱敏报告.txt"
+                        from privacyguard.utils.export_transaction import save_report_copy
                         try:
-                            with open(report_path, "w", encoding="utf-8") as rf:
-                                rf.write(report_text)
+                            report_path = save_report_copy(fname, report_text)
                             self._set_info_bar_message(f"📄 脱敏报告已导出：{os.path.basename(report_path)}")
                         except OSError as re_err:
                             QMessageBox.critical(self, "报告导出失败", str(re_err))

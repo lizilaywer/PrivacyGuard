@@ -104,7 +104,7 @@ class RedactionReviewPanel(QWidget):
                 tooltip = "该来源未提供可靠置信度，请定位后复核。"
             item.setToolTip(0, entry["label"] + "\n" + tooltip)
             self.tree.addTopLevelItem(item)
-            if old and all(entry.get(key) == old.get(key) for key in ("page", "key", "source", "geometry", "match_key")):
+            if old and all(entry.get(key) == old.get(key) for key in ("page", "key", "source", "geometry", "choice_key", "match_key")):
                 self.tree.setCurrentItem(item)
         if self.filter.currentIndex() == 4 and not any(r["source"] == "_pending" for r in rows):
             self.filter.setCurrentIndex(0)

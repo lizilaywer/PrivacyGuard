@@ -156,6 +156,28 @@ class VisibleExportTests(unittest.TestCase):
             with self.subTest(policy=policy, behavior=behavior), patch.object(fitz.Page, "insert_text", insert):
                 self.round_trip(policy, 0, warn=True)
 
+    def test_nested_form_font_does_not_corrupt_chinese_replacements(self):
+        # Cropping composes a page from PDF form objects. Their font resource
+        # names are not visible in the new page's own content stream.
+        for angle, policy in product((0, 90, 180, 270), ("preserve", "sanitize")):
+            with self.subTest(angle=angle, policy=policy), fitz.open() as original, fitz.open() as work:
+                src = original.new_page(width=360, height=240)
+                src.insert_text((40, 110), "SECRET", fontsize=15)
+                src.insert_text((40, 145), "旁文", fontsize=15, fontname="china-s")
+                p = work.new_page(width=360, height=240)
+                p.show_pdf_page(p.rect, original, 0)
+                p.set_rotation(angle)
+                job = PdfRedaction(work, selection(p), (0, 0, 0), policy)
+                job.apply_vector(work)
+                prepare_pdf_output(work, policy)
+                with fitz.open(stream=work.tobytes(garbage=3, deflate=True, clean=True), filetype="pdf") as saved:
+                    result = saved[0]
+                    self.assertEqual(result.rotation, angle)
+                    self.assertEqual(result.get_text().count("甲"), 1)
+                    self.assertIn("旁文", result.get_text())
+                    self.assertNotIn("SECRET", result.get_text())
+                    self.assertFalse(job.warnings([]))
+
     def test_rotation_restores_on_failure(self):
         with fitz.open() as doc:
             p = add_page(doc, 270, (0, 0))

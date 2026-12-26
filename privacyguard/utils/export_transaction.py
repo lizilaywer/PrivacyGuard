@@ -85,6 +85,24 @@ class AtomicExport:
                 pass  # retain restrictive mode on an occupied temporary file
 
 
+def save_report_copy(document, text):
+    """A report has no overwrite dialog. Reserve a new name exclusively."""
+    source = Path(document)
+    for n in range(1, 10001):
+        suffix = "" if n == 1 else f" ({n})"
+        target = source.with_name(f"{source.stem}_脱敏报告{suffix}.txt")
+        try:
+            fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as report:
+            report.write(text)
+            report.flush()
+            os.fsync(report.fileno())
+        return target
+    raise FileExistsError("同名报告过多，请换一个文件名保存。")
+
+
 def save_verified_pdf(document, destination, save_kwargs, page_data, source_path=None, policy="preserve",
                       *, source_revision=None, confirm_text_warnings=None, progress=None, redaction=None):
     """Return verified mask count, or None when a user returns to review."""

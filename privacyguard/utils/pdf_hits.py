@@ -34,7 +34,7 @@ def hit_groups(hits):
     """Stable order, including legacy standalone QRectFs."""
     groups = {}
     for index, hit in enumerate(hits):
-        key = group_key(hit) or index
+        key = (group_key(hit), value(hit, "action") == "targeted") if group_key(hit) else index
         groups.setdefault(key, []).append(hit)
     return list(groups.values())
 
@@ -166,9 +166,67 @@ def merge_rectangles(items, *, topmost=False, iou=None):
     return [hit for hit in kept if hit is not None]
 
 
+def _resolve_groups(manual, auto):
+    """Connect logical hits on shared ink, never span whitespace between rows.
+
+    Order within a manual layer is the user's edit order. In an automatic
+    layer a complete, confirmed phrase beats its fragments. Preserve the
+    individual source hits for review, undo and later edits.
+    """
+    groups = [("manual", group) for group in reversed(hit_groups(manual))]
+    groups.extend(("ocr", group) for group in sorted(
+        reversed(hit_groups(auto)), key=len, reverse=True))
+    parents = list(range(len(groups)))
+
+    def root(i):
+        while parents[i] != i:
+            parents[i] = parents[parents[i]]
+            i = parents[i]
+        return i
+
+    boxes = [(i, rect_of(h)) for i, (_, group) in enumerate(groups) for h in group
+             if rect_of(h) is not None]
+    active = []
+    for i, box in sorted(boxes, key=lambda pair: pair[1].top()):
+        active = [(j, other) for j, other in active if other.bottom() > box.top()]
+        for j, other in active:
+            if i != j and _overlap(box, other):
+                a, b = root(i), root(j)
+                parents[max(a, b)] = min(a, b)
+        active.append((i, box))
+
+    components = defaultdict(list)
+    for i in range(len(groups)):
+        components[root(i)].append(groups[i][1])
+    visible = {"manual": [], "ocr": []}
+    for i, component in reversed(components.items()):
+        kind, chosen = groups[i]
+        if len(component) == 1:
+            visible[kind].extend(chosen)
+            continue
+        labels = [next((value(h, "replace_text") for h in group
+                        if value(h, "replace_text")), "") for group in component]
+        meta = dict(chosen[0]) if isinstance(chosen[0], dict) else {}
+        for key in ("rect", "group", "part", "replace_text"):
+            meta.pop(key, None)
+        if (len(set(labels)) > 1 or
+                any(value(h, "conflict") for group in component for h in group)):
+            meta["conflict"] = True
+        # Only merge aligned rectangles. Separate lines stay separate even
+        # though they share one replacement and one report entry.
+        pieces = merge_rectangles([rect_of(h) for group in component for h in group])
+        if len(pieces) > 1:
+            visible[kind].extend(grouped_parts(pieces, labels[0], group_key(chosen[0]), **meta))
+        else:
+            visible[kind].append(dict(meta, rect=rect_of(pieces[0]), replace_text=labels[0]))
+    return visible
+
+
 def effective_entry(entry):
     """Manual masks win labels, never reduce coverage of an automatic hit."""
     manual, auto = entry.get("manual", []), entry.get("ocr", [])
+    if any(group_key(h) for layer in (manual, auto) for h in layer):
+        return _resolve_groups(manual, auto)
     if not manual or (len(manual) == 1 and not auto):
         return {"manual": manual, "ocr": auto}
     # Mark sources only in local copies. Never change canvas-owned lists.

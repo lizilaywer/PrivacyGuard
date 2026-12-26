@@ -1215,7 +1215,7 @@ class OCRWorker(QThread):
                                      local.right()+clip[0], local.bottom()+clip[1]) & fitz.Rect(clip)
                 wrap.suppressed.clear()
                 from privacyguard.ocr.line_wrap import image_dividers
-                separators = image_dividers(img, clip, SCAN_SCALE)
+                separators = image_dividers(img, clip, SCAN_SCALE) if len(lines) > 1 else ()
                 candidates.extend(doc.call(
                     lambda: wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators)))
                 return wrap.suppressed
