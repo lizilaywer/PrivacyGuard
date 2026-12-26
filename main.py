@@ -7238,7 +7238,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.batch_stage = "stopped" if stopped else "finished"
 
         status_text = "已停止" if stopped else "已完成"
-        from privacyguard.utils.helpers_word_rules import batch_status_notes
+        from privacyguard.utils.helpers_word_rules import batch_review_detail, batch_status_notes
         notes = batch_status_notes(summary)
         brief = f"批量替换{status_text} · 成功 {success_count} · 失败 {failed_count}"
         if notes:
@@ -7257,7 +7257,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if summary.get("needs_review"):
             lines.extend(["", "已生成待复核文件（最多显示 10 条）"])
             for item in summary["needs_review"][:10]:
-                lines.append(f"- {os.path.basename(item['output'])}（{item['images']} 处图片）")
+                lines.append(f"- {os.path.basename(item['output'])}（{batch_review_detail(item)}）")
 
         if success:
             lines.append("")

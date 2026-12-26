@@ -241,6 +241,59 @@ class TestWordLayout(TestCase):
         self.assertEqual(apply_word_rules(doc, [RULE], "甲")["total_replacements"], 0)
         self.assertEqual(list(exact_spans("aaa", "aa")), [(0, 2), (1, 3)])
 
+    def test_conflicts_reported_once_per_union_without_original_words(self):
+        from privacyguard.utils.word_parts import WORD_CONFLICT
+
+        for mode in ("rules", "keywords"):
+            doc = Document()
+            p = doc.add_paragraph("原告刘德\n华，刘德华。")
+            rules = [RULE, dict(RULE, find="刘德", replace="乙")]
+            data = build_word_data(doc)
+            worker = WordWorker(doc, data, [], "", "乙", custom_keyword_rules=rules if mode == "keywords" else [])
+            output = []
+            worker.finished_signal.connect(output.append)
+            worker.run()
+            notes = apply_word_data(doc, output[0], [] if mode == "keywords" else rules, "乙", rules)
+            self.assertEqual(notes[WORD_CONFLICT], 2, (mode, notes))
+            self.assertNotIn(TERM, str(notes))
+            self.assertEqual(p.text, "原告甲\n，甲。")
+
+    def test_same_label_no_unnecessary_alert_and_adjacent_words_stay_separate(self):
+        doc = Document()
+        p = doc.add_paragraph(TERM + TERM)
+        rules = [RULE, dict(RULE, find="刘德")]
+        notes = apply_word_data(doc, build_word_data(doc), rules, "乙")
+        self.assertFalse(notes)
+        self.assertEqual(p.text, "甲甲")
+
+    def test_batch_rule_conflicts_keep_output_out_of_unqualified_success(self):
+        for with_image in (False, True):
+            with TemporaryDirectory() as directory:
+                doc = Document()
+                p = doc.add_paragraph("原告刘德\n华。")
+                if with_image:
+                    picture(p)
+                path = Path(directory) / "test.docx"
+                doc.save(path)
+                before = path.read_bytes()
+                worker = WordBatchReplaceWorker([str(path)], [RULE, dict(RULE, find="华", replace="乙")], "甲")
+                results = []
+                worker.finished_signal.connect(results.append)
+                worker.file_error_signal.connect(lambda *args: worker.provide_error_decision("stop"))
+                worker.run()
+                result = results[0]
+                self.assertFalse(result["failed"] or result["success"])
+                (record,) = result["needs_review"]
+                self.assertEqual((record["conflicts"], record["images"]), (1, int(with_image)))
+                self.assertIn("规则待核对", record["output"])
+                self.assertEqual(Document(record["output"]).paragraphs[0].text, "原告甲\n。")
+                self.assertEqual(before, path.read_bytes())
+                (row,) = build_batch_result_rows(result)
+                for message in (row["detail"], "".join(batch_status_notes(result))):
+                    self.assertIn("规则重叠", message)
+                    self.assertNotIn(TERM, message)
+                    self.assertEqual("图片" in message, with_image)
+
     def test_batch_plan_outcomes_and_output_content(self):
         with TemporaryDirectory() as directory:
             paths = []

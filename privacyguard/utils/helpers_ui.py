@@ -116,11 +116,12 @@ def build_batch_result_rows(summary):
                 "detail": detail, "action": "双击定位原文件", "open_path": path,
                 "fallback_dir": os.path.dirname(path),
             })
+    from .helpers_word_rules import batch_review_detail
     for item in summary.get("needs_review", []):
         path = item["output"]
         rows.append({
             "status": "待复核", "status_key": "review", "document": os.path.basename(item["input"]),
-            "detail": f"已替换 {item['total_replacements']} 处文字，{item['images']} 处图片未处理",
+            "detail": f"已替换 {item['total_replacements']} 处文字，{batch_review_detail(item)}",
             "action": "双击打开输出", "open_path": path, "fallback_dir": os.path.dirname(path),
         })
 

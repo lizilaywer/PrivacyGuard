@@ -16,7 +16,7 @@ import re
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from privacyguard.utils.logger import get_logger
-from privacyguard.utils.literal_keywords import compile_keyword_patterns, configured_keywords, iter_keyword_matches
+from privacyguard.utils.literal_keywords import compile_keyword_patterns, configured_keywords, keyword_components
 
 logger = get_logger("word_worker")
 
@@ -169,8 +169,11 @@ class WordWorker(QThread):
                 entry["replacement"] = self.keyword_replacements[keyword] or self.replacement_text
             matches.append(entry)
 
-        for start, end, term in iter_keyword_matches(text, self.keyword_patterns):
+        for start, end, terms in keyword_components(text, self.keyword_patterns):
+            term = terms[0]
             _append_match(re.escape(term), "自定义", start, end, text[start:end], keyword=term)
+            if len({self.keyword_replacements[t] or self.replacement_text for t in terms}) > 1:
+                matches[-1]["conflict"] = True
         for pattern in all_patterns:
             # cp_person_name: 称谓人名 pattern 分流——取人名子串，跳过 Luhn/校验位
             if "(?P<lead>" in pattern:

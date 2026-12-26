@@ -393,6 +393,16 @@ def format_targeted_terms_preview(terms, limit=3):
     return "、".join(terms[:limit]) + ("…" if len(terms) > limit else "")
 
 
+def batch_review_detail(item):
+    """Describe only the affected parts, without copying the original text."""
+    reasons = []
+    if item.get("images"):
+        reasons.append(f"{item['images']} 处图片未处理")
+    if item.get("conflicts"):
+        reasons.append(f"{item['conflicts']} 处规则重叠，每处只替换一次")
+    return "，".join(reasons)
+
+
 def batch_status_notes(summary):
     lines = []
     for group, label in (("unconfigured", "没有启用规则，未生成副本"),
@@ -406,8 +416,9 @@ def batch_status_notes(summary):
         lines.append(f"成功文件中有 {zero} 个规则未命中，请核对。")
     pending = summary.get("needs_review")
     if pending:
-        count = sum(item["images"] for item in pending)
-        lines.append(f"待复核：{len(pending)} 个文档已处理文字，{count} 处图片未处理。")
+        details = batch_review_detail({k: sum(item.get(k, 0) for item in pending)
+                                       for k in ("images", "conflicts")})
+        lines.append(f"待复核：{len(pending)} 个文档已处理文字，{details}。")
     return lines
 
 

@@ -297,6 +297,9 @@ def build_word_data(doc, *, risks=None):
     return result
 
 
+WORD_CONFLICT = "替换文字不一致的重叠位置"
+
+
 def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
     from .helpers_word_rules import merge_word_matches_with_priority
     from .helpers_word_preview import resolve_word_ocr_replacements
@@ -316,6 +319,9 @@ def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
         matches = merge_word_matches_with_priority(block.text, rules, replacement,
                     soft_breaks=block.soft_breaks, manual_matches=entry.get("manual", []),
                     ocr_matches=resolve_word_ocr_replacements(entry.get("ocr", []), custom_keyword_rules, replacement))
+        conflicts = sum(bool(m.get("conflict")) for m in matches)
+        if conflicts:
+            content.risks[WORD_CONFLICT] += conflicts
         block.replace(matches)
     content.commit()
     return content.risks
@@ -325,11 +331,12 @@ def apply_word_rules(doc, rules, replacement, *, content=None):
     from .helpers_word_rules import build_word_rule_matches
     content = content or map_word_content(doc)
     counts = Counter()
-    total = 0
+    total = conflicts = 0
     for block in content.blocks:
         matches = build_word_rule_matches(block.text, rules, replacement, soft_breaks=block.soft_breaks)
+        conflicts += sum(bool(m.get("conflict")) for m in matches)
         total += block.replace(matches)
         counts.update(m["rule_index"] for m in matches)
     content.commit()
     return {"total_replacements": total, "rule_counts": [{"rule_index": i, "count": n} for i, n in sorted(counts.items())],
-            "coverage_notes": dict(content.risks)}
+            "conflicts": conflicts, "coverage_notes": dict(content.risks)}

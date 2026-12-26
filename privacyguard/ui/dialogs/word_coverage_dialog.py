@@ -9,17 +9,24 @@ from PyQt6.QtWidgets import QMessageBox
 
 
 def confirm_word_coverage(parent, notes):
+    from privacyguard.utils.word_parts import WORD_CONFLICT
+    conflicts = notes.get(WORD_CONFLICT, 0)
     unsupported = {key: value for key, value in notes.items()
-                   if key != "修订（已纳入文字扫描，保留修订结构）"}
-    if not unsupported:
+                   if key not in (WORD_CONFLICT, "修订（已纳入文字扫描，保留修订结构）")}
+    if not unsupported and not conflicts:
         return True
     box = QMessageBox(parent)
-    box.setWindowTitle("Word 附加内容需要复核")
+    box.setWindowTitle("Word 导出复核" if conflicts else "Word 附加内容需要复核")
     box.setIcon(QMessageBox.Icon.Warning)
-    box.setText("以下内容未自动脱敏，会保留在输出文件中：\n" +
-                "\n".join(f"{key}：{value}" for key, value in unsupported.items()) +
-                "\n\n请确认已另行检查，再选择保留导出。")
-    export = box.addButton("已检查，保留导出", QMessageBox.ButtonRole.AcceptRole)
+    messages = []
+    if conflicts:
+        messages.append(f"有 {conflicts} 处替换文字不同，已按预览合并全部重叠范围，每处只替换一次。"
+                        "优先使用 Word 替换规则，其次是手工标记和智能识别。可返回预览核对。")
+    if unsupported:
+        messages.append("以下内容未自动脱敏，会保留在输出文件中：\n" +
+                        "\n".join(f"{key}：{value}" for key, value in unsupported.items()))
+    box.setText("\n\n".join(messages))
+    export = box.addButton("已检查，保留导出" if unsupported else "按预览导出", QMessageBox.ButtonRole.AcceptRole)
     cancel = box.addButton(QMessageBox.StandardButton.Cancel)
     box.setDefaultButton(cancel)
     box.exec()

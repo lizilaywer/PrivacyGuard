@@ -102,7 +102,9 @@ class WordBatchReplaceWorker(QThread):
                     output_path, replace_stats = (self._process_single_file(file_path, file_rules=file_rules)
                                                  if self.file_plan is not None else self._process_single_file(file_path))
                     images = replace_stats.get("images", 0) if isinstance(replace_stats, dict) else 0
-                    summary["needs_review" if images else "success"].append({
+                    conflicts = replace_stats.get("conflicts", 0) if isinstance(replace_stats, dict) else 0
+                    summary["needs_review" if images or conflicts else "success"].append({
+                        "conflicts": conflicts,
                         "images": images,
                         "input": file_path,
                         "output": output_path,
@@ -110,7 +112,7 @@ class WordBatchReplaceWorker(QThread):
                         if isinstance(replace_stats, dict) else 0,
                         "rule_counts": replace_stats.get("rule_counts", []) if isinstance(replace_stats, dict) else [],
                     })
-                    if not images:
+                    if not (images or conflicts):
                         self.file_done_signal.emit(file_path, output_path)
                 except Exception as e:
                     # W6: 兜底捕获全部异常（含 PackageNotFoundError 等未显式列出的类型），
@@ -155,7 +157,8 @@ class WordBatchReplaceWorker(QThread):
         doc = Document(source_docx)
         revision.verify()
         replace_stats = self._apply_rules_to_document(doc, file_rules=file_rules)
-        output_path = self._build_output_path(file_path, needs_review=bool(replace_stats.get("images")))
+        output_path = self._build_output_path(file_path, needs_review=bool(replace_stats.get("images")),
+                                              conflicts=bool(replace_stats.get("conflicts")))
         from privacyguard.utils.export_transaction import save_verified_docx
         save_verified_docx(doc, output_path, [file_path, source_docx], source_revision=revision, new_file=True)
         return output_path, replace_stats
@@ -173,8 +176,10 @@ class WordBatchReplaceWorker(QThread):
         stats["images"] = images
         return stats
 
-    def _build_output_path(self, file_path, *, needs_review=False):
+    def _build_output_path(self, file_path, *, needs_review=False, conflicts=False):
         label = "文字已处理_图片待核对" if needs_review else "replaced"
+        if conflicts:
+            label = "文字已处理_图片及规则待核对" if needs_review else "文字已处理_规则待核对"
         base_path = os.path.splitext(file_path)[0]
         timestamp = time.strftime("%Y%m%d_%H%M%S")
         candidate = f"{base_path}__{label}_{timestamp}.docx"
