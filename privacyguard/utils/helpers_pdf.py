@@ -75,24 +75,9 @@ def _make_hit(rect, replace_text=''):
 
 
 def effective_pdf_export_masks(page_data):
-    """At identical positions, export the topmost mask that the preview shows."""
-    result = {}
-    for page, entry in page_data.items():
-        seen = set()
-        selected = {}
-        for source in ("manual", "ocr"):
-            kept = []
-            for item in reversed(entry.get(source, [])):
-                rect = _hit_rect(item)
-                if rect is not None:
-                    key = tuple(round(value, 4) for value in (rect.x(), rect.y(), rect.width(), rect.height()))
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                kept.append(item)
-            selected[source] = kept[::-1]
-        result[page] = selected
-    return result
+    """Use the same resolved geometry as preview, review and report."""
+    from .pdf_hits import effective_entry
+    return {page: effective_entry(entry) for page, entry in page_data.items()}
 
 
 def compute_replace_text_fontsize(rect_w, rect_h, text, text_length, min_size=6.0):
@@ -393,7 +378,9 @@ def snapshot_page_data(page_data):
         if not isinstance(entry, dict):
             continue
         snap_entry = {}
-        for key in ("ocr", "manual"):
+        for key in ("ocr", "manual", "_pending"):
+            if key == "_pending" and not entry.get(key):
+                continue
             items = entry.get(key, []) or []
             tuples = []
             for it in items:
@@ -423,7 +410,9 @@ def restore_page_data(snapshot_pd):
     result = {}
     for pn, snap_entry in (snapshot_pd or {}).items():
         entry = {"ocr": [], "manual": []}
-        for key in ("ocr", "manual"):
+        for key in ("ocr", "manual", "_pending"):
+            if key == "_pending" and snap_entry.get(key):
+                entry[key] = []
             for t in (snap_entry.get(key, []) or []):
                 x, y, w, h, replace = t[:5]
                 if len(t) not in (5, 6) or (len(t) == 6 and not isinstance(t[5], dict)):
@@ -711,53 +700,13 @@ def is_half_overlapping(rect1, rect2):
 
 
 def deduplicate_rects(rects):
-    """移除重复或高度重叠的矩形 - v37.7.8 cp36 F13: 保留最窄 rect。
+    """移除重复或高度重叠的矩形 - 取代 v37.7.8 cp36 F13 的窄框优先策略。
 
     v37.7.13 cp43: 兼容 dict 元素 {'rect': QRectF, 'replace_text': str}，
     通过 _hit_rect() 提取 QRectF 进行比较，但保留原始 dict 元素。
     cp43-fix: 包含关系合并——大 rect 完全包含小 rect 时保留大 rect 并合并 replace_text。
     v37.7.15 cp45: 半重叠合并——x 重叠 ≥ 50% 且 y 重叠 ≥ 50% → 取并集。
     """
-    if not rects:
-        return rects
-
-    # v37.7.8 cp36 F13: 按面积升序排序（小的先入列），重复时保留较精确的小 rect
-    sorted_rects = sorted(rects, key=lambda r: (_hit_rect(r).width() * _hit_rect(r).height(), _hit_rect(r).x(), _hit_rect(r).y()))
-    deduped = []
-
-    for rect in sorted_rects:
-        is_duplicate = False
-        contained_indices = []
-        half_overlap_indices = []
-        for i, existing in enumerate(deduped):
-            if is_overlapping(rect, existing, threshold=0.5):
-                is_duplicate = True
-                break
-            if rect_contains(rect, existing, tolerance=3.0):
-                contained_indices.append(i)
-                continue
-            if rect_contains(existing, rect, tolerance=3.0):
-                is_duplicate = True
-                break
-            if is_half_overlapping(rect, existing):
-                half_overlap_indices.append(i)
-                continue
-
-        if contained_indices:
-            merged_text = _hit_replace_text(rect)
-            for i in sorted(contained_indices, reverse=True):
-                merged_text = merged_text or _hit_replace_text(deduped[i])
-                del deduped[i]
-            deduped.append(_make_hit(_hit_rect(rect), merged_text))
-        elif half_overlap_indices:
-            merged_text = _hit_replace_text(rect)
-            union_rect = _hit_rect(rect)
-            for i in sorted(half_overlap_indices, reverse=True):
-                merged_text = merged_text or _hit_replace_text(deduped[i])
-                union_rect = union_rect.united(_hit_rect(deduped[i]))
-                del deduped[i]
-            deduped.append(_make_hit(union_rect, merged_text))
-        elif not is_duplicate:
-            deduped.append(rect)
-
+    from .pdf_hits import merge_rectangles
+    deduped = merge_rectangles(rects)
     return deduped

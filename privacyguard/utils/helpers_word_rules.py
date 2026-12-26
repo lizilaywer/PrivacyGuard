@@ -147,13 +147,12 @@ def _range_overlaps(start, end, ranges):
 
 
 def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]"):
-    """根据规则查找文本匹配，执行策略：exact 优先于 regex，重叠先到先得。"""
+    """根据全部规则确定保护范围。替换文字保持 exact 优先、同类规则按设置次序。"""
     if not isinstance(text, str) or not text:
         return []
 
     normalized_rules = normalize_word_replace_rules(rules, default_replacement_text)
     selected = []
-    occupied_ranges = []
 
     for target_mode in ("exact", "regex"):
         for rule_index, rule in enumerate(normalized_rules):
@@ -178,8 +177,6 @@ def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]")
             for start, end in spans:
                 if start >= end:
                     continue
-                if _range_overlaps(start, end, occupied_ranges):
-                    continue
 
                 selected.append({
                     "start": start,
@@ -190,10 +187,9 @@ def build_word_rule_matches(text, rules, default_replacement_text="[已脱敏]")
                     "rule_index": rule_index,
                     "source": "rule"
                 })
-                occupied_ranges.append((start, end))
 
-    selected.sort(key=lambda item: item["start"])
-    return selected
+    from .text_ranges import merge_ranges
+    return merge_ranges(text, selected)
 
 
 def apply_rule_matches_to_text(text, matches):
@@ -351,7 +347,6 @@ def merge_word_matches_with_priority(text, rules, default_replacement_text,
     fallback_text = default_replacement_text if isinstance(default_replacement_text, str) and default_replacement_text else "[已脱敏]"
 
     merged = []
-    occupied_ranges = []
 
     def _append_candidates(candidates, source_name):
         for item in candidates:
@@ -360,8 +355,6 @@ def merge_word_matches_with_priority(text, rules, default_replacement_text,
             if not isinstance(start, int) or not isinstance(end, int):
                 continue
             if start < 0 or end > text_len or start >= end:
-                continue
-            if _range_overlaps(start, end, occupied_ranges):
                 continue
 
             replacement = item.get("replacement", fallback_text)
@@ -377,15 +370,15 @@ def merge_word_matches_with_priority(text, rules, default_replacement_text,
                 "replacement": replacement,
                 "source": source_name,
                 "mode": item.get("mode", "global"),
-                "rule_name": item.get("rule_name", "")
+                "rule_name": item.get("rule_name", ""),
+                "conflict": bool(item.get("conflict")),
             })
-            occupied_ranges.append((start, end))
 
     _append_candidates(build_word_rule_matches(text, rules, fallback_text), "rule")
     _append_candidates(manual_matches, "manual")
     _append_candidates(ocr_matches, "ocr")
-    merged.sort(key=lambda item: item["start"])
-    return merged
+    from .text_ranges import merge_ranges
+    return merge_ranges(text, merged)
 
 
 def split_targeted_search_terms(text):

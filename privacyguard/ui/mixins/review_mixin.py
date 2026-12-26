@@ -90,17 +90,8 @@ class ReviewMixin:
                 scanned = page in getattr(self, "_ocr_processed_pages", set())
                 rows.append({"page": page, "source": "status", "state": "checked" if scanned else "unchecked",
                              "label": f"第 {page+1} 页 · " + ("已扫描" if entry.get("ocr") else "已扫描，零命中") if scanned else f"第 {page+1} 页 · 未扫描/未完成"})
-                decisions = {tuple(d["geometry"]): d for d in entry.get("_review", []) if not d.get("stale")}
-                for source in ("ocr", "manual"):
-                    for index, hit in enumerate(entry.get(source, [])):
-                        decision = decisions.get(tuple(geometry(hit)), {}) if source == "ocr" else {}
-                        rows.append({"page": page, "source": source, "index": index, "geometry": geometry(hit),
-                                     "label": f"第 {page+1} 页 · " + (hit.get("rule_name", "自动识别") if isinstance(hit, dict) and source == "ocr" else "手工标记" if source == "manual" else "自动识别"),
-                                     "state": "confirmed" if source == "manual" else decision.get("state", "pending")})
-                for decision in entry.get("_review", []):
-                    if decision.get("state") == "excluded":
-                        stale = decision.get("stale", False)
-                        rows.append({"page": page, "source": "status" if stale else "ocr", "geometry": decision["geometry"], "state": "stale" if stale else "excluded", "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")})
+                from privacyguard.utils.review_decisions import pdf_review_rows
+                rows.extend(pdf_review_rows(page, entry))
             processed = len(getattr(self, "_ocr_processed_pages", set()))
             status = f"扫描进度：{processed}/{len(self.page_data)} 页；零命中页与未扫描页分开计数。"
         elif self.word_doc is not None:
@@ -201,24 +192,11 @@ class ReviewMixin:
             except (ValueError, RuntimeError, OSError):
                 QMessageBox.warning(self, "未改变复核判断", "无法核对页面内容，请重新打开文档后再复核。")
                 return
-            decisions = entry.setdefault("_review", [])
-            prior = next((d for d in decisions if d["geometry"] == row["geometry"]), None)
-            hit = next((h for h in entry.get(row["source"], []) if geometry(h) == row["geometry"]), None)
-            if hit is None and state != "restore":
+            from privacyguard.utils.review_decisions import decide_pdf_group
+            if not decide_pdf_group(entry, row, state, fingerprint):
                 return
-            if state == "restore":
-                if prior is None or prior.get("state") != "excluded":
-                    return
-                entry["ocr"].append({"rect": QRectF(*prior["geometry"]), "replace_text": prior.get("replace_text", "")})
-                decisions.remove(prior)
-            else:
-                if prior:
-                    decisions.remove(prior)
-                decisions.append({"geometry": row["geometry"], "state": state,
-                                  "fingerprint": fingerprint,
-                                  "replace_text": hit.get("replace_text", "") if isinstance(hit, dict) else ""})
-                if state == "excluded":
-                    entry["ocr"].remove(hit)
+            if hasattr(self, "btn_save"):
+                self.btn_save.setEnabled(True)
             self._capture_undo_state()
             self.render_view()
         elif self.word_doc is not None:

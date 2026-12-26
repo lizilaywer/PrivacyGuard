@@ -59,11 +59,33 @@ def compile_keyword_patterns(terms):
     return patterns
 
 
-def iter_keyword_matches(text, patterns):
-    """Resolve overlapping literal rules against the original text once."""
-    matches = [(m.start(), m.end(), term) for term, pattern in patterns for m in pattern.finditer(text)]
-    end_of_previous = -1
+def keyword_components(text, patterns):
+    """Group intersecting phrases, keeping adjacent occurrences independent."""
+    matches = []
+    for term, pattern in patterns:
+        at = 0
+        while at < len(text):
+            match = pattern.search(text, at)
+            if match is None:
+                break
+            matches.append((match.start(), match.end(), term))
+            # Include self-overlap without rescanning disjoint preceding text.
+            at = match.start() + 1
+    left = right = -1
+    terms = []
     for start, end, term in sorted(matches, key=lambda value: (value[0], -value[1])):
-        if start >= end_of_previous:
-            yield start, end, term
-            end_of_previous = end
+        if start >= right:
+            if terms:
+                yield left, right, terms
+            left, terms = start, []
+        if term not in terms:
+            terms.append(term)
+        right = max(right, end)
+    if terms:
+        yield left, right, terms
+
+
+def iter_keyword_matches(text, patterns):
+    """Cover every matched character and write once per connected interval."""
+    for left, right, terms in keyword_components(text, patterns):
+        yield left, right, terms[0]

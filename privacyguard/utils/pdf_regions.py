@@ -85,16 +85,34 @@ def crop_page_hits(entry, y_min, y_max, page_width, page_height):
     y1 = max(0.0, min(float(y_max), page_height))
     strips = ((QRectF(0, 0, page_width, y0), 0.0),
               (QRectF(0, y1, page_width, page_height - y1), -(y1 - y0)))
+    from .pdf_hits import grouped_parts, hit_groups, value, rect_of
     result = {"ocr": [], "manual": []}
+    if (entry or {}).get("_pending"):
+        result["_pending"] = []
     for kind in result:
-        for item in (entry or {}).get(kind, []):
-            rect = item.get("rect") if isinstance(item, dict) else item
-            if rect is None:
-                continue
-            for strip, shift in strips:
-                clipped = rect.intersected(strip)
-                if clipped.isEmpty():
+        for group in hit_groups((entry or {}).get(kind, [])):
+            pieces = []
+            changed = False
+            for item in group:
+                rect = rect_of(item)
+                if rect is None:
                     continue
-                clipped.translate(0, shift)
-                result[kind].append(dict(item, rect=clipped) if isinstance(item, dict) else clipped)
+                count = 0
+                for strip, shift in strips:
+                    clipped = rect.intersected(strip)
+                    if clipped.isEmpty():
+                        continue
+                    count += 1
+                    changed |= clipped != rect
+                    clipped.translate(0, shift)
+                    pieces.append(dict(item, rect=clipped) if isinstance(item, dict) else clipped)
+                changed |= count != 1
+            if not pieces:
+                continue
+            if len(pieces) == 1 and len(group) == 1 and not value(group[0], "group"):
+                result[kind].extend(pieces)
+                continue
+            label = next((value(h, "replace_text") for h in group if value(h, "replace_text")), "")
+            meta = {"review_hint": "截去后请核对剩余位置"} if changed else {}
+            result[kind].extend(grouped_parts(pieces, label, value(group[0], "group"), **meta))
     return result

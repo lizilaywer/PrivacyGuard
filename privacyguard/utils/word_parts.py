@@ -41,16 +41,8 @@ class WordBlock:
 
     def replace(self, matches):
         text = self.text
-        selected = []
-        occupied = -1
-        for match in sorted(matches, key=lambda m: (m["start"], -m["end"])):
-            start, end = match["start"], match["end"]
-            if not (0 <= start < end <= len(text)) or start < occupied:
-                continue
-            if match.get("text", text[start:end]) != text[start:end]:
-                raise ExportValidationError("Word 内容已变化，请重新扫描后导出。")
-            selected.append(match)
-            occupied = end
+        from .text_ranges import merge_ranges
+        selected = merge_ranges(text, matches)
         if self.relationship is not None:
             result = text
             for match in reversed(selected):
@@ -260,6 +252,9 @@ def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
         block = known.get(key)
         if block is None or block.text != entry.get("text", ""):
             raise ExportValidationError("Word 内容与扫描清单不一致，请重新打开并扫描。")
+        from .text_ranges import merge_ranges
+        # A stale or out-of-range selection must not disappear while filtering for preview.
+        merge_ranges(block.text, entry.get("manual", []) + entry.get("ocr", []))
         matches = merge_word_matches_with_priority(block.text, rules, replacement,
                     manual_matches=entry.get("manual", []),
                     ocr_matches=resolve_word_ocr_replacements(entry.get("ocr", []), custom_keyword_rules, replacement))

@@ -1,0 +1,199 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
+"""PDF mask geometry shared by scan, review, preview, report and export.
+
+One hit can own several rectangles. Never bridge whitespace between distinct
+lines. A group writes its label only on the segment with most available space.
+"""
+from collections import defaultdict
+from hashlib import sha256
+from PyQt6.QtCore import QRectF
+
+
+def rect_of(hit):
+    return hit.get("rect") if isinstance(hit, dict) else hit
+
+
+def value(hit, name, default=""):
+    return hit.get(name, default) if isinstance(hit, dict) else default
+
+
+def token(*values):
+    return sha256(repr(values).encode("utf8")).hexdigest()[:24]
+
+
+def group_key(hit):
+    return value(hit, "group") or None
+
+
+def hit_groups(hits):
+    """Stable order, including legacy standalone QRectFs."""
+    groups = {}
+    for index, hit in enumerate(hits):
+        key = group_key(hit) or index
+        groups.setdefault(key, []).append(hit)
+    return list(groups.values())
+
+
+def grouped_parts(parts, replacement, group="", **meta):
+    """Place a label once even for a crop splitting one existing mask."""
+    if not parts:
+        return []
+    boxes = [rect_of(part) for part in parts]
+    if not group:
+        group = token([tuple(round(x, 3) for x in r.getRect()) for r in boxes])
+    anchor = max(range(len(parts)), key=lambda n: boxes[n].width() * boxes[n].height())
+    result = []
+    for index, (part, rect) in enumerate(zip(parts, boxes)):
+        info = dict(part) if isinstance(part, dict) else {}
+        info.update(meta)
+        info.update(rect=QRectF(rect), group=group, part=index,
+                    replace_text=replacement if index == anchor else "")
+        result.append(info)
+    return result
+
+
+def remove_group(hits, index):
+    group = group_key(hits[index])
+    if not group:
+        del hits[index]
+    else:
+        hits[:] = [hit for hit in hits if group_key(hit) != group]
+
+
+def _overlap(a, b):
+    if a is None or b is None or not a.intersects(b):
+        return False
+    if a.contains(b) or b.contains(a):
+        return True
+    inter = a.intersected(b)
+    width = min(a.width(), b.width())
+    height = min(a.height(), b.height())
+    if width <= 0 or height <= 0:
+        return False
+    # Same horizontal or vertical run. Corner overlaps never create big boxes.
+    return ((inter.height() >= .82 * height and inter.width() >= .16 * width
+             and max(a.height(), b.height()) <= 1.35 * height)
+            or (inter.width() >= .82 * width and inter.height() >= .16 * height
+                and max(a.width(), b.width()) <= 1.35 * width))
+
+
+def _coalesce(primary, secondary, *, topmost=False):
+    a, b = rect_of(primary), rect_of(secondary)
+    if a == b and topmost:
+        return primary
+    result = dict(primary) if isinstance(primary, dict) else {}
+    result["rect"] = a.united(b)
+    left, right = value(primary, "replace_text"), value(secondary, "replace_text")
+    if not left and right and not topmost:
+        result["replace_text"] = right
+    if (left and right and left != right) or value(secondary, "conflict"):
+        result["conflict"] = True
+    if not result.get("rule") and value(secondary, "rule"):
+        result["rule"] = value(secondary, "rule")
+    return result
+
+
+def merge_rectangles(items, *, topmost=False, iou=None):
+    """Preserve the union even when a short hit was the first to arrive.
+
+    Work in narrow horizontal bands to avoid comparing every pair of hits in
+    a long table. Explicit multi-part hits stay separate; only identical
+    geometry from a duplicate layer may be discarded.
+    """
+    if not items or len(items) == 1:
+        return items
+    kept = []
+    by_band = defaultdict(set)
+    broad = set()
+    for item in items:
+        rect = rect_of(item)
+        if rect is None or not rect.isValid():
+            kept.append(item)
+            continue
+        first, last = int(rect.top() // 36), int(rect.bottom() // 36)
+        if last - first > 128:
+            indices = range(len(kept))
+        else:
+            indices = sorted(set().union(broad, *(by_band[n] for n in range(first, last+1))))
+        matches = []
+        for idx in indices:
+            old = kept[idx]
+            if old is None or rect_of(old) is None:
+                continue
+            prev = rect_of(old)
+            if group_key(item) or group_key(old):
+                if (group_key(item) == group_key(old) and value(item, "part") == value(old, "part")
+                        and rect == prev):
+                    matches.append(idx)
+                continue
+            if not _overlap(rect, prev):
+                continue
+            if iou is not None:
+                inter = rect.intersected(prev)
+                area = inter.width() * inter.height()
+                union = rect.width()*rect.height() + prev.width()*prev.height() - area
+                if union <= 0 or area < iou * union:
+                    continue
+            matches.append(idx)
+        if matches:
+            index = matches[0]
+            item = _coalesce(kept[index], item, topmost=topmost)
+            for idx in matches[1:]:
+                item = _coalesce(item, kept[idx], topmost=topmost)
+                kept[idx] = None
+            kept[index] = item
+            rect = rect_of(item)
+            first, last = int(rect.top() // 36), int(rect.bottom() // 36)
+        else:
+            index = len(kept)
+            kept.append(item)
+        if last - first > 128:
+            broad.add(index)
+        else:
+            for n in range(first, last+1):
+                by_band[n].add(index)
+    return [hit for hit in kept if hit is not None]
+
+
+def effective_entry(entry):
+    """Manual masks win labels, never reduce coverage of an automatic hit."""
+    manual, auto = entry.get("manual", []), entry.get("ocr", [])
+    if not manual or not auto:
+        return {"manual": manual, "ocr": auto}
+    # Mark sources only in local copies. Never change canvas-owned lists.
+    chosen = []
+    seen = set()
+    for kind in ("manual", "ocr"):
+        for item in reversed(entry.get(kind, [])):
+            rect = rect_of(item)
+            if rect is None:
+                continue
+            key = tuple(round(x, 4) for x in rect.getRect())
+            if key in seen:
+                continue
+            seen.add(key)
+            copy = dict(item) if isinstance(item, dict) else {"rect": item, "_bare": True}
+            chosen.append(dict(copy, _kind=kind))
+    result = {"ocr": [], "manual": []}
+    for item in merge_rectangles(chosen, topmost=True):
+        kind = item.pop("_kind")
+        bare = item.pop("_bare", False)
+        result[kind].append(item["rect"] if bare and len(item) == 1 else item)
+    for hits in result.values():
+        hits.reverse()
+    return result
+
+
+def add_targeted(entry, incoming):
+    """Latest explicit choice wins; manual masks already present never shrink."""
+    manual = entry["manual"]
+    before = sum(len(hit_groups(group)) for group in effective_entry(entry).values())
+    updated = merge_rectangles(list(reversed(incoming)) + list(reversed(manual)), topmost=True)
+    manual[:] = reversed(updated)
+    after = sum(len(hit_groups(group)) for group in effective_entry(entry).values())
+    return max(0, after-before)

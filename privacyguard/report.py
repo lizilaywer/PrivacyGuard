@@ -58,14 +58,20 @@ def summarize_page_data(page_data):
         (total, rule_pages)：total 总命中数；
         rule_pages = {规则名: {页码(0基): 数量}}，有序按首次出现。
     """
+    from privacyguard.utils.pdf_hits import effective_entry, hit_groups
     total = 0
     rule_pages = {}
     for pn in sorted((page_data or {}).keys()):
         entry = page_data.get(pn) or {}
         if not isinstance(entry, dict):
             continue
+        # Reports may also receive lightweight non-Qt entries.
+        if all(hasattr(h.get("rect") if isinstance(h, dict) else h, "getRect")
+               for k in ("ocr", "manual") for h in entry.get(k, []) or []):
+            entry = effective_entry(entry)
         for key, fallback in (("ocr", "智能识别"), ("manual", "手动遮罩")):
-            for item in entry.get(key, []) or []:
+            for group in hit_groups(entry.get(key, []) or []):
+                item = group[0]
                 label = _hit_rule_label(item) or fallback
                 total += 1
                 rule_pages.setdefault(label, {})

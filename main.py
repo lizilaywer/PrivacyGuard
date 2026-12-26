@@ -9293,18 +9293,15 @@ sudo dnf install antiword
     def _on_targeted_page_result(self, page_num: int, rects: list):
         """cp65: 全文遮罩命中逐页并入 manual 列表（不覆盖已有 OCR 结果）。
 
-        与已有 manual 命中重叠 >50% 的跳过，避免重复遮罩。
+        与现有手动遮罩重叠时保留完整范围，同一位置只写一次。
         """
         if page_num not in self.page_data:
             return
-        manual_list = self.page_data[page_num]['manual']
-        existing_rects = [_hit_rect(item) for item in manual_list]
-        accepted = merge_targeted_hits(deduplicate_rects(rects), existing_rects)
-        manual_list.extend(accepted)
-        self._targeted_hit_count += len(accepted)
-        # v40.2.6（用户反馈）：与 _on_ocr_page_result 同理——全文遮罩产生
-        # 命中即启用导出，堵住"重置→扫描类操作"后导出按钮灰死的同一路径缺口
-        if accepted and hasattr(self, "btn_save"):
+        from privacyguard.utils.pdf_hits import add_targeted
+        accepted = deduplicate_rects(rects)
+        count = add_targeted(self.page_data[page_num], accepted)
+        self._targeted_hit_count += count
+        if count and hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
         self._maybe_refresh_visible_page(page_num)
 

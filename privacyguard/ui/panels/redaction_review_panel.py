@@ -86,8 +86,8 @@ class RedactionReviewPanel(QWidget):
             return
         source, state = row.get("source"), row.get("state")
         self.action_buttons["locate"].setEnabled(bool(row))
-        self.action_buttons["confirmed"].setEnabled(source in ("ocr", "candidate") and state == "pending")
-        self.action_buttons["excluded"].setEnabled(source in ("ocr", "candidate") and state != "excluded")
+        self.action_buttons["confirmed"].setEnabled(source in ("ocr", "candidate", "_pending") and state == "pending")
+        self.action_buttons["excluded"].setEnabled(source in ("ocr", "candidate", "_pending") and state != "excluded")
         self.action_buttons["restore"].setEnabled(source == "ocr" and state == "excluded")
 
     def _filter(self):
@@ -95,7 +95,7 @@ class RedactionReviewPanel(QWidget):
         for index in range(self.tree.topLevelItemCount()):
             item = self.tree.topLevelItem(index)
             row = item.data(0, Qt.ItemDataRole.UserRole)
-            show = (mode == 0 or mode == 1 and row["source"] in ("ocr", "candidate", "rule") or
+            show = (mode == 0 or mode == 1 and row["source"] in ("ocr", "candidate", "rule", "_pending") or
                     mode == 2 and row["source"] == "manual" or mode == 3 and row["state"] == "excluded")
             item.setHidden(not show)
 

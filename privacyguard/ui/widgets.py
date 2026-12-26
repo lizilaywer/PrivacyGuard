@@ -222,7 +222,8 @@ class SinglePageCanvas(QLabel):
                 if DEBUG_MODE:
                     print(f"[DEBUG] 检查手动框[{i}]: {screen_rect}, contains={screen_rect.contains(click_pos)}")
                 if screen_rect.contains(click_pos):
-                    del self.rects_manual[i]
+                    from privacyguard.utils.pdf_hits import remove_group
+                    remove_group(self.rects_manual, i)
                     deleted = True
                     deleted_manual = True
                     deleted_idx = i
@@ -237,7 +238,8 @@ class SinglePageCanvas(QLabel):
                     if DEBUG_MODE:
                         print(f"[DEBUG] 检查OCR框[{i}]: {screen_rect}, contains={screen_rect.contains(click_pos)}")
                     if screen_rect.contains(click_pos):
-                        del self.rects_ocr[i]
+                        from privacyguard.utils.pdf_hits import remove_group
+                        remove_group(self.rects_ocr, i)
                         deleted = True
                         deleted_manual = False
                         deleted_idx = i
@@ -277,7 +279,9 @@ class SinglePageCanvas(QLabel):
         painter.setBrush(self.mask_color)
 
         # 1. 绘制 AI 框 + 叠加替换文本
-        for item in self.rects_ocr:
+        from privacyguard.utils.pdf_hits import effective_entry
+        visible = effective_entry({"ocr": self.rects_ocr, "manual": self.rects_manual})
+        for item in visible["ocr"]:
             r = _hit_rect(item)
             sr = self.pdf_to_screen(r)
             painter.setPen(Qt.PenStyle.NoPen)
@@ -287,7 +291,7 @@ class SinglePageCanvas(QLabel):
                 self._draw_replace_text(painter, sr, replace_text)
 
         # 2. 绘制 手动框 + 叠加替换文本
-        for item in self.rects_manual:
+        for item in visible["manual"]:
             r = _hit_rect(item)
             sr = self.pdf_to_screen(r)
             painter.setPen(Qt.PenStyle.NoPen)

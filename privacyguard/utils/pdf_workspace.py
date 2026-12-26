@@ -187,4 +187,4 @@ def draft_mask_count(draft):
     if not isinstance(draft.get("page_data"), dict) or not math.isfinite(float(draft.get("saved_at", 0))):
         raise ValueError("无效的草稿")
     return sum(len(entry.get(k, [])) for entry in draft["page_data"].values()
-               for k in ("ocr", "manual"))
+               for k in ("ocr", "manual", "_pending"))

@@ -544,7 +544,7 @@ class PageViewMixin:
                 continue
             entry = self.page_data.get(idx)
             if entry:
-                for key in ('ocr', 'manual'):
+                for key in ('ocr', 'manual', '_pending'):
                     hits = entry.get(key, [])
                     for i, item in enumerate(hits):
                         rect = _hit_rect(item)

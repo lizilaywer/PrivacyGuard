@@ -35,12 +35,103 @@ def page_fingerprint(page):
     return digest.hexdigest()
 
 
+def _identity(hit):
+    from .pdf_hits import value
+    return (value(hit, "rule"), value(hit, "replace_text"), value(hit, "rule_id"))
+
+
 def pdf_review_hits(entry, hits, fingerprint):
-    for decision in entry.get("_review", []):
-        decision["stale"] = decision.get("fingerprint") != fingerprint
-    decisions = {tuple(d["geometry"]): d["state"] for d in entry.get("_review", [])
-                 if d.get("fingerprint") == fingerprint}
-    return [hit for hit in hits if decisions.get(tuple(geometry(hit))) != "excluded"]
+    """Only reuse a decision for the same revision, parts, rule and label."""
+    from .pdf_hits import hit_groups, value
+    by_pos = {tuple(d["geometry"]): d for d in entry.get("_review", [])}
+    for decision in by_pos.values():
+        decision["stale"] = True
+    result = []
+    for group in hit_groups(hits):
+        hit = group[0]
+        decision = by_pos.get(tuple(geometry(hit)))
+        if decision:
+            parts = [geometry(item) for item in group]
+            label = next((value(h, "replace_text") for h in group if value(h, "replace_text")), "")
+            same = (decision.get("fingerprint") == fingerprint
+                    and decision.get("parts", [decision["geometry"]]) == parts
+                    and _identity(decision) == (value(hit, "rule"), label, value(hit, "rule_id")))
+            decision["stale"] = not same
+            if same and decision["state"] == "excluded":
+                continue
+        result.extend(group)
+    return result
+
+
+def decide_pdf_group(entry, row, state, fingerprint):
+    """A restore or an exclusion applies to every part, never just the first line."""
+    from PyQt6.QtCore import QRectF
+    from .pdf_hits import grouped_parts, hit_groups, value
+    decisions = entry.setdefault("_review", [])
+    prior = next((d for d in decisions if d.get("geometry") == row["geometry"]), None)
+    if state == "restore":
+        if (not prior or prior.get("stale") or prior["state"] != "excluded"
+                or prior["fingerprint"] != fingerprint):
+            return False
+        boxes = [QRectF(*b) for b in prior.get("parts", [prior["geometry"]])]
+        label = prior.get("replace_text", "")
+        params = {k: prior[k] for k in ("rule", "rule_id") if prior.get(k)}
+        if len(boxes) > 1:
+            entry["ocr"].extend(grouped_parts(boxes, label, prior.get("group"), **params))
+        else:
+            entry["ocr"].append(dict(params, rect=boxes[0], replace_text=label))
+        decisions.remove(prior)
+        return True
+    hits = entry.get(row["source"], [])
+    group = next((g for g in hit_groups(hits) if geometry(g[0]) == row["geometry"]), None)
+    if not group:
+        return False
+    hit = group[0]
+    if row.get("group") and row["group"] != value(hit, "group"):
+        return False
+    if prior:
+        decisions.remove(prior)
+    record = {"geometry": geometry(hit), "parts": [geometry(h) for h in group],
+              "state": state, "fingerprint": fingerprint,
+              "replace_text": next((value(h, "replace_text") for h in group if value(h, "replace_text")), ""),
+              "rule": value(hit, "rule"), "rule_id": value(hit, "rule_id"), "group": value(hit, "group")}
+    decisions.append(record)
+    if state == "excluded" or row["source"] == "_pending":
+        selected = {id(h) for h in group}
+        hits[:] = [h for h in hits if id(h) not in selected]
+    if row["source"] == "_pending" and state == "confirmed":
+        entry["ocr"].extend(dict(h, status="confirmed") for h in group)
+    return True
+
+
+def pdf_review_rows(page, entry):
+    from .pdf_hits import hit_groups, value
+    decisions = {tuple(d["geometry"]): d for d in entry.get("_review", []) if not d.get("stale")}
+    for source in ("ocr", "manual", "_pending"):
+        for index, group in enumerate(hit_groups(entry.get(source, []))):
+            hit = group[0]
+            position = geometry(hit)
+            decision = decisions.get(tuple(position), {}) if source == "ocr" else {}
+            label = value(hit, "rule") or ("手工标记" if source == "manual" else "自动识别")
+            if len(group) > 1:
+                label += f" · {len(group)} 段"
+            if source == "_pending":
+                label += " · 确认后遮罩"
+            if value(hit, "conflict"):
+                label += " · 多条替换规则"
+            hint = value(hit, "review_hint")
+            if hint:
+                label += " · " + hint
+            yield {"page": page, "source": source, "index": index, "geometry": position,
+                   "parts": [geometry(h) for h in group], "group": value(hit, "group"),
+                   "label": f"第 {page+1} 页 · " + label,
+                   "state": "confirmed" if source == "manual" else decision.get("state", "pending")}
+    for d in entry.get("_review", []):
+        if d.get("state") == "excluded":
+            stale = d.get("stale", False)
+            yield {"page": page, "source": "status" if stale else "ocr", "geometry": d["geometry"],
+                   "parts": d.get("parts", [d["geometry"]]), "state": "stale" if stale else "excluded",
+                   "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")}
 
 
 def valid_pdf_decisions(items):
@@ -56,12 +147,19 @@ def valid_pdf_decisions(items):
             continue
         if bounds[2] <= 0 or bounds[3] <= 0 or not isinstance(value.get("fingerprint"), str):
             continue
+        parts = value.get("parts", [bounds])
+        if (not isinstance(parts, list) or not parts or len(parts) > 1024
+                or any(not isinstance(b, (list, tuple)) or len(b) != 4 or not all(
+                    type(x) in (int, float) and math.isfinite(x) for x in b) or b[2] <= 0 or b[3] <= 0
+                    for b in parts)):
+            continue
         result.append(dict(value, geometry=list(bounds)))
     return result
 
 
 def word_match_key(match):
-    digest = hashlib.sha256(str(match.get("text", "")).encode("utf-8")).hexdigest()
+    data = tuple(match.get(k, "") for k in ("text", "rule_name", "replacement", "keyword"))
+    digest = hashlib.sha256(repr(data).encode("utf-8")).hexdigest()
     return f'{match.get("start")}:{match.get("end")}:{digest}'
 
 

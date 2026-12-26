@@ -44,6 +44,7 @@ from privacyguard.ocr.signature_detection import detect_signatures as _detect_si
 from privacyguard.utils.logger import get_logger
 from privacyguard.utils.exceptions import OCRInspectionError
 from privacyguard.utils.scan_state import ScanProgress
+from privacyguard.utils.pdf_hits import token
 
 logger = get_logger("ocr_worker")
 
@@ -80,28 +81,10 @@ def _rects_iou(a, b):
 def dedup_page_rects(rects, iou_threshold=0.5):
     """P2 跨源去重：合并页内重叠命中（文本层 vs 图块 OCR vs 印章/签名）。
 
-    混合 PDF 中同一段敏感文字可能同时被文本层 search_for 和图片块 OCR 命中，
-    产生重叠遮罩 + 报告计数虚高。按 IoU >= iou_threshold 抑制后到者，保留插入序
-    （文本层命中通常先入），不改变非重复命中的相对顺序。
+    同位置重复时保留先到的来源，范围取并集，不因短词在先而丢掉长词后半段。
     """
-    if len(rects) <= 1:
-        return rects
-    kept = []
-    kept_rects = []
-    for r in rects:
-        rc = r.get('rect') if isinstance(r, dict) else None
-        if rc is None:
-            kept.append(r)
-            continue
-        dup = False
-        for kr in kept_rects:
-            if _rects_iou(rc, kr) >= iou_threshold:
-                dup = True
-                break
-        if not dup:
-            kept.append(r)
-            kept_rects.append(rc)
-    return kept
+    from privacyguard.utils.pdf_hits import merge_rectangles
+    return merge_rectangles(rects, iou=iou_threshold)
 
 
 class OCRWorker(QThread):
@@ -140,7 +123,9 @@ class OCRWorker(QThread):
         self.keyword_patterns = compile_keyword_patterns(keywords)
         self.custom_keywords = [pattern.pattern for _, pattern in self.keyword_patterns]
         # cp87: 规则名反查表 [(规则名, pattern)]，命中项携带 'rule' 供脱敏报告分类
-        self.rule_name_pairs = list(rule_name_pairs) if rule_name_pairs else []
+        self.rule_name_pairs = [(name, regex) for name, regex in (rule_name_pairs or [])
+                                if regex in self.rules or name == "全文查找"]
+        self.keyword_label = "全文查找" if ("全文查找", ".") in self.rule_name_pairs else KEYWORD_RULE
         self._raw_custom_keywords = list(keywords)
         # v37.7.13 cp43: 构建查找→替换映射（用于命中后携带 replace_text）
         self.keyword_replace_map = {term: text or "" for term, text in keywords.items()}
@@ -1124,7 +1109,7 @@ class OCRWorker(QThread):
             for area, term in collect_pdf_keyword_hits(page, self.keyword_patterns):
                 literal_hits.append({'rect': QRectF(area.x0, area.y0, area.width, area.height),
                                      'replace_text': self._lookup_replace(term),
-                                     'rule': self._classify_rule(term)})
+                                     'rule': self.keyword_label, 'rule_id': token(term)})
             hit_boxes = collect_text_pdf_hit_boxes(page, all_patterns, page_text=page_text,
                                                   shared_person_names=self._pn_shared)
             # v37.7.13 cp43: hit_boxes 现为 6 元组 (x,y,w,h,found_str,rule_override)
@@ -1211,7 +1196,7 @@ class OCRWorker(QThread):
                         if rule_override == KEYWORD_RULE:
                             literal_hits.append({'rect': rect_q,
                                                  'replace_text': self._lookup_replace(matched_text),
-                                                 'rule': self._classify_rule(matched_text)})
+                                                 'rule': self.keyword_label, 'rule_id': token(matched_text)})
                         else:
                             rects.append({'rect': rect_q, 'replace_text': '',
                                           'rule': rule_override or self._classify_rule(matched_text)})
