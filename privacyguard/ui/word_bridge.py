@@ -21,6 +21,11 @@ class WebViewBridge(QObject):
         self._scroll_position = 0
         self._pending_scroll_restore = False
 
+    @pyqtSlot(str)
+    def preview_loaded(self, url):
+        for loader in self.main_window._word_loads.values():
+            loader.dom_loaded(url)
+
     def _entry(self, session, key):
         w = self.main_window
         if not session or session != getattr(w, "_word_layout_id", None) or w.doc_type != "docx":

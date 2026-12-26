@@ -21,7 +21,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
-from release_inventory import build_inventory, private_input  # noqa: E402
+from release_inventory import build_inventory, private_input, verify_smoke_result  # noqa: E402
 
 
 def extended_directory(path):
@@ -139,13 +139,7 @@ def verify_frozen_startup(executable, version, env, *, platform):
         if not report_path.is_file():
             raise RuntimeError(f"Frozen self-test stopped before recording results (exit {result.returncode})")
         smoke = json.loads(report_path.read_text(encoding="utf-8"))
-        checks = smoke.get("checks", {})
-        required = {"mainwindow_and_docx_open_close", "offline_ocr_real_inference",
-                    "wrapped_pdf_review_undo_and_encrypted_export", "wrapped_word_table_and_soft_break_export"}
-        if (result.returncode or smoke.get("status") != "ok" or smoke.get("version") != version
-                or not isinstance(checks, dict) or not required.issubset(checks)
-                or not all(passed is True for passed in checks.values())):
-            raise RuntimeError("Frozen self-test failed; no release archive created")
+        verify_smoke_result(smoke, version, result.returncode)
         print(json.dumps(smoke, ensure_ascii=True), flush=True)
         return smoke
 

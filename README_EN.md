@@ -115,7 +115,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-The Windows v40.4.0 candidate ran **1,020 regression tests with 1,017 passes and 3 skips**. We also reran 29 desktop integration tests and 17 built-in self-checks. These suites overlap and do not measure detection accuracy.
+The Windows v40.4.0 candidate ran **1,035 regression tests with 1,032 passes and 3 skips**. We also reran 31 desktop integration tests and 17 built-in self-checks. These suites overlap and do not measure detection accuracy.
 
 Contributions to Word XML coverage, PDF sanitization, platform testing, docs, and synthetic fixtures are welcome. Please never attach private documents or passwords to public issues. Read [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 

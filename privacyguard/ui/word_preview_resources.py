@@ -8,10 +8,12 @@
 
 from pathlib import Path
 from uuid import uuid4
+from weakref import ref
 
-from PyQt6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QUrl
+from PyQt6 import sip
+from PyQt6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QObject, QTimer, QUrl
 from PyQt6.QtWebEngineCore import (
-    QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor,
+    QWebEngineLoadingInfo, QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor,
     QWebEngineUrlRequestJob, QWebEngineUrlScheme, QWebEngineUrlSchemeHandler,
 )
 
@@ -107,9 +109,118 @@ class _WordPreviewPage(QWebEnginePage):
         return is_main_frame and (url.toString() == "about:blank" or self._resources.is_document(url))
 
 
+class WordPreviewLoad(QObject):
+    """Observe one panel. Only the current in-memory document may finish or retry."""
+
+    FAILED = "Word 预览未加载成功。请重新打开文件后再复核和导出。"
+
+    def __init__(self, window, panel, page):
+        super().__init__(page)
+        self._window = ref(window)
+        self._original = panel == "original"
+        self._panel = panel
+        self._url = QUrl()
+        self._pending = False
+        self._attempted = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._retry)
+        page.loadingChanged.connect(self._changed)
+        page.renderProcessTerminated.connect(self._stopped)
+
+    def load(self, content):
+        resources = self._window()._word_preview_resources
+        url = resources.document_url(self._panel)
+        page = self.parent()
+        if url != self._url:
+            self._url = url
+            self._timer.stop()
+            self._attempted = False
+        elif self._timer.isActive() or (page.isLoading() and page.requestedUrl() == url):
+            return
+        self._pending = True
+        page.load(resources.set_document(self._panel, content or ""))
+
+    def _current(self):
+        w = self._window()
+        if (w is None or sip.isdeleted(w) or sip.isdeleted(self) or getattr(w, "_closing", False) or not w.word_doc
+                or (not self._original and not w.word_compare_mode)
+                or not w._word_preview_resources.is_document(self._url)):
+            return None
+        target = w._word_preview_target_source_path if self._original else w._word_replaced_target_source_path
+        return w if target and target == w.file_path else None
+
+    def _ready(self, w):
+        return w._word_preview_ready if self._original else w._word_replaced_ready
+
+    def _finish(self, w, ok):
+        self._pending = False
+        if self._original:
+            w._on_word_preview_load_finished(ok)
+        else:
+            w._on_word_replaced_load_finished(ok)
+        if not ok:
+            w._set_info_bar_message(self.FAILED)
+        elif (w.info_bar_message == self.FAILED and w._word_preview_ready
+              and (not w.word_compare_mode or w._word_replaced_ready)):
+            w._clear_info_bar_message()
+
+    def _changed(self, info):
+        if not self._pending or info.url() != self._url:
+            return
+        w = self._current()
+        statuses = QWebEngineLoadingInfo.LoadStatus
+        if w is not None and info.status() in (statuses.LoadSucceededStatus, statuses.LoadFailedStatus):
+            self._finish(w, info.status() == statuses.LoadSucceededStatus)
+
+    def dom_loaded(self, url):
+        # Qt may coalesce two navigations and report success for about:blank
+        # alone. The page's own load event must agree with the current Qt URL.
+        if not self._pending or url != self._url.toString():
+            return
+        w = self._current()
+        if w is not None and self.parent().url() == self._url:
+            self._finish(w, True)
+
+    def _stopped(self, reason, _code):
+        status = QWebEnginePage.RenderProcessTerminationStatus
+        if reason == status.NormalTerminationStatus or self._timer.isActive():
+            return
+        w = self._current()
+        page = self.parent()
+        if w is None or self._url not in (page.requestedUrl(), page.url()):
+            return
+        if (not self._pending or self._ready(w) or self._attempted
+                or reason not in (status.CrashedTerminationStatus, status.AbnormalTerminationStatus)):
+            self._finish(w, False)
+            return
+        self._pending = False
+        self._attempted = True
+        self._timer.start(180)
+
+    def _retry(self):
+        w = self._current()
+        if w is None or self._ready(w):
+            return
+        page = self.parent()
+        if self._url not in (page.requestedUrl(), page.url()):
+            self._finish(w, False)
+            return
+        self._pending = True
+        page.load(self._url)
+
+
+def clear_word_view(view):
+    """Only navigate away from a real document. A fresh view is already empty."""
+    page = view.page()
+    blank = QUrl("about:blank")
+    if any(not url.isEmpty() and url != blank for url in (page.url(), page.requestedUrl())):
+        view.stop()
+        view.load(blank)
+
+
 def stop_word_preview(window):
     """Stop callbacks and release buffers before pages and the profile go away."""
-    from PyQt6 import sip
     for name in ("word_preview", "word_preview_replaced"):
         view = getattr(window, name, None)
         if view is not None and not sip.isdeleted(view):

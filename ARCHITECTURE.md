@@ -6,7 +6,7 @@
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
 候选基线为 v40.4.0，2026-12-26 核对。
-`main.py` 10,066 行，`privacyguard/` 116 个 Python 文件，共 24,495 行。
+`main.py` 10,061 行，`privacyguard/` 116 个 Python 文件，共 24,650 行。
 
 ---
 
@@ -16,7 +16,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（10,066 行，as of v40.4.0）      │
+│  main.py — MainWindow 协调器（10,061 行，as of v40.4.0）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（116 文件 / 24,495 行）             │
+│  privacyguard/ — 共享模块包（116 文件 / 24,650 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -91,7 +91,7 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 | Mixin | 行数 | 宿主 | 职责 |
 |---|---|---|---|
 | `PageViewMixin` | 762 | MainWindow | PDF 页面视图、网格、旋转/插页/删页、缩放 |
-| `WordPreviewMixin` | 862 | MainWindow | Word 双栏预览、高亮、增量刷新 |
+| `WordPreviewMixin` | 835 | MainWindow | Word 双栏预览、高亮、增量刷新 |
 | `ReviewMixin` | 390 | MainWindow | 复核栏、按位置复核、草稿、页内补查 |
 | `ExtractMixin` | 547 | MainWindow | 纵向区域提取、侧栏、回炉打开 |
 | `BookmarkMixin` | 341 | MainWindow | 书签面板、书签脱敏、导出写回 |
@@ -178,7 +178,7 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`（独立 QWidget，信号解耦） |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |
-| `word_preview_resources.py` | Word 预览的私有 WebEngine scheme、请求拦截、导航限制 |
+| `word_preview_resources.py` | Word 预览的私有 WebEngine scheme、请求拦截、导航限制、页面就绪核对与单次恢复 |
 
 ### 3.5 顶层业务模块
 
@@ -318,8 +318,8 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 84 个 test_*.py，1,020 项（v40.4.0），参与 discover
-├── integration/   # 3 文件，导航集成 29 项，含真实 MainWindow
+├── unit/          # 86 个 test_*.py，1,035 项（v40.4.0），参与 discover
+├── integration/   # 3 文件，桌面集成 31 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```
 

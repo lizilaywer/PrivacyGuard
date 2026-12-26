@@ -18,6 +18,10 @@
                     pyBridge = channel.objects.pyBridge;
                     if (pyBridge) {
                         webChannelReady = true;
+                        // On a fast document switch Qt can report the prior blank page only.
+                        const loaded = () => pyBridge.preview_loaded(window.location.href);
+                        if (document.readyState === 'complete') loaded();
+                        else window.addEventListener('load', loaded, { once: true });
                     }
                 });
             } catch (e) {

@@ -49,6 +49,7 @@ mkdir "$VERIFY/profile"
         QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu \
         "$UNPACKED/Contents/MacOS/PrivacyGuard" --self-test \
         "--self-test-report=$OUT/PrivacyGuard-$VERSION-macOS-arm64-self-test.json"
+    "$PY" "$ROOT/scripts/release_inventory.py" "$OUT/PrivacyGuard-$VERSION-macOS-arm64-self-test.json" "$VERSION"
     shasum -a 256 "$NAME" > "$NAME.sha256"
 )
 mv "$VERIFY/$NAME.sha256" "$ZIP.sha256"

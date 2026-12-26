@@ -7,6 +7,7 @@
 """Vector region copying without retaining content hidden behind a clip path."""
 
 from dataclasses import dataclass
+from math import isfinite
 
 import fitz
 from PyQt6.QtCore import QRectF
@@ -37,6 +38,71 @@ class PdfRegionTarget:
                 and self._geometry(document[self.index]) == self.geometry):
             return self.entry
         return None
+
+
+def _clip_line(line, clip):
+    """Trim slight contact at *outer* edges, never splice characters inside a line."""
+    chars = [ch for span in line["spans"] for ch in span["chars"]]
+    text = "".join(ch["c"] for ch in chars)
+    if (not text.strip() or line.get("wmode") or tuple(line.get("dir", ())) != (1, 0)
+            or len(chars) != len(text)):
+        return text, text, False, False
+    # A grazing edge covers less than a fifth of the glyph. Require a separate
+    # character to be at least halfway inside on both axes before changing text.
+    edges = []
+    strong = False
+    skim = True
+    for ch in chars:
+        if ch["c"].isspace():
+            edges.append(True)
+            continue
+        box = fitz.Rect(ch["bbox"])
+        if (box.is_empty or box.is_infinite or box.width > box.height * 1.6
+                or not all(isfinite(v) for v in box)):
+            return text, text, False, False
+        inside = clip & box
+        dx, dy = inside.width / box.width, inside.height / box.height
+        strong |= min(dx, dy) >= 0.5
+        skim &= dy < 0.2
+        edges.append(dx < 0.2)
+    if not strong:
+        return text, text, False, skim
+    left, right = 0, len(text)
+    while left < right and edges[left]:
+        left += 1
+    while right > left and edges[right - 1]:
+        right -= 1
+    if not text[:left].strip():
+        left = 0
+    if not text[right:].strip():
+        right = len(text)
+    return text, text[left:right], True, False
+
+
+def region_prompt_text(page, display_clip):
+    """Return editable text for a hand selection, leaving the actual mask unchanged."""
+    # cp67: get_text(clip=) 吃未旋转坐标；旋转页需把 display 框选坐标反变换。
+    clip = (display_clip * page.derotation_matrix).normalize() if page.rotation else display_clip
+    text_page = page.get_textpage(clip=clip, flags=fitz.TEXTFLAGS_TEXT)
+    original = text_page.extractText().strip()
+    if len(original) < 2 or len(original) > 8192:
+        return original
+    try:
+        rows = [_clip_line(line, clip)
+                for block in text_page.extractRAWDICT()["blocks"]
+                for line in block.get("lines", ())]
+        if ("\n".join(row[0] for row in rows).strip() != original
+                or not any(row[2] for row in rows)):
+            return original
+        left, right = 0, len(rows)
+        while left < right and rows[left][3]:
+            left += 1
+        while right > left and rows[right - 1][3]:
+            right -= 1
+        return "\n".join(row[1] for row in rows[left:right]).strip() or original
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError, RuntimeError, OverflowError):
+        # Text was readable, but its individual positions could not be trusted.
+        return original
 
 
 def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, display_clip):

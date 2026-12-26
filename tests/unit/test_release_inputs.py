@@ -12,10 +12,36 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 from scripts.create_windows_buildkit import ROOT_FILES, collect_files
-from scripts.release_inventory import private_input, build_inventory, runtime_assets
+from scripts.release_inventory import REQUIRED_CHECKS, build_inventory, private_input, runtime_assets, verify_smoke_result
 
 
 class ReleaseInputs(TestCase):
+    def test_both_packages_must_pass_every_gui_and_export_check(self):
+        self.assertGreaterEqual(len(REQUIRED_CHECKS), 17)
+        report = dict(status="ok", version="12", checks=dict.fromkeys(REQUIRED_CHECKS, True))
+        verify_smoke_result(report, "12")
+        for key in REQUIRED_CHECKS:
+            with self.subTest(key=key):
+                missing = dict(report["checks"])
+                del missing[key]
+                with self.assertRaisesRegex(RuntimeError, key):
+                    verify_smoke_result(dict(report, checks=missing), "12")
+                missing[key] = 1
+                with self.assertRaisesRegex(RuntimeError, key):
+                    verify_smoke_result(dict(report, checks=missing), "12")
+        for version, code in (("11", 0), ("12", 1)):
+            with self.assertRaises(RuntimeError):
+                verify_smoke_result(report, version, code)
+
+    def test_failure_diagnostics_do_not_echo_input_or_unknown_check_names(self):
+        report = dict(status="failed", error="AssertionError: Word preview self-test failed: page not ready")
+        with self.assertRaisesRegex(RuntimeError, "Word preview: page not ready"):
+            verify_smoke_result(report, "12", 1)
+        report.update(error="private-file.docx", checks={"private-path": False})
+        with self.assertRaises(RuntimeError) as failure:
+            verify_smoke_result(report, "12", 1)
+        self.assertNotIn("private", str(failure.exception))
+
     def test_kit_has_its_license_and_checkers(self):
         for name in (
             "NOTICE",

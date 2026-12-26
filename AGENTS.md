@@ -112,11 +112,11 @@ Then route by task type, on demand:
 ### Main architecture
 
 v37.8.11 重构后（2026-08-01），main.py 从 16,702 行降至 9,271 行（-44%）；
-v40.x 新功能接入后回升至 10,066 行（as of v40.4.0，仍为 UI 构建/协调逻辑）。
+v40.x 新功能接入后回升至 10,061 行（as of v40.4.0，仍为 UI 构建/协调逻辑）。
 当前架构分层：
 
 ```
-main.py (10,066 行；as of v40.4.0)
+main.py (10,061 行；as of v40.4.0)
 ├── SimpleConfig — 运行时配置（模块级，含 _CONFIG_BACKFILL_KEYS）
 ├── MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin,
 │              CropMixin, ExtractMixin, BookmarkMixin, PdfNavigationMixin, QMainWindow)
@@ -125,7 +125,7 @@ main.py (10,066 行；as of v40.4.0)
 │   └── OCR 编排 / 撤销重做 / 会话草稿 / 复核 / 提取截去 / 书签 — 运行时状态管理
 └── OCRWorker / WordWorker / _RegionOCRWorker — Worker 薄包装
 
-privacyguard/（116 个 Python 文件 / 24,495 行，as of v40.4.0）
+privacyguard/（116 个 Python 文件 / 24,650 行，as of v40.4.0）
 ├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 纯函数按域拆 6 模块
 ├── utils/pdf_{hits,workspace,owner,page_edit}.py — 复核组、快照、PyMuPDF 访问、编辑副本
 ├── utils/pdf_{bounds,redaction,text_integrity}.py — 裁边、遮罩写出、原文及邻字校验
@@ -150,7 +150,7 @@ privacyguard/session_store.py — 会话草稿（崩溃恢复）
 privacyguard/report.py — 脱敏报告纯函数
 privacyguard/diagnostics.py — 离线自检
 
-assets/js/word_preview_interactive.js — Word 预览交互脚本（353 行，as of v40.4.0）
+assets/js/word_preview_interactive.js — Word 预览交互脚本（357 行，as of v40.4.0）
 assets/icons/ — SVG 图标（undo/redo/search/bookmark/lock/page_rotate/page_insert/
                page_extract/page_crop/fit_page/reset.svg 等）
 ```
@@ -245,7 +245,7 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 
 ## Main Files
 
-- `main.py` - active application runtime (10,066 lines, as of v40.4.0; MainWindow + thin wrappers)
+- `main.py` - active application runtime (10,061 lines, as of v40.4.0; MainWindow + thin wrappers)
 - `theme.py` - UI theme definitions
 - `version.txt` - single version source
 - `config.json.template` - repo config template (runtime `config.json` is git-ignored)
@@ -263,7 +263,7 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 - `privacyguard/ocr/text_pdf.py` / `mixed_pdf.py` / `person_name.py` - hit collection /
   mixed-PDF OCR / title-anchored person names
 - `privacyguard/utils/` - config, doc converter, exceptions, temp manager, security, review
-- `assets/js/word_preview_interactive.js` - Word preview interactive JavaScript (353 lines)
+- `assets/js/word_preview_interactive.js` - Word preview interactive JavaScript (357 lines)
 
 ---
 
@@ -273,11 +273,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,020 项，1,017 通过，3 跳过
+Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,035 项，1,032 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
-`tests/unit/test_pdf_navigation.py` 会通过子进程运行 29 项导航集成测试，
-在上述 1,020 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
+`tests/unit/test_pdf_navigation.py` 会通过子进程运行 31 项桌面集成测试，
+在上述 1,035 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -300,7 +300,7 @@ Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,020 项，1,017 �
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前基线 1,020（v40.4.0，2026-12-26 实测；
+新测试文件自动纳入，清单永不漂移）；当前基线 1,035（v40.4.0，2026-12-26 实测；
 含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash

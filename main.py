@@ -72,7 +72,9 @@ from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker,
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from privacyguard.utils.pdf_owner import start_pdf_worker, retire_pdf_worker
 from privacyguard.ui.word_bridge import WebViewBridge as WebViewBridge  # 兼容旧导入路径
-from privacyguard.ui.word_preview_resources import install_word_preview_pages, register_preview_scheme
+from privacyguard.ui.word_preview_resources import (
+    WordPreviewLoad, clear_word_view, install_word_preview_pages, register_preview_scheme,
+)
 from PyQt6 import sip
 
 # 导入主题系统
@@ -1351,18 +1353,14 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # QWebEngineView 占用大量资源，需要正确清理
         if hasattr(self, 'word_preview') and self.word_preview:
             try:
-                # 停止加载
-                self.word_preview.stop()
-                # 清空内容
-                self.word_preview.load(QUrl("about:blank"))
+                clear_word_view(self.word_preview)
                 # 隐藏
                 self.word_preview.hide()
             except Exception as e:
                 logger.warning("[清理] 清理 word_preview 时出错: %s", e)
         if hasattr(self, 'word_preview_replaced') and self.word_preview_replaced:
             try:
-                self.word_preview_replaced.stop()
-                self.word_preview_replaced.load(QUrl("about:blank"))
+                clear_word_view(self.word_preview_replaced)
                 self.word_preview_replaced.hide()
             except Exception as e:
                 logger.warning("[清理] 清理 word_preview_replaced 时出错: %s", e)
@@ -2026,10 +2024,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             QApplication.instance(), self.word_preview, self.word_preview_replaced)
         self.destroyed.connect(self._word_preview_resources.parent().deleteLater)
         self.word_preview_replaced.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self.word_preview.page().loadingChanged.connect(
-            lambda info: self._word_resource_load_changed("original", info))
-        self.word_preview_replaced.page().loadingChanged.connect(
-            lambda info: self._word_resource_load_changed("replaced", info))
+        self._word_loads = {
+            "original": WordPreviewLoad(self, "original", self.word_preview.page()),
+            "replaced": WordPreviewLoad(self, "replaced", self.word_preview_replaced.page()),
+        }
 
         self.idle_workspace_container = QWidget()
         idle_outer_layout = QVBoxLayout(self.idle_workspace_container)
@@ -9052,11 +9050,8 @@ sudo dnf install antiword
             if clip.is_empty or clip.width < 2 or clip.height < 2:
                 return ("none", "")
             # 优先文字层
-            # cp67: get_text(clip=) 吃未旋转坐标；旋转页需把 display 框选坐标反变换
-            text_clip = clip
-            if getattr(page, "rotation", 0):
-                text_clip = (clip * page.derotation_matrix).normalize()
-            text = (page.get_text("text", clip=text_clip) or "").strip()
+            from privacyguard.utils.pdf_regions import region_prompt_text
+            text = region_prompt_text(page, clip)
             if text:
                 return ("text", text)
             # 无文字层（扫描件/图片区域）：3x 渲染剪裁图（渲染留主线程——

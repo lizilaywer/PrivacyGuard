@@ -139,3 +139,44 @@ def build_inventory(root):
         "versions": versions,
         "mismatches": differing,
     }
+
+
+# These checks exercise the shipped program with its GUI on both platforms.
+REQUIRED_CHECKS = frozenset({
+    "xml", "decimal", "docx_image_preview_and_replace", "pdf_vector_region_security",
+    "isolated_regex_worker", "verified_word_and_pixel_pdf_exports",
+    "sparse_pdf_export_and_broken_reference_guard", "reviewed_source_and_destination_guard",
+    "position_scoped_financial_candidates", "literal_phrase_and_export_warning_choice",
+    "offline_ocr_real_inference", "version_resource",
+    "wrapped_pdf_review_undo_and_encrypted_export", "wrapped_word_table_and_soft_break_export",
+    "pdf_preview_navigation", "scan_completion_and_export", "mainwindow_and_docx_open_close",
+})
+
+
+def verify_smoke_result(report, version, returncode=0):
+    """Fail closed and log only known check names, never paths or raw errors."""
+    if not isinstance(report, dict):
+        raise RuntimeError("Frozen self-test failed (invalid report)")
+    checks = report.get("checks")
+    if not isinstance(checks, dict):
+        checks = {}
+    missing = sorted(name for name in REQUIRED_CHECKS if checks.get(name) is not True)
+    if (returncode or report.get("status") != "ok" or report.get("version") != version
+            or missing or not all(v is True for v in checks.values())):
+        error = str(report.get("error", ""))
+        stage = next((state for state in ("page not ready", "missing image", "waiting for image response",
+                                         "image incomplete or wrong size")
+                      if error == f"AssertionError: Word preview self-test failed: {state}"), None)
+        detail = f"Word preview: {stage}" if stage else f"missing or failed: {', '.join(missing) or 'none'}"
+        raise RuntimeError(f"Frozen self-test failed (exit {returncode}, {detail}); no release archive created")
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser(description="Check a portable application's smoke report.")
+    parser.add_argument("report", type=Path)
+    parser.add_argument("version")
+    args = parser.parse_args()
+    verify_smoke_result(json.loads(args.report.read_text(encoding="utf-8")), args.version)

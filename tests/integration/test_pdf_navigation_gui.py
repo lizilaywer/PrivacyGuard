@@ -141,6 +141,45 @@ class PreviewInputTests(unittest.TestCase):
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.app.processEvents()
 
+    def test_word_preview_recovers_missing_native_completion_across_documents(self):
+        from docx import Document
+        from PIL import Image
+
+        from privacyguard.diagnostics import _verify_word_image
+
+        # Reproduce a cold WebEngine navigation which reports only about:blank.
+        w = self.window
+        w.word_replace_rules = []
+        page = w.word_preview.page()
+        page.loadingChanged.disconnect(w._word_loads["original"]._changed)
+        previous = ""
+        image = Path(self.root.name) / "preview.png"
+        Image.new("RGB", (40, 30), "blue").save(image)
+        for label in ("FIRST", "SECOND"):
+            source = Path(self.root.name) / f"{label}.docx"
+            doc = Document()
+            doc.add_paragraph(label)
+            doc.add_picture(str(image))
+            doc.save(source)
+            w._open_word_docx(str(source))
+            self.assertEqual(w.file_path, str(source))
+            if previous:
+                self.assertNotEqual(w._word_preview_resources.document_url("original").toString(), previous)
+                w.bridge.preview_loaded(previous)
+                self.assertFalse(w._word_preview_ready)
+            _verify_word_image(w)
+            self.assertEqual(page.url(), w._word_preview_resources.document_url("original"))
+            previous = page.url().toString()
+            result = []
+            page.runJavaScript("document.body.textContent", result.append)
+            limit = time.monotonic() + 3
+            while not result and time.monotonic() < limit:
+                QTest.qWait(10)
+            self.assertTrue(result)
+            self.assertIn(label, result[0])
+            if label == "SECOND":
+                self.assertNotIn("FIRST", result[0])
+
     def set_zoom(self, value):
         self.window.zoom_level = value
         self.window.render_view()
@@ -633,6 +672,76 @@ class PreviewInputTests(unittest.TestCase):
         self.assertFalse(w.page_view_mode)
         self.set_zoom(1.7)
         self.assertIsNone(w._pending_fit)
+
+    def test_manual_full_search_selects_only_the_name_and_confirms_one_wrapped_hit(self):
+        from privacyguard.ui.dialogs.manual_region_dialog import ManualRegionRedactDialog
+
+        w = self.window
+        source = Path(self.root.name) / "name.pdf"
+        out = Path(self.root.name) / "name-marked.pdf"
+        with fitz.open() as doc:
+            page = doc.new_page(width=454, height=393)
+            for y, line in enumerate(("审判人员核对当事人身份，确认双方均已收到开庭通知。原告顾予",
+                                      "宁，已按约定时间到庭。双方对庭审程序均未提出异议。",
+                                      "书记员顾予安负责本次记录。")):
+                page.insert_text((32, 186 + 26 * y), line, fontname="china-s", fontsize=13)
+            doc.save(source)
+        before = source.read_bytes()
+        with patch.object(w, "_maybe_restore_session_draft", return_value=False):
+            w._handle_dropped_files([str(source)])
+        self.set_zoom(1.0)
+        w.manual_replace_prompt = True
+        recognized = []
+
+        def full_search(dialog):
+            recognized.append(dialog.recognized_text)
+            dialog.txt_recognized.setPlainText("顾予宁")
+            dialog.cb_search_all.setChecked(True)
+            dialog.input_replace.setText("某甲")
+            dialog.accept()
+            return dialog.result()
+
+        with (patch.object(ManualRegionRedactDialog, "exec", full_search),
+              patch.object(QMessageBox, "information", return_value=QMessageBox.StandardButton.Ok)):
+            canvas = w.canvas_left
+            QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QPoint(382, 171))
+            QTest.mouseMove(canvas, QPoint(411, 191))
+            QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QPoint(411, 191))
+            deadline = time.monotonic() + 10
+            while w.active_worker is not None and time.monotonic() < deadline:
+                QTest.qWait(10)
+            QTest.qWait(50)
+        self.assertIsNone(w.active_worker)
+        self.assertEqual(recognized, ["顾予"])
+        panel = w.review_panel
+        self.assertTrue(panel.isVisible())
+        tree = panel.tree
+        rows = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount()) if not tree.topLevelItem(i).isHidden()]
+        self.assertEqual(len(rows), 1)
+        tree.setCurrentItem(rows[0])
+        panel.action_buttons["locate"].click()
+        self.assertEqual(len(canvas.flash_rect), 2)
+        self.assertFalse(w.page_data[0]["manual"])
+        panel.action_buttons["confirmed"].click()
+        self.assertEqual(len(w.page_data[0]["manual"]), 2)
+        self.assertTrue(w.btn_save.isEnabled())
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok),
+              patch.object(QMessageBox, "warning", side_effect=[
+                  QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]) as confirm):
+            w.btn_save.click()
+            self.assertFalse(out.exists())
+            self.assertEqual(confirm.call_args.args[1], "扫描未完成")
+            w.btn_save.click()
+            self.assertEqual(confirm.call_count, 2)
+        with fitz.open(out) as result:
+            text = result[0].get_text()
+            self.assertEqual(text.count("某甲"), 1)
+            self.assertEqual(text.count("顾予"), 1)
+            self.assertIn("顾予安", text)
+            self.assertIn("原告", text)
+            self.assertNotIn("宁", text)
+        self.assertEqual(source.read_bytes(), before)
 
     def test_zoomed_landscape_bottom_right_is_reachable_and_exported(self):
         w = self.window

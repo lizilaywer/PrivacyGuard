@@ -18,13 +18,13 @@ import re
 import json
 import logging
 
-from PyQt6.QtCore import QTimer, QUrl
+from PyQt6.QtCore import QTimer
 from PyQt6.QtWidgets import QMessageBox
 from PyQt6.QtWebChannel import QWebChannel
-from PyQt6.QtWebEngineCore import QWebEngineLoadingInfo
 
 logger = logging.getLogger("privacyguard.word_preview")
 
+from privacyguard.ui.word_preview_resources import clear_word_view
 from privacyguard.utils.security import resource_path
 from privacyguard.utils.word_layout import bind_preview, panel_marks
 from privacyguard.utils.helpers_word_preview import (
@@ -80,7 +80,7 @@ class WordPreviewMixin:
         _word_scroll_sync_timer: QTimer — 滚动同步定时器
         _word_scroll_sync_generation: int — 同步代次（防过期回调）
         _word_scroll_sync_polling: bool — 是否正在轮询
-        _word_preview_resources: scoped in-memory HTML and extracted images
+        _word_loads: document-scoped original and replaced panel loaders
         bridge: WebViewBridge | None — JS-Python 桥接对象
 
     Methods (defined in MainWindow):
@@ -137,7 +137,7 @@ class WordPreviewMixin:
                 self._word_preview_ready
             ):
                 self._word_preview_target_source_path = self.file_path
-                self._load_word_resource("original", self.word_preview, self._word_preview_document_html)
+                self._word_loads["original"].load(self._word_preview_document_html)
             else:
                 self._apply_word_panel_updates(self.word_preview, self._pending_word_preview_blocks)
 
@@ -151,8 +151,7 @@ class WordPreviewMixin:
                     self._word_replaced_ready
                 ):
                     self._word_replaced_target_source_path = self.file_path
-                    self._load_word_resource("replaced", self.word_preview_replaced,
-                                             self._word_replaced_document_html)
+                    self._word_loads["replaced"].load(self._word_replaced_document_html)
                 else:
                     self._apply_word_panel_updates(self.word_preview_replaced, self._pending_word_replaced_blocks)
             else:
@@ -161,8 +160,7 @@ class WordPreviewMixin:
                 self._word_replaced_ready = False
                 self._word_replaced_loaded_source_path = None
                 self._word_replaced_target_source_path = None
-                if self.word_preview_replaced.url() != QUrl("about:blank"):
-                    self.word_preview_replaced.load(QUrl("about:blank"))
+                clear_word_view(self.word_preview_replaced)
 
             self._configure_word_scroll_sync_panels()
             if compare_enabled:
@@ -174,31 +172,6 @@ class WordPreviewMixin:
             # 仅记录异常类型，不记录文档文字。
             logger.error("[Word预览] 渲染预览失败: %s", type(e).__name__)
             QMessageBox.critical(self, "错误", f"渲染预览失败: {str(e)}")
-
-    def _load_word_resource(self, panel, view, content):
-        resources = self._word_preview_resources
-        url = resources.document_url(panel)
-        if view.page().isLoading() and view.page().requestedUrl() == url:
-            return
-        view.load(resources.set_document(panel, content or ""))
-
-    def _word_resource_load_changed(self, panel, info):
-        expected = self._word_preview_resources.document_url(panel)
-        if not self.word_doc or info.url() != expected:
-            return
-        statuses = QWebEngineLoadingInfo.LoadStatus
-        status = info.status()
-        if status not in (statuses.LoadSucceededStatus, statuses.LoadFailedStatus):
-            return
-        ok = status == statuses.LoadSucceededStatus
-        if panel == "original":
-            self._on_word_preview_load_finished(ok)
-        elif self.word_compare_mode:
-            self._on_word_replaced_load_finished(ok)
-        else:
-            return
-        if not ok:
-            self._set_info_bar_message("Word 预览未加载成功。请重新打开文件后再复核和导出。")
 
     def _build_word_preview_documents(self):
         """构建只需首屏加载一次的 Word 预览文档。"""

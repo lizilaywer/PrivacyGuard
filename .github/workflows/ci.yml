@@ -18,7 +18,14 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 55
+    env:
+      # A portable candidate reuses each tested host. No tags or releases are created.
+      VERIFY_PORTABLE: >-
+        ${{ github.event_name == 'workflow_dispatch' ||
+            (github.event_name == 'push' &&
+             (startsWith(github.event.head_commit.message, 'release:') ||
+              startsWith(github.event.head_commit.message, 'verify-portable:'))) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -78,29 +85,16 @@ jobs:
           print('=== ALL VERSION SOURCES CONSISTENT ===')
           "
 
-  # Manual verification or explicit candidate/release pushes. Never create a release here.
-  windows-portable-check:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' &&
-       (startsWith(github.event.head_commit.message, 'release:') ||
-        startsWith(github.event.head_commit.message, 'verify-portable:')))
-    needs: test
-    runs-on: windows-latest
-    timeout-minutes: 40
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          architecture: x64
-      - name: Install pinned release environment
+      - name: Prepare pinned Windows x64 candidate
+        if: runner.os == 'Windows' && env.VERIFY_PORTABLE == 'true'
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Build and verify Windows x64
+        if: runner.os == 'Windows' && env.VERIFY_PORTABLE == 'true'
+        env:
+          PYTHONUTF8: "1"
         run: python packaging/windows/scripts/build_portable.py
       - name: Preserve verified candidate
+        if: runner.os == 'Windows' && env.VERIFY_PORTABLE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64-verified-candidate
@@ -108,40 +102,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  macos-portable-check:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' &&
-       (startsWith(github.event.head_commit.message, 'release:') ||
-        startsWith(github.event.head_commit.message, 'verify-portable:')))
-    needs: test
-    # Use the same native Apple Silicon pool as the source tests. The Mach-O gate still enforces macOS 14.
-    runs-on: macos-latest
-    timeout-minutes: 35
-    permissions:
-      contents: read
-    env:
-      QT_QPA_PLATFORM: offscreen
-      QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          architecture: arm64
-      - name: Install pinned release environment
+      # Keep the Apple Silicon runner acquired for testing. The bundle check still enforces macOS 14.
+      - name: Prepare pinned Apple Silicon candidate
+        if: runner.os == 'macOS' && env.VERIFY_PORTABLE == 'true'
         run: |
           python -m venv venv_macos_release
           venv_macos_release/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
       - name: Build and verify native bundle
+        if: runner.os == 'macOS' && env.VERIFY_PORTABLE == 'true'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
         run: bash packaging/macos/scripts/build_portable.sh
       - name: Independent Word reopen check
+        if: runner.os == 'macOS' && env.VERIFY_PORTABLE == 'true'
         run: |
-          brew install --cask libreoffice
+          if [[ ! -x /Applications/LibreOffice.app/Contents/MacOS/soffice ]]; then brew install --cask libreoffice; fi
           venv_macos_release/bin/python scripts/verify_word_interop.py --soffice /Applications/LibreOffice.app/Contents/MacOS/soffice --report releases/macos/PrivacyGuard-word-interop.json
       - name: Recheck signed bundle
+        if: runner.os == 'macOS' && env.VERIFY_PORTABLE == 'true'
         run: codesign --verify --deep --strict dist/macos-portable/PrivacyGuard.app
       - name: Preserve verified candidate
+        if: runner.os == 'macOS' && env.VERIFY_PORTABLE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: macos-arm64-verified-candidate
