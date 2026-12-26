@@ -33,12 +33,12 @@ def defer_close_for_workers(window, event):
     window._closing = True
     event.ignore()
     window.setEnabled(False)
+    from .pdf_owner import retire_pdf_worker
     for worker in running:
         worker.requestInterruption()
-        try:
-            worker.disconnect()
-        except (TypeError, RuntimeError):
-            pass
+        retire_pdf_worker(worker)
+        # Retain QObject destruction and finished/deleteLater connections.
+        # Queued document callbacks check _closing and the job generation.
         if hasattr(worker, "provide_error_decision"):
             worker.provide_error_decision("stop")
     QTimer.singleShot(100, window.close)

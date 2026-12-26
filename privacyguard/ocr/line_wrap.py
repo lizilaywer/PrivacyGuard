@@ -280,7 +280,7 @@ class WrapMatcher:
         return list(self.match(text_rows(raw), page.cropbox.width, page.rect, locate,
                                source="text", dividers=lambda: _dividers(page)))
 
-    def image(self, lines, clip, scale, locate, blocked=None, image=None):
+    def image(self, lines, clip, scale, locate, blocked=None, image=None, dividers=()):
         return list(self.match(ocr_rows(lines, clip, scale), clip[2]-clip[0], fitz.Rect(clip),
                                locate, source="ocr", blocked=blocked,
-                               dividers=lambda: image_dividers(image, clip, scale) if image is not None else ()))
+                               dividers=lambda: image_dividers(image, clip, scale) if image is not None else dividers))

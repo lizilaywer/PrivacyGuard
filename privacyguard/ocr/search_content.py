@@ -60,7 +60,7 @@ def cache_result(cache, page_index, record):
         del cache[oldest]
 
 
-def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None, issues=None):
+def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None, issues=None, *, read_page=None):
     from .mixed_pdf import checked_image_clips
 
     def incomplete(reason):
@@ -68,19 +68,28 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
             raise OCRInspectionError(reason)
         if reason not in issues:
             issues.append(reason)
-    if mixed:
-        clips = [fitz.Rect(*bounds) for bounds in collect_embedded_image_clip_rects(page.get_text("dict"))]
-        clips = [(clip * page.rotation_matrix).normalize() if page.rotation else clip for clip in clips]
-    else:
-        clips = [page.rect]
-    clips = checked_image_clips(page.rect, clips, 2, incomplete)
+    def clips_for(page):
+        if mixed:
+            clips = [fitz.Rect(*bounds) for bounds in collect_embedded_image_clip_rects(page.get_text("dict"))]
+            clips = [(clip * page.rotation_matrix).normalize() if page.rotation else clip for clip in clips]
+        else:
+            clips = [page.rect]
+        return checked_image_clips(page.rect, clips, 2, incomplete)
+
+    def render(page):
+        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=fitz.Rect(bounds), alpha=False, annots=False)
+        array = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+        return array, pix.x, pix.y
+
+    read = read_page or (lambda fn: fn(page))
+    clips = read(clips_for)
     parts, spans, offset = [], [], 0
     for bounds in clips:
         if cancelled():
             raise InterruptedError()
         try:
-            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=fitz.Rect(bounds), alpha=False, annots=False)
-            array = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+            array, x0, y0 = read(render)
+            height, width = array.shape[:2]
             image = cv2.cvtColor(array[:, :, :3], cv2.COLOR_RGB2BGR)
             results = engine.recognize(image) or []
         except InterruptedError:
@@ -93,14 +102,14 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
             incomplete("图片文字无法判读或置信度低")
         if regions is not None and results:
             from .line_wrap import image_dividers
-            origin = (pix.x/2, pix.y/2, (pix.x+pix.width)/2, (pix.y+pix.height)/2)
+            origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
             region = (origin, image_dividers(image, origin, 2))
         for result in sorted(results, key=lambda r: (min(p[1] for p in r.box), min(p[0] for p in r.box))):
             if result.confidence < .5 or not result.text:
                 continue
             xs, ys = [p[0] for p in result.box], [p[1] for p in result.box]
             # Pixmap integer origin includes rounding at the clip boundary.
-            rect = ((min(xs)+pix.x)/2, (min(ys)+pix.y)/2,
+            rect = ((min(xs)+x0)/2, (min(ys)+y0)/2,
                     (max(xs)-min(xs))/2, (max(ys)-min(ys))/2)
             if regions is not None:
                 regions.append(region)

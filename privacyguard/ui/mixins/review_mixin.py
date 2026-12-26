@@ -331,7 +331,8 @@ class ReviewMixin:
         worker.failed.connect(self._inspection_failed)
         worker.finished.connect(self._finish_inspection)
         worker.finished.connect(worker.deleteLater)
-        worker.start()
+        from privacyguard.utils.pdf_owner import start_pdf_worker
+        start_pdf_worker(worker)
         self.refresh_review()
 
     def _receive_inspection(self, page, candidates, status):

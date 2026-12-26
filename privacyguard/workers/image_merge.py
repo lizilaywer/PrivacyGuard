@@ -31,7 +31,9 @@ class ImageMergeWorker(QThread):
         """执行图片合并"""
         doc = None
         try:
-            doc = fitz.open()  # 创建新PDF
+            from privacyguard.utils.pdf_owner import owner_for
+            doc = owner_for(self)
+            doc.open(lambda: fitz.open())  # 创建新PDF
 
             total = len(self.image_paths)
             for i, img_path in enumerate(self.image_paths):
@@ -43,8 +45,10 @@ class ImageMergeWorker(QThread):
 
                 try:
                     data, width, height = image_page(img_path)
-                    page = doc.new_page(width=width, height=height)
-                    page.insert_image(page.rect, stream=data, overlay=True)
+                    def insert(pdf):
+                        page = pdf.new_page(width=width, height=height)
+                        page.insert_image(page.rect, stream=data, overlay=True)
+                    doc.read(insert)
 
                     # 5. 进度更新
                     progress = int((i + 1) / total * 100)
@@ -55,7 +59,9 @@ class ImageMergeWorker(QThread):
                     return
 
             # 6. 保存PDF
-            doc.save(self.output_path)
+            doc.read(lambda pdf: pdf.save(self.output_path))
+            doc.close()
+            doc = None
             self.finished_signal.emit(self.output_path)
 
         except Exception as e:

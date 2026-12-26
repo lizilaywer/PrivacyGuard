@@ -104,6 +104,13 @@ def render_pdf_clip_to_bgr(page, clip_rect, scan_scale):
     return np.ascontiguousarray(arr[:, :, :3][:, :, ::-1])
 
 
+def render_clip_with_origin(page, clip, scale):
+    """Return copied pixels and the rounded device origin on the PDF owner."""
+    image = render_pdf_clip_to_bgr(page, clip, scale)
+    pixels = (fitz.Rect(clip) * fitz.Matrix(scale, scale)).irect
+    return image, tuple(v / scale for v in pixels)
+
+
 def iter_ocr_lines(ocr_results):
     """统一遍历 OCR 结果，兼容 OCRResult 和 RapidOCR 原始结构。
 
@@ -209,7 +216,9 @@ def collect_image_block_ocr_hits(
             _cover_failed_block(clip_rect, f"裁剪失败 {type(exc).__name__}: {exc}")
             continue
 
-        if render_clip_fn is None:
+        if isinstance(clip_img, tuple) and len(clip_img) == 2:
+            clip_img, clip_rect = clip_img
+        elif render_clip_fn is None:
             # PyMuPDF rounds the device rectangle outwards. Anchor at the
             # actual pixel origin, not the unclipped fractional block offset.
             pixels = (fitz.Rect(clip_rect) * fitz.Matrix(scan_scale, scan_scale)).irect

@@ -196,7 +196,8 @@ class OCRWorker(QThread):
         Returns:
             callable: on_block_failure_fn(clip_rect) -> QRectF | None
         """
-        page_area = (page_rect.x1 - page_rect.x0) * (page_rect.y1 - page_rect.y0)
+        page_area = (page_rect.width() * page_rect.height() if isinstance(page_rect, QRectF)
+                     else (page_rect.x1 - page_rect.x0) * (page_rect.y1 - page_rect.y0))
         max_cover_ratio = 0.30  # 超过页面面积 30% 不覆盖
 
         def on_block_failure_fn(clip_rect):
@@ -1058,19 +1059,22 @@ class OCRWorker(QThread):
                 logger.warning("[OCR] 初始化失败 %s", type(exc).__name__)
         return self._engine
 
-    def _detect_marks(self, page, rects, i):
+    def _detect_marks(self, doc, rects, i):
         seal = self.seal_detection_enabled and "__SEAL_DETECTION__" in self.rules
         signature = self.signature_detection_enabled and "__SIGNATURE_DETECTION__" in self.rules
         if not (seal or signature) or self.isInterruptionRequested():
             return
         scale = self.scan_scale
         try:
-            if page.rect.get_area() * scale * scale > 48_000_000:
-                raise ValueError("pixel budget")
-            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
-            img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
-                pix.height, pix.width, pix.n)[:, :, :3][:, :, ::-1].copy()
-            origin = (page.rect.x0, page.rect.y0)
+            def render(page):
+                if page.rect.get_area() * scale * scale > 48_000_000:
+                    raise ValueError("pixel budget")
+                pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+                img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                    pix.height, pix.width, pix.n)[:, :, :3][:, :, ::-1].copy()
+                origin = (page.rect.x0, page.rect.y0)
+                return img, origin
+            img, origin = doc.page(i, render)
         except Exception:
             self._progress.issue(i, "印章或手印页面未能渲染")
             return
@@ -1092,29 +1096,12 @@ class OCRWorker(QThread):
 
     def _scan_page(self, doc, i):
         SCAN_SCALE = self.scan_scale
-        page = doc[i]
         rects, literal_hits = [], []
         all_patterns = self.rules
         # v40.2.3 门控：仅称谓人名规则启用时才构建回填缓存
         # （行缓存每条 ~812B，248 页 ~10MB/1000 页最坏 ~62MB——
         # 规则关闭时这些缓存无人消费，违背"关闭零开销"承诺）
         pn_enabled = any("(?P<lead>" in p for p in all_patterns if isinstance(p, str))
-
-        page_text = page.get_text()
-        page_dict = page.get_text("dict")
-        # v40.2.3: 文字层文本缓存（回填 search_for 用）
-        if pn_enabled and page_text.strip():
-            self._pn_text_cache[i] = page_text
-        image_clip_rects = collect_embedded_image_clip_rects(page_dict)
-        # cp67: get_text('dict') 的 bbox 是未旋转坐标；旋转页需转为
-        # display 坐标（get_pixmap clip / 遮罩链路统一用 display）
-        if getattr(page, "rotation", 0) and image_clip_rects:
-            rotated_clips = []
-            for (cx0, cy0, cx1, cy1) in image_clip_rects:
-                disp = fitz.Rect(cx0, cy0, cx1, cy1) * page.rotation_matrix
-                disp.normalize()
-                rotated_clips.append((disp.x0, disp.y0, disp.x1, disp.y1))
-            image_clip_rects = rotated_clips
 
         from privacyguard.ocr.line_wrap import WrapMatcher
         wrap = WrapMatcher(self.keyword_patterns, all_patterns)
@@ -1126,45 +1113,67 @@ class OCRWorker(QThread):
                                  'rule': self.keyword_label, 'rule_id': token(terms),
                                  'conflict': len(set(replacements)) > 1})
 
-        if page_text.strip():
-            raw = (page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
-                   if self.keyword_patterns or wrap.active else None)
-            for area, terms in collect_pdf_keyword_hits(page, self.keyword_patterns, raw=raw, details=True):
-                literal(QRectF(area.x0, area.y0, area.width, area.height), terms)
-            candidates.extend(wrap.pdf(page, raw))
-            hit_boxes = collect_text_pdf_hit_boxes(page, all_patterns, page_text=page_text,
-                                                  shared_person_names=self._pn_shared,
-                                                  suppressed_names=wrap.suppressed)
-            # v37.7.13 cp43: hit_boxes 现为 6 元组 (x,y,w,h,found_str,rule_override)
-            # cp71: 文本层命中框也应用 box_adjust_ratio（与图像 OCR 路径一致，
-            # 修复“OCR 检测框调节”对文本型 PDF 无效的死配置）
-            # cp_person_name: rule_override 优先（人名子串不含称谓前缀，
-            # 内容反查 classify 会误落到"智能识别"）
-            for x, y, w, h, found_str, rule_override in hit_boxes:
-                if self.box_adjust_ratio:
-                    x, y, w, h = apply_box_adjust_to_hit(x, y, w, h, self.box_adjust_ratio)
-                rects.append({'rect': QRectF(x, y, w, h),
-                              'replace_text': '',
-                              'rule': rule_override or self._classify_rule(found_str)})
-
-        if not image_clip_rects and not page_text.strip() and page.get_contents():
-            image_clip_rects = [(page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)]
-
-        text_hit_count = len(rects) + len(literal_hits)
-        image_hit_count = 0
-
         needs_text = self.keyword_patterns or any(
             p not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__") for p in self.rules)
-        if image_clip_rects and needs_text and not self.isInterruptionRequested():
+        def read_page(page):
+            page_text = page.get_text()
+            page_dict = page.get_text("dict")
+            # v40.2.3: 文字层文本缓存（回填 search_for 用）
+            if pn_enabled and page_text.strip():
+                self._pn_text_cache[i] = page_text
+            image_clip_rects = collect_embedded_image_clip_rects(page_dict)
+            # cp67: get_text('dict') 的 bbox 是未旋转坐标；旋转页需转为
+            # display 坐标（get_pixmap clip / 遮罩链路统一用 display）
+            if getattr(page, "rotation", 0) and image_clip_rects:
+                rotated_clips = []
+                for (cx0, cy0, cx1, cy1) in image_clip_rects:
+                    disp = fitz.Rect(cx0, cy0, cx1, cy1) * page.rotation_matrix
+                    disp.normalize()
+                    rotated_clips.append((disp.x0, disp.y0, disp.x1, disp.y1))
+                image_clip_rects = rotated_clips
+
+            if page_text.strip():
+                raw = (page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
+                       if self.keyword_patterns or wrap.active else None)
+                for area, terms in collect_pdf_keyword_hits(page, self.keyword_patterns, raw=raw, details=True):
+                    literal(QRectF(area.x0, area.y0, area.width, area.height), terms)
+                candidates.extend(wrap.pdf(page, raw))
+                hit_boxes = collect_text_pdf_hit_boxes(page, all_patterns, page_text=page_text,
+                                                      shared_person_names=self._pn_shared,
+                                                      suppressed_names=wrap.suppressed)
+                # v37.7.13 cp43: hit_boxes 现为 6 元组 (x,y,w,h,found_str,rule_override)
+                # cp71: 文本层命中框也应用 box_adjust_ratio（与图像 OCR 路径一致，
+                # 修复“OCR 检测框调节”对文本型 PDF 无效的死配置）
+                # cp_person_name: rule_override 优先（人名子串不含称谓前缀，
+                # 内容反查 classify 会误落到"智能识别"）
+                for x, y, w, h, found_str, rule_override in hit_boxes:
+                    if self.box_adjust_ratio:
+                        x, y, w, h = apply_box_adjust_to_hit(x, y, w, h, self.box_adjust_ratio)
+                    rects.append({'rect': QRectF(x, y, w, h),
+                                  'replace_text': '',
+                                  'rule': rule_override or self._classify_rule(found_str)})
+
+            if not image_clip_rects and not page_text.strip() and page.get_contents():
+                image_clip_rects = [(page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)]
+
             from privacyguard.ocr.mixed_pdf import checked_image_clips
-            image_clip_rects = checked_image_clips(
-                page.rect, image_clip_rects, SCAN_SCALE, lambda reason: self._progress.issue(i, reason))
+            if image_clip_rects and needs_text:
+                image_clip_rects = checked_image_clips(
+                    page.rect, image_clip_rects, SCAN_SCALE, lambda reason: self._progress.issue(i, reason))
+            return image_clip_rects, QRectF(page.rect.x0, page.rect.y0, page.rect.width, page.rect.height)
+
+        image_clip_rects, page_bounds = doc.page(i, read_page)
+        if image_clip_rects and needs_text and not self.isInterruptionRequested():
+            from privacyguard.ocr.mixed_pdf import render_clip_with_origin
+
+            def render_clip(_page, clip, scale):
+                return doc.page(i, lambda page: render_clip_with_origin(page, clip, scale))
+
             ocr_engine = self._get_engine() if image_clip_rects else None
             review_bounds = set()
 
             def place(local, clip):
-                rect = local.translated(clip[0], clip[1]).intersected(
-                    QRectF(page.rect.x0, page.rect.y0, page.rect.width, page.rect.height))
+                rect = local.translated(clip[0], clip[1]).intersected(page_bounds)
                 if not rect.isValid():
                     return None
                 if getattr(self, "_alignment_review", False):
@@ -1189,7 +1198,7 @@ class OCRWorker(QThread):
                 self._progress.issue(i, "图片无法判读或对比度过低")
                 if self.rules:
                     try:
-                        return self._make_block_failure_fn(page.rect)(clip)
+                        return self._make_block_failure_fn(page_bounds)(clip)
                     except OCRInspectionError:
                         pass  # 大面积不能直接整块盖住，保留该页的其他命中。
                 return None
@@ -1205,7 +1214,10 @@ class OCRWorker(QThread):
                     return fitz.Rect(local.left()+clip[0], local.top()+clip[1],
                                      local.right()+clip[0], local.bottom()+clip[1]) & fitz.Rect(clip)
                 wrap.suppressed.clear()
-                candidates.extend(wrap.image(lines, clip, SCAN_SCALE, locate, image=img))
+                from privacyguard.ocr.line_wrap import image_dividers
+                separators = image_dividers(img, clip, SCAN_SCALE)
+                candidates.extend(doc.call(
+                    lambda: wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators)))
                 return wrap.suppressed
 
             if not image_clip_rects:
@@ -1215,7 +1227,7 @@ class OCRWorker(QThread):
             else:
                 try:
                     image_hit_rects = collect_image_block_ocr_hits(
-                        page,
+                        None,
                         all_patterns,
                         SCAN_SCALE,
                         recognize_fn=_filtered_recognize,
@@ -1228,7 +1240,7 @@ class OCRWorker(QThread):
                         clip_to_page_rect_fn=place,
                         on_position_failure=lambda: self._progress.issue(i, "图片命中位置不确定"),
                         preprocess_fn=self.preprocess_image if self.use_enhance else None,
-                        page_dict=page_dict,
+                        render_clip_fn=render_clip,
                         image_clip_rects=image_clip_rects,
                         on_block_failure_fn=unreadable,
                         is_cancelled_fn=self.isInterruptionRequested,
@@ -1253,7 +1265,6 @@ class OCRWorker(QThread):
                         if rect_q.getRect() in review_bounds:
                             (literal_hits if rule_override == KEYWORD_RULE else rects)[-1].update(
                                 review_hint="图片框边界不确定，已遮罩，请核对")
-                    image_hit_count = len(image_hit_rects)
                     # Character cache is experimental and bounded. Large
                     # dossiers keep the established line-only backfill.
                     char_lines = self._pn_char_lines_cache.get(i, [])
@@ -1267,9 +1278,9 @@ class OCRWorker(QThread):
                 except Exception as error:
                     self._progress.issue(i, "图片检查未完成")
                     logger.warning("[OCR] 第 %d 页图片检查 %s", i + 1, type(error).__name__)
-        self._detect_marks(page, rects, i)
+        self._detect_marks(doc, rects, i)
         from privacyguard.ocr.line_wrap import distinct_candidates
-        for candidate in distinct_candidates(candidates):
+        for candidate in (doc.call(lambda: list(distinct_candidates(candidates))) if candidates else []):
             if (candidate.rule == "称谓人名" and "可能" not in candidate.hint
                     and hasattr(self, "_pn_wrapped")):
                 self._pn_wrapped.add(candidate.term)
@@ -1293,13 +1304,15 @@ class OCRWorker(QThread):
         self._pn_char_lines_cache = {}
         self._pn_char_count = 0
         try:
-            doc = (fitz.open(stream=self.pdf_bytes, filetype="pdf")
-                   if self.pdf_bytes is not None else fitz.open(self.pdf_path))
+            from privacyguard.utils.pdf_owner import owner_for
+            doc = owner_for(self)
+            doc.open(lambda: fitz.open(stream=self.pdf_bytes, filetype="pdf")
+                     if self.pdf_bytes is not None else fitz.open(self.pdf_path))
             # cp114: 加密 PDF 认证——fitz.open 成功但页面内容仍加密，
             # 需 authenticate 后才能 get_text / get_pixmap，否则报
             # "document closed or encrypted"
-            if doc.needs_pass:
-                if not self.pdf_open_password or doc.authenticate(self.pdf_open_password) <= 0:
+            if doc.read(lambda pdf: pdf.needs_pass):
+                if not self.pdf_open_password or doc.read(lambda pdf: pdf.authenticate(self.pdf_open_password)) <= 0:
                     error_msg = "文档已加密，密码错误或未提供，无法执行 OCR 扫描"
                     logger.error("[OCR ERROR] %s", error_msg)
                     raise OCREngineUnavailableError(error_msg)
@@ -1333,7 +1346,7 @@ class OCRWorker(QThread):
                     self.progress_signal.emit(int((i + 1) / total * 100))
                     last_emit_time = now
                 if (i + 1) % 10 == 0 and i + 1 < total:
-                    gc.collect()
+                    doc.call(gc.collect)
 
             if not stopped and not self.isInterruptionRequested():
                 try:
@@ -1342,6 +1355,8 @@ class OCRWorker(QThread):
                     for pno in self._pn_first_rects:
                         self._progress.issue(pno, "称谓人名回查未完成")
                     logger.debug("[cp_person_name] 回填失败", exc_info=True)
+        except InterruptedError:
+            stopped = True
         except Exception as e:
             error_msg = error_msg or f"OCR 处理错误: {type(e).__name__}"
             logger.error("[OCR ERROR] %s", type(e).__name__)
@@ -1380,7 +1395,6 @@ class OCRWorker(QThread):
                 return
             if not (0 <= pno < total):
                 continue
-            page = doc[pno]
             extra = []
 
             def add_name(rect, name):
@@ -1398,19 +1412,21 @@ class OCRWorker(QThread):
             # 文字层回填：search_for 精确定位（rotation → display 与主路径一致）
             text = self._pn_text_cache.get(pno)
             if text:
-                for n in names:
-                    if n not in text:
-                        continue
-                    try:
-                        hits = page.search_for(n)
-                    except RuntimeError:
-                        continue
-                    for hit in hits:
-                        if getattr(page, "rotation", 0):
-                            hit = fitz.Rect(hit) * page.rotation_matrix
-                            hit.normalize()
-                        add_name(QRectF(hit.x0, hit.y0, hit.width, hit.height), n)
-            # OCR 行回填：行文本精确匹配 + 权重路径子矩形（无 img_region 回退）
+                def locate_names(page):
+                    for n in names:
+                        if n not in text:
+                            continue
+                        for hit in page.search_for(n):
+                            if getattr(page, "rotation", 0):
+                                hit = fitz.Rect(hit) * page.rotation_matrix
+                                hit.normalize()
+                            add_name(QRectF(hit.x0, hit.y0, hit.width, hit.height), n)
+                from privacyguard.utils.pdf_owner import PdfOwner
+                if isinstance(doc, PdfOwner):
+                    doc.page(pno, locate_names)
+                else:
+                    locate_names(doc[pno])  # Direct synchronous callers.
+
             cached_lines = getattr(self, '_pn_char_lines_cache', {}).get(pno)
             if cached_lines is None:
                 cached_lines = [(clip, box, text, []) for clip, box, text in self._pn_lines_cache.get(pno, [])]

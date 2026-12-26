@@ -7,12 +7,14 @@
 """Preview navigation exercises actual Qt delivery with synthetic inputs."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import fitz
+from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRectF, QTimer, Qt
 from PyQt6.QtGui import QNativeGestureEvent, QPointingDevice, QWheelEvent
 from PyQt6.QtTest import QTest
@@ -131,8 +133,8 @@ class PreviewInputTests(unittest.TestCase):
         self.set_zoom(1.0)
 
     def close_window(self):
-        self.window.close()
-        self.window.deleteLater()
+        if not sip.isdeleted(self.window):
+            self.window.close()
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.app.processEvents()
 
@@ -230,9 +232,31 @@ class PreviewInputTests(unittest.TestCase):
         self.window._grid_refresh_timer.start()
         self.window._grid_hq_timer.start()
         self.window.close()
-        QTest.qWait(90)
+        # Check cancellation before Qt releases the native children.
         self.assertIsNone(self.window.doc)
         self.assertFalse(self.window._grid_hq_timer.isActive())
+        self.assertFalse(self.window._grid_refresh_timer.isActive())
+        QTest.qWait(90)
+        self.assertTrue(sip.isdeleted(self.window))
+
+    def test_queued_pdf_request_cannot_delay_close_or_update_a_new_window(self):
+        # Deliberately hold the UI event queue until the worker is awaiting
+        # its first native operation. Closing must release it without waiting.
+        self.window.search_input.setText("PUBLIC")
+        self.window.start_doc_search()
+        worker = self.window._search_worker
+        self.assertIsNotNone(worker)
+        deadline = time.monotonic()+3
+        while worker._pdf_owner._pending is None and time.monotonic()<deadline:
+            time.sleep(0.002)
+        self.assertIsNotNone(worker._pdf_owner._pending)
+        self.window.close()
+        deadline = time.monotonic()+3
+        while not sip.isdeleted(self.window) and time.monotonic()<deadline:
+            QTest.qWait(15)
+        self.assertTrue(sip.isdeleted(self.window))
+        self.assertTrue(sip.isdeleted(worker))
+        self.assertIsNone(self.window.doc)
 
     def test_toolbars_do_not_zoom_and_horizontal_input_does_not_turn(self):
         self.pinch(0.1, target=self.window.toolbar)

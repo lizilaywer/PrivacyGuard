@@ -107,6 +107,19 @@ class _WordPreviewPage(QWebEnginePage):
         return is_main_frame and (url.toString() == "about:blank" or self._resources.is_document(url))
 
 
+def stop_word_preview(window):
+    """Stop callbacks and release buffers before pages and the profile go away."""
+    from PyQt6 import sip
+    for name in ("word_preview", "word_preview_replaced"):
+        view = getattr(window, name, None)
+        if view is not None and not sip.isdeleted(view):
+            view.stop()
+            view.page().setWebChannel(None)
+    resources = getattr(window, "_word_preview_resources", None)
+    if resources is not None and not sip.isdeleted(resources):
+        resources.clear()
+
+
 def install_word_preview_pages(app, *views):
     profile = QWebEngineProfile(app)
     resources = WordPreviewResources(profile)

@@ -19,13 +19,21 @@ import numpy as np
 from privacyguard.utils.exceptions import OCRInspectionError
 
 
-def inspect_page(page, engine, cancelled=lambda: False, max_seconds=20):
-    started = time.monotonic()
+def _render_for_inspection(page):
     scale = min(3.0, math.sqrt(8000000 / max(1, page.rect.width * page.rect.height)))
     if scale < 1:
         raise OCRInspectionError("页面过大，请先截取需要复查的区域。")
     pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False, annots=False)
     image = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+    return image, scale, (page.rect.x0, page.rect.y0, page.rect.width, page.rect.height)
+
+
+def inspect_page(page, engine, cancelled=lambda: False, max_seconds=20, *, read_page=None):
+    from PyQt6.QtCore import QRectF
+    started = time.monotonic()
+    read = read_page or (lambda fn: fn(page))
+    image, scale, extent = read(_render_for_inspection)
+    page_rect = QRectF(*extent)
     image = np.ascontiguousarray(image[:, :, :3][:, :, ::-1])
     candidates = []
     seen = []
@@ -36,13 +44,15 @@ def inspect_page(page, engine, cancelled=lambda: False, max_seconds=20):
             return
         x0, y0 = bounds.min(axis=0) / scale
         x1, y1 = bounds.max(axis=0) / scale
-        rect = fitz.Rect(x0, y0, x1, y1) & page.rect
-        if rect.is_empty or rect.width < 1 or rect.height < 1:
+        rect = QRectF(x0, y0, x1-x0, y1-y0).intersected(page_rect)
+        if rect.isEmpty() or rect.width() < 1 or rect.height() < 1:
             return
-        if any((rect & other).get_area() / max(1, min(rect.get_area(), other.get_area())) > .85 for other in seen):
+        def area(r):
+            return r.width() * r.height()
+        if any(area(rect.intersected(other)) / max(1, min(area(rect), area(other))) > .85 for other in seen):
             return
         seen.append(rect)
-        candidates.append({"geometry": [rect.x0, rect.y0, rect.width, rect.height], "kind": kind, "confidence": confidence})
+        candidates.append({"geometry": list(rect.getRect()), "kind": kind, "confidence": confidence})
 
     # Two overlapping horizontal tiles keep a small page's letters large
     # without a second whole-document scan. Never shrink below original scale.
@@ -67,4 +77,6 @@ def inspect_page(page, engine, cancelled=lambda: False, max_seconds=20):
         if found and points is not None:
             for box in points:
                 add(box, "二维码图案候选")
+    if cancelled():
+        return candidates, "已取消，保留已找到的候选"
     return candidates, "本页补查完成；候选仍需人工选择，不能保证识别所有敏感内容"

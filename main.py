@@ -70,6 +70,7 @@ from PyQt6.QtGui import QPixmap, QImage, QColor, QCursor, QIcon, QDesktopService
 from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker,
                           QSize, QTimer, QUrl, pyqtSignal, QThread, QEvent)
 from PyQt6.QtWebEngineWidgets import QWebEngineView
+from privacyguard.utils.pdf_owner import start_pdf_worker, retire_pdf_worker
 from privacyguard.ui.word_bridge import WebViewBridge as WebViewBridge  # 兼容旧导入路径
 from privacyguard.ui.word_preview_resources import install_word_preview_pages, register_preview_scheme
 from PyQt6 import sip
@@ -843,6 +844,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.temp_manager = TempFileManager()
 
         # 注册退出清理
+        # The application never reuses a closed workbench. Destroy its native
+        # pages during the Qt event loop, before QApplication tears down.
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         atexit.register(self._app_exit_cleanup)
 
         self.setup_ui()
@@ -913,7 +917,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def closeEvent(self, event):
         """保存窗口状态并清理临时文件"""
-        if getattr(self, "_pdf_export_running", False):
+        if getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False):
             event.ignore()
             return
         if defer_close_for_workers(self, event):
@@ -923,6 +927,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self._draft_timer.stop()
             self._flush_session_draft()
         self._app_exit_cleanup()
+        atexit.unregister(self._app_exit_cleanup)
         super().closeEvent(event)
 
     def showEvent(self, event):
@@ -1205,7 +1210,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def _handle_dropped_files(self, file_paths):
         """Validate and dispatch inputs from the picker or drag-and-drop."""
-        if not file_paths or getattr(self, "_pdf_export_running", False):
+        if not file_paths or getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False):
             return
         kinds = [self.detect_file_type(path) for path in file_paths]
         if any(kind not in {"pdf", "doc", "docx", "image"} for kind in kinds):
@@ -1527,6 +1532,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 worker.deleteLater()
             return
         worker.requestInterruption()
+        retire_pdf_worker(worker)
         if worker.wait(timeout_ms):
             if retire:
                 worker.deleteLater()
@@ -1574,6 +1580,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     _doc.close()
             except Exception as e:
                 logger.debug("[清理] 关闭 doc 出错（可忽略）: %s", type(e).__name__)
+        from privacyguard.ui.word_preview_resources import stop_word_preview
+        stop_word_preview(self)
         # 清理临时文件
         if hasattr(self, 'temp_manager'):
             self.temp_manager.cleanup()
@@ -2010,6 +2018,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.word_preview_replaced = QWebEngineView()
         self._word_preview_resources = install_word_preview_pages(
             QApplication.instance(), self.word_preview, self.word_preview_replaced)
+        self.destroyed.connect(self._word_preview_resources.parent().deleteLater)
         self.word_preview_replaced.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self.word_preview.page().loadingChanged.connect(
             lambda info: self._word_resource_load_changed("original", info))
@@ -7875,8 +7884,8 @@ sudo dnf install antiword
                 lambda p, g=_merge_gen: self._on_merge_finished(p, final_path, g))
             self.merge_worker.error_signal.connect(
                 lambda msg, g=_merge_gen: self._on_merge_error(msg)
-                if g == self._merge_generation else None)
-            self.merge_worker.start()
+                if g == self._merge_generation and not getattr(self, "_closing", False) else None)
+            start_pdf_worker(self.merge_worker)
 
             self._set_info_bar_message(f"正在合并 {len(image_paths)} 张图片...")
             self._refresh_workbench_context()
@@ -7892,7 +7901,7 @@ sudo dnf install antiword
         try:
             # P1-6: 若合并进行期间用户打开了别的文件或发起新合并（generation 已变），
             # 不自动覆盖当前文档，仅清理临时文件后返回。
-            if generation != getattr(self, "_merge_generation", 0):
+            if getattr(self, "_closing", False) or generation != getattr(self, "_merge_generation", 0):
                 logger.info("[merge] 陈旧合并完成（generation 已变），仅清理临时文件不自动打开")
                 try:
                     if temp_pdf and os.path.exists(temp_pdf):
@@ -8118,6 +8127,7 @@ sudo dnf install antiword
             self.lbl_search_status.setText(f"文档快照失败：{e}")
             return
         self.lbl_search_status.setText("正在搜索…")
+        self.btn_search_cancel.setEnabled(True)
         self.btn_search_cancel.show()
         self._search_hit_count = 0
         worker = DocSearchWorker(pdf_bytes, keyword, self._search_ocr_cache, parent=self, normalize=self.search_normalize.isChecked())
@@ -8131,15 +8141,16 @@ sudo dnf install antiword
         ):
             connect_current_worker(self, "_search_worker", worker, signal, slot)
         worker.finished.connect(worker.deleteLater)
-        worker.start()
+        start_pdf_worker(worker)
 
     def _cancel_doc_search(self):
         """cp81: 取消搜索（沿用取消交互规范：状态显示搜索停止）。"""
         if self._search_worker is not None and self._search_worker.isRunning():
             self._search_worker.requestInterruption()
-            # cp132: 等 worker 退出，防止 QThread 析构时仍在运行导致闪退
-            self._search_worker.wait(3000)
+            # cp132: finished 持有 worker 直到退出；GUI 继续分派 PDF 释放请求。
             self._search_stop_notice = True
+            self.btn_search_cancel.setEnabled(False)
+            self.lbl_search_status.setText("正在停止搜索…")
 
     def _on_search_progress(self, cur, total):
         self.lbl_search_status.setText(f"正在搜索 第 {cur}/{total} 页…（扫描页需 OCR 识别）")
@@ -8446,7 +8457,7 @@ sudo dnf install antiword
             worker = getattr(self, "_search_worker", None)
             if worker is not None and worker.isRunning():
                 worker.requestInterruption()
-                worker.wait(2000)
+                retire_pdf_worker(worker)
             self._search_worker = None
             if hasattr(self, "search_results_list"):
                 self.search_results_list.clear()
@@ -9107,7 +9118,7 @@ sudo dnf install antiword
             (self.worker.finished_signal, self._on_worker_finished),
         ):
             connect_current_worker(self, "active_worker", self.worker, signal, slot)
-        self.worker.start()
+        start_pdf_worker(self.worker)
 
     def _on_targeted_page_result(self, page_num: int, rects: list):
         """cp65: 全文遮罩命中逐页并入 manual 列表（不覆盖已有 OCR 结果）。
@@ -9286,7 +9297,7 @@ sudo dnf install antiword
                 (self.worker.finished_signal, self._on_worker_finished),
             ):
                 connect_current_worker(self, "active_worker", self.worker, signal, slot)
-            self.worker.start()
+            start_pdf_worker(self.worker)
             # cp_bookmark: 只在扫描确认完成后更新书签。
         elif self.word_doc:
             self.worker = WordWorker(self.word_doc, self.word_data, self.active_rules,
