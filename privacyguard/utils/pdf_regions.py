@@ -58,25 +58,12 @@ def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, d
         # orientation. The clip and redactions must use the same coordinates.
         if rotation:
             page.set_rotation(0)
-        bounds = page.rect
-        keep &= bounds
-        if keep.is_empty:
-            raise ValueError("Empty PDF region")
-        excluded = (
-            fitz.Rect(bounds.x0, bounds.y0, bounds.x1, keep.y0),
-            fitz.Rect(bounds.x0, keep.y1, bounds.x1, bounds.y1),
-            fitz.Rect(bounds.x0, keep.y0, keep.x0, keep.y1),
-            fitz.Rect(keep.x1, keep.y0, bounds.x1, keep.y1),
-        )
-        for rect in excluded:
-            if not rect.is_empty:
-                page.add_redact_annot(rect, fill=False)
-        page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS,
-                              graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED)
+        from .pdf_bounds import retain_region
+        retain_region(page, keep)
         with fitz.open(stream=isolated.tobytes(garbage=2, clean=True, deflate=True),
                        filetype="pdf") as clean:
             if clean[0].get_contents():
-                target_page.show_pdf_page(target_rect, clean, 0, clip=keep, rotate=-rotation)
+                target_page.show_pdf_page(target_rect, clean, 0, rotate=-rotation)
 
 
 def crop_page_hits(entry, y_min, y_max, page_width, page_height):

@@ -25,8 +25,8 @@ class PdfExportOptionsDialog(QDialog):
         layout.addWidget(label)
         self.group = QButtonGroup(self)
         for i, (text, detail) in enumerate((
-            ("保持版式（默认）", "保留附加内容；页面批注按既有流程移除。"),
-            ("清理隐藏信息", "移除属性、链接、附件和自动动作，保留内部书签；复杂内容会阻止导出。"),
+            ("保持版式（默认）", "会保留裁边外的原文和文档属性等附加内容。页面批注将移除。"),
+            ("清理隐藏信息", "清除裁边外内容、属性、链接、附件和自动动作，保留内部书签。复杂页面建议选纯图。"),
             ("纯图导出", "只保留遮罩后的可见页面，不能选字，体积可能增大。"),
         )):
             button = QRadioButton(text)
@@ -89,8 +89,11 @@ def confirm_pdf_text_warnings(parent, pages, accepted_pages):
     """Ask once, before the verified temporary file replaces the destination."""
     shown = "、".join(str(page) for page in pages[:10])
     location = f"第 {shown} 页" if len(pages) <= 10 else f"第 {shown} 页等 {len(pages)} 页"
+    reasons = getattr(pages, "reasons", {})
+    notes = sorted({note for group in reasons.values() for note in group})
+    detail = "。".join(notes) if notes else "遮罩区域检测到额外文字，可能仍有原文"
     dialog = QMessageBox(QMessageBox.Icon.Warning, "导出复查提醒",
-                         f"{location}的遮罩区域检测到额外文字，可能仍有原文。"
+                         f"{location}需要复核。\n{detail}。"
                          "\n你可以返回复核，或保存当前结果。", parent=parent)
     go_back = dialog.addButton("返回复核", QMessageBox.ButtonRole.RejectRole)
     proceed = dialog.addButton("仍然导出", QMessageBox.ButtonRole.AcceptRole)

@@ -86,7 +86,7 @@ class AtomicExport:
 
 
 def save_verified_pdf(document, destination, save_kwargs, page_data, source_path=None, policy="preserve",
-                      *, source_revision=None, confirm_text_warnings=None, progress=None):
+                      *, source_revision=None, confirm_text_warnings=None, progress=None, redaction=None):
     """Return verified mask count, or None when a user returns to review."""
     from .export_validation import verify_pdf_export
 
@@ -97,7 +97,8 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
         verified_identity = _file_identity(output.path)
         warning_pages = [] if confirm_text_warnings is not None else None
         checked = verify_pdf_export(output.path, document, page_data, save_kwargs,
-                                    text_warning_pages=warning_pages, progress=progress)
+                                    text_warning_pages=warning_pages, progress=progress,
+                                    redaction=redaction, raster=policy == "raster")
         if policy != "preserve":
             import fitz
             from .pdf_sanitize import verify_pdf_policy
@@ -106,8 +107,12 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
                 if password and saved.authenticate(password) <= 0:
                     raise ExportValidationError("无法认证并复查导出文件。")
                 verify_pdf_policy(saved, policy)
+        if redaction is not None:
+            warning_pages = redaction.warnings(warning_pages or ())
         if warning_pages:
-            if not confirm_text_warnings(tuple(warning_pages)):
+            if confirm_text_warnings is None:
+                raise ExportValidationError("导出后存在文字或遮罩疑点，请复核后再保存。")
+            if not confirm_text_warnings(warning_pages if redaction is not None else tuple(warning_pages)):
                 return None
         if _file_identity(output.path) != verified_identity:
             raise ExportValidationError("临时导出结果已改变，请重新导出。")

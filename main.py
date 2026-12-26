@@ -9866,88 +9866,10 @@ sudo dnf install antiword
                     c = self.current_color
                     fill_col = (c.red() / 255.0, c.green() / 255.0, c.blue() / 255.0)
 
-                    for i in range(len(doc_save)):
-                        progress.advance("正在写入脱敏遮罩…", i + 1, len(doc_save))
-                        page = doc_save[i]
-
-                        # v37.3.1: 修复内部编辑功能 - 使用副本避免修改原始数据
-                        # 从 page_data 中获取脱敏区域列表（O8: .get 兜底，避免缺页时 KeyError）
-                        page_entry = export_masks.get(i, {})
-                        ocr_list = page_entry.get('ocr', [])
-                        manual_list = page_entry.get('manual', [])
-
-                        # 1. 添加脱敏注释
-                        # v37.3.1: 重建 QRectF 确保不修改原始对象
-                        # v37.7.13 cp43: 兼容 dict 元素 + 叠加替换文本层
-                        # cp65 修复: 替换文字改用 insert_text 精确控制字号，
-                        # 与屏幕预览公式（rect.height*0.75 + 宽度自适配）对齐。
-                        # 旧实现把 text 交给 add_redact_annot，fitz 默认 fontsize=11
-                        # 且把超 h*0.625 的请求压到 ~h*0.625，导致导出系统性偏小。
-                        pending_text_layers = []  # [(rect, text, text_color), ...]
-                        for r_item in ocr_list + manual_list:
-                            rect_obj = _hit_rect(r_item)
-                            replace_text = _hit_replace_text(r_item)
-                            # 从 QRectF 提取坐标并重建，避免引用问题
-                            x, y, w, h = rect_obj.x(), rect_obj.y(), rect_obj.width(), rect_obj.height()
-                            rect = fitz.Rect(x, y, x + w, y + h)
-                            # cp67: page_data 坐标是旋转后的 display 坐标系，而
-                            # add_redact_annot 吃未旋转坐标；页面被旋转过时需乘
-                            # derotation_matrix 反变换（rotation=0 时为单位阵，零影响）
-                            if page.rotation:
-                                rect = (rect * page.derotation_matrix).normalize()
-
-                            # 统一走纯遮罩 annot；带替换文字的在 apply_redactions
-                            # 之后用 insert_text 精确绘制（字号与屏幕对齐）
-                            annot = page.add_redact_annot(rect)
-                            annot.set_colors(stroke=fill_col, fill=fill_col)
-                            annot.update()
-                            if replace_text:
-                                # 对比色：黑遮罩用白字，其余用黑字
-                                cr, cg, cb = int(fill_col[0]*255), int(fill_col[1]*255), int(fill_col[2]*255)
-                                lightness = (cr + cg + cb) / 3
-                                text_color = (1, 1, 1) if lightness < 128 else (0, 0, 0)
-                                pending_text_layers.append((rect, replace_text, text_color))
-
-                        # v37.3: 安全加固 - 修改图像像素，彻底销毁原始内容
-                        page.apply_redactions(images=fitz.PDF_REDACT_IMAGE_PIXELS)
-
-                        # cp65 修复: apply_redactions 之后绘制替换文字层。
-                        # 字号 = rect.height*0.75 + 宽度自适配（compute_replace_text_fontsize），
-                        # 与屏幕 widgets._draw_replace_text 完全对齐，导出不再偏小。
-                        for rect, replace_text, text_color in pending_text_layers:
-                            base_fs = max(6.0, rect.height * 0.75)
-                            try:
-                                text_w = fitz.get_text_length(
-                                    replace_text, fontname="china-s", fontsize=base_fs)
-                            except Exception:
-                                text_w = 0.0
-                            fs = compute_replace_text_fontsize(
-                                rect.width, rect.height, replace_text, text_w)
-                            # 水平居中：按文字宽度左移
-                            try:
-                                actual_w = fitz.get_text_length(
-                                    replace_text, fontname="china-s", fontsize=fs)
-                            except Exception:
-                                actual_w = text_w * (fs / base_fs if base_fs else 1)
-                            available = max(0.5, rect.width - 1)
-                            if actual_w > available:
-                                fs *= available / actual_w
-                                actual_w = available
-                            start_x = (rect.x0 + rect.x1) / 2 - actual_w / 2
-                            # 垂直居中：baseline = 矩形垂直中心 + 字号*0.35
-                            # （中文字 ascent 约占字号 0.35，经验值，与屏幕 AlignCenter 视觉一致）
-                            baseline_y = (rect.y0 + rect.y1) / 2 + fs * 0.35
-                            try:
-                                page.insert_text(
-                                    (start_x, baseline_y), replace_text,
-                                    fontname="china-s", fontsize=fs,
-                                    color=text_color, overlay=True)
-                            except Exception:
-                                pass  # 字体不可用时降级：不画文字，仅纯遮罩（安全）
-
-                        # v37.3: 安全加固 - 删除所有注释对象，防止被 PDF 编辑器修改
-                        for annot in page.annots():
-                            page.delete_annot(annot)
+                    from privacyguard.utils.pdf_redaction import PdfRedaction
+                    redaction = PdfRedaction(self.doc, export_masks, fill_col, pdf_policy)
+                    if pdf_policy != "raster":
+                        redaction.apply_vector(doc_save, progress.advance)
 
                     # cp_bookmark: 书签脱敏 + 用户编辑回写
                     # 安全原则（审计 A1/A2/B1 修复）：
@@ -9957,7 +9879,8 @@ sudo dnf install antiword
                     #   3. 用户删除全部书签时显式 set_toc([]) 尊重删除意图；
                     #   4. 异常日志不打印可能含敏感标题的 message。
                     try:
-                        pdf_workspace.write_bookmarks(self, doc_save)
+                        if pdf_policy != "raster":
+                            pdf_workspace.write_bookmarks(self, doc_save)
                     except Exception as e:
                         # 脱敏失败：绝不能继续导出（否则可能泄漏未脱敏书签）
                         logger.error("[书签] 导出时书签处理失败: %s", type(e).__name__)
@@ -9984,7 +9907,8 @@ sudo dnf install antiword
                         self.pdf_open_password, self.pdf_edit_password)
                     save_kwargs.update(encrypt_kwargs)
                     from privacyguard.utils.pdf_sanitize import prepare_pdf_output
-                    prepared = prepare_pdf_output(doc_save, pdf_policy, progress=progress.advance)
+                    prepared = prepare_pdf_output(doc_save, pdf_policy, progress=progress.advance,
+                                                  redaction=redaction)
                     if prepared is not doc_save:
                         doc_save.close()
                         doc_save = prepared
@@ -9998,7 +9922,7 @@ sudo dnf install antiword
                     checked = save_verified_pdf(
                         doc_save, fname, save_kwargs, export_masks, self.file_path,
                         policy=pdf_policy, source_revision=revision,
-                        confirm_text_warnings=confirm_warnings, progress=progress.advance,
+                        confirm_text_warnings=confirm_warnings, progress=progress.advance, redaction=redaction,
                     )
                     progress.hide()
                     if checked is None:
@@ -10019,7 +9943,11 @@ sudo dnf install antiword
                             pass  # 草稿删除失败不影响导出成功
 
                     QApplication.restoreOverrideCursor()
-                    enc_note = "\n\n✅ 已加密（打开/编辑密码已写入）" if encrypted else ""
+                    enc_note = ""
+                    if encrypted:
+                        protections = "、".join(label for label, enabled in (
+                            ("打开密码", self.pdf_open_password), ("编辑密码", self.pdf_edit_password)) if enabled)
+                        enc_note = f"\n\n✅ 已加密（已验证{protections}）"
                     if scan_incomplete:
                         body = (
                             f"文件已保存至：\n{fname}{enc_note}\n\n"
@@ -10027,14 +9955,16 @@ sudo dnf install antiword
                             f"未扫描页面未做智能脱敏，请自行确认其安全性。"
                         )
                         title = "已保存"
-                    elif warned_pages:
+                    elif warned_pages or pending:
                         body = f"已按你的选择保存至：\n{fname}{enc_note}"
                         title = "已保存"
                     else:
                         body = f"文件已保存，并完成导出复查：\n{fname}{enc_note}"
                         title = "成功"
                     if warned_pages:
-                        body += f"\n\n有 {len(warned_pages)} 页的遮罩文字需要复核。"
+                        body += f"\n\n有 {len(warned_pages)} 页的遮罩或文字需要复核。"
+                    if pending:
+                        body += "\n\n" + pending
                     # cp87: 弹窗附脱敏报告（“显示详细信息”原地展开）+ 导出报告按钮
                     report_text = build_redact_report(
                         os.path.basename(self.file_path or ""),
@@ -10046,7 +9976,11 @@ sudo dnf install antiword
                     )
                     report_text += "\n\n" + hidden_report
                     if warned_pages:
-                        report_text += "\n\n遮罩文字待复核页：" + "、".join(map(str, warned_pages))
+                        report_text += "\n\n" + redaction.report()
+                    if pending:
+                        report_text += "\n\n" + pending
+                    if scan_incomplete:
+                        report_text += f"\n智能扫描已覆盖 {scanned_pages}/{total_pages} 页，仍有未完成的检查。"
                     box = QMessageBox(self)
                     box.setIcon(QMessageBox.Icon.Information)
                     box.setWindowTitle(title)

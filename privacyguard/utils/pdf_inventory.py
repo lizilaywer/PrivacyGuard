@@ -13,11 +13,13 @@ import re
 
 from .export_transaction import ExportValidationError
 from .pdf_structure import reachable_pdf_xrefs
+from .pdf_bounds import cropped_page
 
 LABELS = {
     "metadata": "文档属性", "xml": "XML 元数据", "attachments": "附件",
     "links": "链接", "annotations": "批注", "forms": "表单/签名域",
     "actions": "脚本或自动动作", "layers": "可选图层", "structure": "结构/替代文本",
+    "crop": "裁边外可能有原文的页数",
     "objects": "多媒体/嵌入对象", "invisible": "不可见文字", "signatures": "数字签名",
 }
 
@@ -30,6 +32,7 @@ def inventory_pdf(doc):
     counts["attachments"] = doc.embfile_count()
     counts["signatures"] = int(doc.get_sigflags() > 0)
     for page in doc:
+        counts["crop"] += int(cropped_page(page))
         counts["links"] += len(page.get_links())
         counts["annotations"] += sum(1 for _ in page.annots())
         counts["forms"] += sum(1 for _ in page.widgets())

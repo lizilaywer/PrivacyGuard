@@ -38,7 +38,8 @@ def _chars(page):
                         yield char["c"], fitz.Rect(char["bbox"])
 
 
-def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_warning_pages=None, progress=None):
+def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_warning_pages=None,
+                      progress=None, redaction=None, raster=False):
     """Validate saved geometry, TOC, encryption and text in marked rectangles.
 
     Text explicitly requested as replacement is permitted. This does not claim
@@ -88,8 +89,6 @@ def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_w
                     raise ExportValidationError(f"第 {index + 1} 页结构验证未通过，未保存文件。")
                 entry = page_data.get(index, {})
                 hits = entry.get("ocr", []) + entry.get("manual", [])
-                if not hits:
-                    continue
                 areas = []
                 for hit in hits:
                     area = _hit_rect(hit)
@@ -97,6 +96,11 @@ def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_w
                         area = (area * page.derotation_matrix).normalize()
                     replacement = hit.get("replace_text", "") if isinstance(hit, dict) else ""
                     areas.append((area, replacement))
+                if redaction is not None:
+                    redaction.check_page(page, areas)
+                if raster or not hits:
+                    checked += len(areas)
+                    continue
                 characters = list(_chars(page))
                 page_has_warning = False
                 for area, _replacement in areas:
@@ -112,6 +116,14 @@ def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_w
                     # requested replacement. Overlapping masks can expose only
                     # a portion of adjacent replacement runs, hence subsequence.
                     remaining = iter(allowed)
+                    wanted = "".join(str(_replacement or "").split())
+                    if wanted and wanted not in observed:
+                        if redaction is not None:
+                            redaction.issues[index+1].add("框内未读到完整替换文字，请核对成品")
+                        elif text_warning_pages is None:
+                            raise ExportValidationError(f"第 {index+1} 页未能核对替换文字，未保存文件。")
+                        else:
+                            page_has_warning = True
                     if any(not any(candidate == char for candidate in remaining) for char in observed):
                         if text_warning_pages is None:
                             raise ExportValidationError(
