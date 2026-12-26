@@ -156,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-Windows 本机对 v40.4.0 候选源码运行了 **1,012 项回归，1,009 项通过，3 项跳过**。另单独复跑 29 项桌面集成和 17 项内置自检。各套检查有重叠，不能据此计算识别准确率。[查看验证记录](docs/current/REMEDIATION_RESULTS_20261226.md)。
+Windows 本机对 v40.4.0 候选源码运行了 **1,020 项回归，1,017 项通过，3 项跳过**。另单独复跑 29 项桌面集成和 17 项内置自检。各套检查有重叠，不能据此计算识别准确率。[查看验证记录](docs/current/REMEDIATION_RESULTS_20261226.md)。
 
 [贡献指南](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [开发约定](AGENTS.md) · [更新日志](CHANGELOG.md) · [安全反馈](SECURITY.md)
 

@@ -6,7 +6,7 @@ PrivacyGuard Windows 打包脚本说明
 要求 Windows 10/11 x64 + Python 3.11 x64 + VC++ 2015-2022 x64。
 
 build_complete.bat 调用 build_portable.py：全量测试、版本资源生成、依赖检查、
-原生 x64 构建、模型/运行库/版本校验、冻结自检、ZIP/CRC/SHA256/验证报告。
+原生 x64 构建、模型/运行库/版本校验、冻结自检、ZIP/CRC、解压后隔离启动、SHA256 和验证报告。
 任一步失败立即停止，不把失败中间产物当成发布包。
 
 产物：

@@ -125,7 +125,7 @@ main.py (10,066 行；as of v40.4.0)
 │   └── OCR 编排 / 撤销重做 / 会话草稿 / 复核 / 提取截去 / 书签 — 运行时状态管理
 └── OCRWorker / WordWorker / _RegionOCRWorker — Worker 薄包装
 
-privacyguard/（116 个 Python 文件 / 24,466 行，as of v40.4.0）
+privacyguard/（116 个 Python 文件 / 24,495 行，as of v40.4.0）
 ├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 纯函数按域拆 6 模块
 ├── utils/pdf_{hits,workspace,owner,page_edit}.py — 复核组、快照、PyMuPDF 访问、编辑副本
 ├── utils/pdf_{bounds,redaction,text_integrity}.py — 裁边、遮罩写出、原文及邻字校验
@@ -273,11 +273,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,012 项，1,009 通过，3 跳过
+Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,020 项，1,017 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
 `tests/unit/test_pdf_navigation.py` 会通过子进程运行 29 项导航集成测试，
-在上述 1,012 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
+在上述 1,020 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -300,7 +300,7 @@ Windows `venv_win` 复测（2026-12-26，as of v40.4.0）共 1,012 项，1,009 �
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前基线 1,012（v40.4.0，2026-12-26 实测；
+新测试文件自动纳入，清单永不漂移）；当前基线 1,020（v40.4.0，2026-12-26 实测；
 含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash

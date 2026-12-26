@@ -240,6 +240,66 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
         _verify_wrapped_exports(window, root, run_scan, checks)
 
 
+def _verify_word_image(window, *, page_timeout_ms=20000, image_timeout_ms=6000):
+    """Give the first WebEngine process its own startup budget, then verify the actual image."""
+    from time import monotonic
+
+    from PyQt6.QtCore import QEventLoop, QTimer
+
+    loop = QEventLoop()
+    poll, deadline = QTimer(), QTimer()
+    deadline.setSingleShot(True)
+    deadline.timeout.connect(loop.quit)
+    started = monotonic()
+    page_ready = None
+    decoded = None
+    active = True
+    pending = False
+    state = "page not ready"
+
+    def received(result):
+        nonlocal pending, decoded, state
+        if not active:
+            return
+        pending = False
+        if result == [True, 40, 30]:
+            decoded = monotonic()
+            loop.quit()
+        else:
+            state = "missing image" if result == [] else "image incomplete or wrong size"
+
+    def inspect():
+        nonlocal pending, page_ready, state
+        if pending or not window._word_preview_ready:
+            return
+        if page_ready is None:
+            page_ready = monotonic()
+            deadline.start(image_timeout_ms)
+        pending = True
+        state = "waiting for image response"
+        window.word_preview.page().runJavaScript(
+            """(() => {
+                const image = document.querySelector('img');
+                if (!image) return [];
+                image.loading = 'eager';
+                return [image.complete, image.naturalWidth, image.naturalHeight];
+            })()""", received)
+
+    poll.timeout.connect(inspect)
+    poll.start(50)
+    deadline.start(page_timeout_ms)
+    try:
+        loop.exec()
+    finally:
+        active = False
+        poll.stop()
+        deadline.stop()
+    if decoded is None:
+        raise AssertionError(f"Word preview self-test failed: {state}")
+    return {"page_ms": round((page_ready - started) * 1000),
+            "image_ms": round((decoded - page_ready) * 1000)}
+
+
 def run_self_test(window_factory=None, report_path=None):
     import cv2
     import fitz
@@ -416,7 +476,6 @@ def run_self_test(window_factory=None, report_path=None):
                 checks["offline_ocr_real_inference"] = True
                 checks["version_resource"] = (resource_root() / "version.txt").read_text().strip() == __version__
                 if window_factory:
-                    from PyQt6.QtCore import QEventLoop, QTimer
                     from PyQt6.QtWidgets import QMessageBox
                     def unexpected_dialog(*_args, **_kwargs):
                         raise AssertionError("Unexpected error dialog in GUI smoke check")
@@ -429,37 +488,7 @@ def run_self_test(window_factory=None, report_path=None):
                             window._open_word_docx(str(path))
                             if not window.word_doc or "word_image_" not in window._word_base_html:
                                 raise AssertionError("Application Word image preview was not built")
-                            loop = QEventLoop()
-                            success = []
-                            poll = QTimer(window)
-                            poll.setInterval(100)
-                            deadline = QTimer(window)
-                            deadline.setSingleShot(True)
-                            deadline.timeout.connect(loop.quit)
-
-                            def check_image(width):
-                                if width == 40:
-                                    success.append(True)
-                                    loop.quit()
-
-                            def check_preview():
-                                if window._word_preview_ready:
-                                    window.word_preview.page().runJavaScript(
-                                        """(() => {
-                                            const image = document.querySelector('img');
-                                            if (!image) return 0;
-                                            image.loading = 'eager';
-                                            return image.naturalWidth;
-                                        })()""", check_image)
-
-                            poll.timeout.connect(check_preview)
-                            poll.start()
-                            deadline.start(6000)
-                            loop.exec()
-                            poll.stop()
-                            deadline.stop()
-                            if not success:
-                                raise AssertionError("Application Word image did not render in the native window")
+                            report["word_preview"] = _verify_word_image(window)
                             _verify_scan_completion(window, root, path, img, checks)
                             checks["pdf_preview_navigation"] = True
                             checks["scan_completion_and_export"] = True

@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 116 个 .py / 24,466 行（as of v40.4.0）
+privacyguard/                    # 116 个 .py / 24,495 行（as of v40.4.0）
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
@@ -183,5 +183,5 @@ releases/windows/
 - **版本**：v40.4.0（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
 - **`main.py`**：10,066 行
-- **`privacyguard/`**：116 个 Python 文件 / 24,466 行
-- **测试**：`tests/unit` 1,012 项（83 个 `test_*.py`），其中一项会调用 29 项导航集成测试。`tests/legacy` 不参与 discover。
+- **`privacyguard/`**：116 个 Python 文件 / 24,495 行
+- **测试**：`tests/unit` 1,020 项（84 个 `test_*.py`），其中一项会调用 29 项导航集成测试。`tests/legacy` 不参与 discover。

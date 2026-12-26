@@ -31,7 +31,7 @@
 - 安装器默认版本在 `packaging/windows/config/PrivacyGuard_Setup.iss`
 - 便携脚本通过 `python -m PyInstaller` 绑定当前虚拟环境，缓存位于 `build/windows-portable/pyinstaller-cache`
 - 便携中间产物 `dist/windows-portable/PrivacyGuard`；旧安装器仍使用 `dist/PrivacyGuard`
-- 构建采用 `requirements.txt` 固定的 ONNX Runtime。脚本核对本机库的 SHA256，检查 DLL 架构、隐私、冻结自检和 ZIP CRC/SHA256。
+- 构建采用 `requirements.txt` 固定的 ONNX Runtime。脚本核对本机库的 SHA256，检查 DLL 架构、隐私、冻结自检、ZIP CRC、解压隔离复验和 SHA256。
 - `Windows-BuildKit.zip` 仅供传递构建输入。成品要在 Windows x64 上运行原生构建和解压自检。
 - 便携包随包带 `LICENSE`、`NOTICE`、`README.md`；`build_portable.py` 校验时缺 `LICENSE` 或 `NOTICE` 即失败
 

@@ -144,6 +144,60 @@ class TestWindowsPortableBuilder(unittest.TestCase):
         digest = hashlib.sha256(dest.read_bytes()).hexdigest()
         self.assertEqual(dest.with_suffix(".zip.sha256").read_text().split()[0], digest)
 
+    def test_archive_is_checked_in_fresh_folder_before_publication(self):
+        dest = self.root / "release.zip"
+        copies = []
+
+        def check(unpacked):
+            copies.append(unpacked)
+            self.assertFalse(dest.exists())
+            self.assertNotEqual(self.app, unpacked)
+            self.assertIn("便携 验证", str(unpacked))
+            self.assertEqual(builder.validate_bundle(unpacked, "40.2.5")["errors"], [])
+
+        builder.archive_bundle(self.app, dest, verify_unpacked=check)
+        self.assertEqual(len(copies), 1)
+        self.assertFalse(copies[0].exists())
+        self.assertTrue(dest.exists())
+
+    def test_failed_unpack_check_leaves_no_zip_or_hash(self):
+        dest = self.root / "release.zip"
+
+        def fail(unpacked):
+            self.assertTrue((unpacked / "PrivacyGuard.exe").is_file())
+            raise RuntimeError("Simulated first startup failure")
+
+        with self.assertRaisesRegex(RuntimeError, "startup failure"):
+            builder.archive_bundle(self.app, dest, verify_unpacked=fail)
+        self.assertFalse(dest.exists())
+        self.assertFalse(dest.with_suffix(".zip.sha256").exists())
+        self.assertFalse(list(self.root.glob("pg_windows_*")))
+        self.assertTrue((self.app / "PrivacyGuard.exe").is_file())
+
+    def test_frozen_check_isolates_python_user_and_working_directory(self):
+        env = {"PYTHONPATH": "build-tree", "VIRTUAL_ENV": "build-tree", "APPDATA": "developer",
+               "QT_PLUGIN_PATH": "build-tree", "PATH": "build-tree"}
+        with patch.object(builder.subprocess, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "before recording"):
+                builder.verify_frozen_startup(self.app / "PrivacyGuard.exe", "40.2.5", env, platform="windows")
+            cmd = run.call_args
+            test_env = cmd.kwargs["env"]
+            self.assertEqual(cmd.kwargs["cwd"], Path(test_env["APPDATA"]))
+            self.assertEqual(test_env["TEMP"], test_env["USERPROFILE"])
+            self.assertNotIn("build-tree", test_env["PATH"])
+            self.assertNotIn("PYTHONPATH", test_env)
+            self.assertNotIn("QT_PLUGIN_PATH", test_env)
+            self.assertEqual(env["APPDATA"], "developer")
+
+    def test_incomplete_frozen_report_is_rejected_even_on_zero_exit(self):
+        def empty_check(_args, *, cwd, **_options):
+            (cwd / "result.json").write_text('{"status":"ok","version":"40.2.5","checks":{}}', encoding="utf8")
+            return builder.subprocess.CompletedProcess(_args, 0)
+
+        with patch.object(builder.subprocess, "run", side_effect=empty_check):
+            with self.assertRaisesRegex(RuntimeError, "self-test failed"):
+                builder.verify_frozen_startup(self.app / "PrivacyGuard.exe", "40.2.5", {}, platform="offscreen")
+
     def test_archive_does_not_overwrite_release(self):
         dest = self.root / "release.zip"
         dest.write_bytes(b"existing")

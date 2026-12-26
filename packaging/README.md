@@ -45,7 +45,7 @@
 - 安装版：`packaging\windows\scripts\3_build_with_setup.bat`
 
 其中：
-- `build_complete.bat` 调用 `build_portable.py`：全量回归 → 生成版本 → PyInstaller → 离线模型/VC++/架构/隐私校验 → 冻结程序自检 → ZIP CRC + SHA256；不再删除全部 build/dist，也不盲删冻结资源中的 .pyc
+- `build_complete.bat` 调用 `build_portable.py`：全量回归 → 生成版本 → PyInstaller → 离线模型/VC++/架构/隐私校验 → 冻结程序自检 → ZIP CRC → 解压隔离复验 → SHA256；不再删除全部 build/dist，也不盲删冻结资源中的 .pyc
 - `3_build_with_setup.bat`：EXE + Inno Setup 安装包
 
 首次可双击根目录 `BUILD_WINDOWS_PORTABLE.bat`，要求 Windows Python 3.11 x64。

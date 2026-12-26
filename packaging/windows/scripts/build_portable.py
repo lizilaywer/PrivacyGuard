@@ -121,7 +121,36 @@ def verify_onnx_binaries(source, bundled):
     return expected
 
 
-def archive_bundle(app_dir, destination):
+def verify_frozen_startup(executable, version, env, *, platform):
+    """Run from an isolated directory without the build tree or Python on PATH."""
+    with tempfile.TemporaryDirectory(prefix="pg-smoke-") as tmp:
+        profile = Path(tmp)
+        test_env = dict(env, APPDATA=tmp, LOCALAPPDATA=tmp, USERPROFILE=tmp,
+                        HOME=tmp, TEMP=tmp, TMP=tmp, QT_QPA_PLATFORM=platform,
+                        QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
+        for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "QT_PLUGIN_PATH",
+                    "QML2_IMPORT_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QTWEBENGINEPROCESS_PATH"):
+            test_env.pop(key, None)
+        system = Path(test_env.get("SystemRoot", r"C:\Windows"))
+        test_env["PATH"] = os.pathsep.join((str(system / "System32"), str(system)))
+        report_path = profile / "result.json"
+        result = subprocess.run([executable, "--self-test", f"--self-test-report={report_path}"],
+                                cwd=profile, env=test_env, timeout=180, check=False)
+        if not report_path.is_file():
+            raise RuntimeError(f"Frozen self-test stopped before recording results (exit {result.returncode})")
+        smoke = json.loads(report_path.read_text(encoding="utf-8"))
+        checks = smoke.get("checks", {})
+        required = {"mainwindow_and_docx_open_close", "offline_ocr_real_inference",
+                    "wrapped_pdf_review_undo_and_encrypted_export", "wrapped_word_table_and_soft_break_export"}
+        if (result.returncode or smoke.get("status") != "ok" or smoke.get("version") != version
+                or not isinstance(checks, dict) or not required.issubset(checks)
+                or not all(passed is True for passed in checks.values())):
+            raise RuntimeError("Frozen self-test failed; no release archive created")
+        print(json.dumps(smoke, ensure_ascii=True), flush=True)
+        return smoke
+
+
+def archive_bundle(app_dir, destination, *, verify_unpacked=None):
     """Include _internal and hidden resource files, then CRC-check before publishing."""
     if destination.exists():
         raise FileExistsError(f"Refusing to overwrite release: {destination}")
@@ -140,6 +169,12 @@ def archive_bundle(app_dir, destination):
             corrupt = archive.testzip()
             if corrupt:
                 raise ValueError(f"ZIP CRC failure: {corrupt}")
+            if verify_unpacked is not None:
+                # Extract our own pending archive before publishing its final name or hash.
+                with tempfile.TemporaryDirectory(prefix="pg-zip-") as tmp:
+                    unpack = Path(tmp) / "便携 验证"
+                    archive.extractall(extended_directory(unpack))
+                    verify_unpacked(unpack / app_dir.name)
         pending.rename(destination)
     finally:
         pending.unlink(missing_ok=True)
@@ -213,24 +248,24 @@ def build():
     if report["errors"]:
         raise RuntimeError("Bundle validation failed:\n" + "\n".join(report["errors"]))
     ort_hashes = verify_onnx_binaries(ort_source, app / "_internal" / "onnxruntime" / "capi")
-    with tempfile.TemporaryDirectory(prefix="isolated-self-test-", dir=work) as profile:
-        self_test_env = dict(env, APPDATA=profile, LOCALAPPDATA=profile,
-                             QT_QPA_PLATFORM="windows", QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")
-        self_test_report = Path(profile) / "result.json"
-        executable = root / "dist/windows-portable/PrivacyGuard/PrivacyGuard.exe"
-        result = subprocess.run([executable, "--self-test", f"--self-test-report={self_test_report}"],
-                                cwd=root, env=self_test_env, timeout=180, check=False)
-        if not self_test_report.is_file():
-            raise RuntimeError(f"Frozen self-test stopped before recording results (exit {result.returncode})")
-        smoke = json.loads(self_test_report.read_text(encoding="utf-8"))
-        print(json.dumps(smoke, ensure_ascii=False), flush=True)
-        if result.returncode or smoke.get("status") != "ok" or smoke.get("version") != version:
-            raise RuntimeError("Frozen self-test failed; no release archive created")
+    smoke = verify_frozen_startup(root / "dist/windows-portable/PrivacyGuard/PrivacyGuard.exe",
+                                  version, env, platform="windows")
     report = validate_bundle(app, version)
     if report["errors"]:
         raise RuntimeError("Post-launch validation failed:\n" + "\n".join(report["errors"]))
-    archive_bundle(app, destination)
     report["environment"] = build_inventory(root)
+
+    def verify_unpacked(unpacked):
+        archived = verify_frozen_startup(unpacked / "PrivacyGuard.exe", version, env, platform="offscreen")
+        if archived["checks"] != smoke["checks"]:
+            raise RuntimeError("Archive self-test differs from the original build")
+        verified = validate_bundle(extended_directory(unpacked), version)
+        if verified["errors"] or verified["binary_count"] != report["binary_count"]:
+            raise RuntimeError("Extracted bundle verification failed")
+        report["archive_self_test"] = "passed"
+        report["archive_word_preview"] = archived.get("word_preview")
+
+    archive_bundle(app, destination, verify_unpacked=verify_unpacked)
     report["self_test_checks"] = smoke["checks"]
     release_report = destination.with_suffix(".validation.json")
     release_report.write_text(json.dumps(dict(report, frozen_self_test="passed", onnxruntime=pinned_ort.group(1),

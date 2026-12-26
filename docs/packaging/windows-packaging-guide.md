@@ -43,7 +43,7 @@ releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.validation.json
 6. 要求三个 VC++ DLL 在根目录或 `_internal`，必要时从本机 System32 复制。
 7. 拒绝私有 `config.json`、日志、草稿和符号链接混入成品。
 8. 运行冻结程序 `--self-test`（含真实离线 OCR、含图 Word 转换/替换、窗口关闭），180 秒超时中止。
-9. 再检查成品，ZIP 保留全部隐藏资源与 `_internal`，CRC 通过才发布，写 SHA256 和验证报告。
+9. 再检查成品，ZIP 保留全部隐藏资源与 `_internal`。CRC 通过后先解压到独立路径，隔离用户目录和开发环境，再跑冻结自检并核对包内容。通过后写正式文件名、SHA256 和验证报告。
 
 只清理本目标的 `dist/windows-portable/PrivacyGuard`，不会删除其他平台和安装版输出。
 缓存和中间文件位于 `build/windows-portable`。已有同名发布 ZIP 时拒绝覆盖，请先备份移走。

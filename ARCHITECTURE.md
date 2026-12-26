@@ -6,7 +6,7 @@
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
 候选基线为 v40.4.0，2026-12-26 核对。
-`main.py` 10,066 行，`privacyguard/` 116 个 Python 文件，共 24,466 行。
+`main.py` 10,066 行，`privacyguard/` 116 个 Python 文件，共 24,495 行。
 
 ---
 
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（116 文件 / 24,466 行）             │
+│  privacyguard/ — 共享模块包（116 文件 / 24,495 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -318,7 +318,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 83 个 test_*.py，1,012 项（v40.4.0），参与 discover
+├── unit/          # 84 个 test_*.py，1,020 项（v40.4.0），参与 discover
 ├── integration/   # 3 文件，导航集成 29 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```

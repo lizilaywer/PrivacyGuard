@@ -115,7 +115,8 @@ jobs:
        (startsWith(github.event.head_commit.message, 'release:') ||
         startsWith(github.event.head_commit.message, 'verify-portable:')))
     needs: test
-    runs-on: macos-15
+    # Use the same native Apple Silicon pool as the source tests. The Mach-O gate still enforces macOS 14.
+    runs-on: macos-latest
     timeout-minutes: 35
     permissions:
       contents: read
