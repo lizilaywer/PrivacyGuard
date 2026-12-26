@@ -161,7 +161,12 @@ class TraceCleanDialog(QDialog):
         all_errors = []
         webengine_occupied = False
         for it in selected:
-            deleted, freed, errors = clean_paths(it["paths"], self._allowed_roots)
+            paths = it["paths"]
+            if it["key"] == "temp":
+                from privacyguard.utils.temp_manager import list_stale_temp_entries
+                still_stale = set(list_stale_temp_entries())
+                paths = [p for p in paths if p in still_stale]
+            deleted, freed, errors = clean_paths(paths, self._allowed_roots)
             total_deleted += deleted
             total_freed += freed
             all_errors.extend(errors)

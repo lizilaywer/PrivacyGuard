@@ -43,6 +43,7 @@ from privacyguard.ocr.seal_detection import (
 from privacyguard.ocr.signature_detection import detect_signatures as _detect_signatures_impl
 from privacyguard.utils.logger import get_logger
 from privacyguard.utils.exceptions import OCRInspectionError
+from privacyguard.utils.scan_state import ScanProgress
 
 logger = get_logger("ocr_worker")
 
@@ -112,6 +113,7 @@ class OCRWorker(QThread):
     """
     finished_signal = pyqtSignal(dict)
     progress_signal = pyqtSignal(int)
+    page_issue_signal = pyqtSignal(int, list)
     page_result_signal = pyqtSignal(int, list)  # v36.4: 逐页发送结果 (页码, 矩形列表)
     error_signal = pyqtSignal(str)  # v37.0.5: 错误信号
 
@@ -1046,17 +1048,199 @@ class OCRWorker(QThread):
             logger.warning("[F24 WARN] _verify_sub_rect_width 错误: %s", e)
             return sub_x, sub_w
 
-    def run(self):
-        """执行 OCR 扫描
 
-        v37.0.6: 重构信号发送顺序，确保资源清理后再发送信号
-        v37.0.5: 增强异常处理
-        v36.4: 使用信号槽机制替代共享字典
-        """
+    def _get_engine(self):
+        # cp116: 仅在确实需要识别像素时加载。失败仅影响相应区域。
+        if not self._engine_checked:
+            self._engine_checked = True
+            try:
+                from privacyguard.ocr.rapidocr import RapidOCREngine
+                engine = RapidOCREngine()
+                if engine.is_available():
+                    self._engine = engine
+            except Exception as exc:
+                logger.warning("[OCR] 初始化失败 %s", type(exc).__name__)
+        return self._engine
+
+    def _detect_marks(self, page, rects, i):
+        seal = self.seal_detection_enabled and "__SEAL_DETECTION__" in self.rules
+        signature = self.signature_detection_enabled and "__SIGNATURE_DETECTION__" in self.rules
+        if not (seal or signature) or self.isInterruptionRequested():
+            return
+        scale = self.scan_scale
+        try:
+            if page.rect.get_area() * scale * scale > 48_000_000:
+                raise ValueError("pixel budget")
+            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+            img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
+                pix.height, pix.width, pix.n)[:, :, :3][:, :, ::-1].copy()
+            origin = (page.rect.x0, page.rect.y0)
+        except Exception:
+            self._progress.issue(i, "印章或手印页面未能渲染")
+            return
+        for enabled, name, function in ((seal, "印章", self._detect_seals),
+                                         (signature, "签名手印", self._detect_signatures)):
+            if not enabled or self.isInterruptionRequested():
+                continue
+            try:
+                options = {"page_origin": origin}
+                if name == "印章":
+                    options["ocr_engine"] = self._get_engine()
+                    if options["ocr_engine"] is None:
+                        self._progress.issue(i, "印章文字未检查")
+                for rect in function(img, scale, **options):
+                    rects.append({"rect": rect, "replace_text": "", "rule": name})
+            except Exception as error:
+                self._progress.issue(i, name + "检测失败")
+                logger.warning("[OCR] 第 %d 页 %s %s", i + 1, name, type(error).__name__)
+
+    def _scan_page(self, doc, i):
+        SCAN_SCALE = self.scan_scale
+        page = doc[i]
+        rects, literal_hits = [], []
+        all_patterns = self.rules
+        # v40.2.3 门控：仅称谓人名规则启用时才构建回填缓存
+        # （行缓存每条 ~812B，248 页 ~10MB/1000 页最坏 ~62MB——
+        # 规则关闭时这些缓存无人消费，违背"关闭零开销"承诺）
+        pn_enabled = any("(?P<lead>" in p for p in all_patterns if isinstance(p, str))
+
+        page_text = page.get_text()
+        page_dict = page.get_text("dict")
+        # v40.2.3: 文字层文本缓存（回填 search_for 用）
+        if pn_enabled and page_text.strip():
+            self._pn_text_cache[i] = page_text
+        image_clip_rects = collect_embedded_image_clip_rects(page_dict)
+        # cp67: get_text('dict') 的 bbox 是未旋转坐标；旋转页需转为
+        # display 坐标（get_pixmap clip / 遮罩链路统一用 display）
+        if getattr(page, "rotation", 0) and image_clip_rects:
+            rotated_clips = []
+            for (cx0, cy0, cx1, cy1) in image_clip_rects:
+                disp = fitz.Rect(cx0, cy0, cx1, cy1) * page.rotation_matrix
+                disp.normalize()
+                rotated_clips.append((disp.x0, disp.y0, disp.x1, disp.y1))
+            image_clip_rects = rotated_clips
+
+        if page_text.strip():
+            for area, term in collect_pdf_keyword_hits(page, self.keyword_patterns):
+                literal_hits.append({'rect': QRectF(area.x0, area.y0, area.width, area.height),
+                                     'replace_text': self._lookup_replace(term),
+                                     'rule': self._classify_rule(term)})
+            hit_boxes = collect_text_pdf_hit_boxes(page, all_patterns, page_text=page_text,
+                                                  shared_person_names=self._pn_shared)
+            # v37.7.13 cp43: hit_boxes 现为 6 元组 (x,y,w,h,found_str,rule_override)
+            # cp71: 文本层命中框也应用 box_adjust_ratio（与图像 OCR 路径一致，
+            # 修复“OCR 检测框调节”对文本型 PDF 无效的死配置）
+            # cp_person_name: rule_override 优先（人名子串不含称谓前缀，
+            # 内容反查 classify 会误落到"智能识别"）
+            for x, y, w, h, found_str, rule_override in hit_boxes:
+                if self.box_adjust_ratio:
+                    x, y, w, h = apply_box_adjust_to_hit(x, y, w, h, self.box_adjust_ratio)
+                rects.append({'rect': QRectF(x, y, w, h),
+                              'replace_text': '',
+                              'rule': rule_override or self._classify_rule(found_str)})
+
+        if not image_clip_rects and not page_text.strip() and page.get_contents():
+            image_clip_rects = [(page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)]
+
+        text_hit_count = len(rects) + len(literal_hits)
+        image_hit_count = 0
+
+        needs_text = self.keyword_patterns or any(
+            p not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__") for p in self.rules)
+        if image_clip_rects and needs_text and not self.isInterruptionRequested():
+            ocr_engine = self._get_engine()
+
+            def _filtered_recognize(scan_img):
+                try:
+                    results = ocr_engine.recognize(scan_img)
+                except Exception:
+                    self._progress.issue(i, "图片识别失败")
+                    return []
+                confident = [r for r in results if getattr(r, 'confidence', 0.9) >= 0.5]
+                if len(confident) < len(results):
+                    self._progress.issue(i, "部分图片文字置信度低")
+                return confident
+
+            def unreadable(clip):
+                self._progress.issue(i, "图片无法判读或对比度过低")
+                if self.rules:
+                    try:
+                        return self._make_block_failure_fn(page.rect)(clip)
+                    except OCRInspectionError:
+                        pass  # 大面积不能直接整块盖住，保留该页的其他命中。
+                return None
+
+            if ocr_engine is None:
+                self._progress.issue(i, "图片识别组件不可用")
+            else:
+                try:
+                    image_hit_rects = collect_image_block_ocr_hits(
+                        page,
+                        all_patterns,
+                        SCAN_SCALE,
+                        recognize_fn=_filtered_recognize,
+                        calculate_rect_fn=lambda box, text, span, scan_img: self.calculate_sub_rect(
+                            box,
+                            text,
+                            span,
+                            img_region=scan_img,
+                        ),
+                        clip_to_page_rect_fn=lambda local_rect, clip_rect: QRectF(
+                            local_rect.x() + clip_rect[0],
+                            local_rect.y() + clip_rect[1],
+                            local_rect.width(),
+                            local_rect.height(),
+                        ),
+                        preprocess_fn=self.preprocess_image if self.use_enhance else None,
+                        page_dict=page_dict,
+                        image_clip_rects=image_clip_rects,
+                        on_block_failure_fn=unreadable,
+                        is_cancelled_fn=self.isInterruptionRequested,
+                        shared_person_names=self._pn_shared if pn_enabled else None,
+                        # v40.2.3 门控：规则关闭时传 None，行缓存不构建（零开销）
+                        ocr_lines_sink=self._pn_lines_cache.setdefault(i, []) if pn_enabled else None,
+                        calculate_char_rect_fn=lambda box, text, span, img, chars: self.calculate_sub_rect(
+                            box, text, span, img_region=img, chars=chars) if chars else None,
+                        ocr_char_lines_sink=self._pn_char_lines_cache.setdefault(i, [])
+                        if pn_enabled and getattr(ocr_engine, 'enable_char_boxes', False) else None,
+                        keyword_patterns=self.keyword_patterns,
+                    )
+                    # v37.7.13 cp43: image_hit_rects 现为 [(rect, matched_text, rule_override)]
+                    # cp_person_name: rule_override 优先（同文本层路径）
+                    for rect_q, matched_text, rule_override in image_hit_rects:
+                        if rule_override == KEYWORD_RULE:
+                            literal_hits.append({'rect': rect_q,
+                                                 'replace_text': self._lookup_replace(matched_text),
+                                                 'rule': self._classify_rule(matched_text)})
+                        else:
+                            rects.append({'rect': rect_q, 'replace_text': '',
+                                          'rule': rule_override or self._classify_rule(matched_text)})
+                    image_hit_count = len(image_hit_rects)
+                    # Character cache is experimental and bounded. Large
+                    # dossiers keep the established line-only backfill.
+                    char_lines = self._pn_char_lines_cache.get(i, [])
+                    char_count = sum(len(line[3]) for line in char_lines)
+                    if self._pn_char_count + char_count <= 20000:
+                        self._pn_char_count += char_count
+                    else:
+                        self._pn_char_lines_cache[i] = [(c, b, t, []) for c, b, t, _ in char_lines]
+
+
+                except Exception as error:
+                    self._progress.issue(i, "图片检查未完成")
+                    logger.warning("[OCR] 第 %d 页图片检查 %s", i + 1, type(error).__name__)
+        self._detect_marks(page, rects, i)
+        rects = literal_hits + rects
+        return dedup_page_rects(rects) if len(rects) > 1 else rects
+
+    def run(self):
+        """v37.0.6: 资源清理后发送终态。v36.4: 逐页发信号，不共享界面列表。"""
         error_msg = None
         doc = None
-        # cp_person_name v40.2.3: 跨页共享人名/机构名集合——任一页锚点发现后，
-        # 后续所有页（含签名行等无锚点出现处）同名同遮（每次扫描重置）
+        self._engine = None
+        self._engine_checked = False
+        self._progress = ScanProgress()
+        stopped = False
         self._pn_shared = set()
         self._pn_first_rects = {}   # 页 → 首次结果（回填合并重发用）
         self._pn_text_cache = {}    # 页 → 文字层文本（回填 search_for 用）
@@ -1064,28 +1248,6 @@ class OCRWorker(QThread):
         self._pn_char_lines_cache = {}
         self._pn_char_count = 0
         try:
-            # v37.4.0: 直接使用 RapidOCR
-            from privacyguard.ocr.rapidocr import RapidOCREngine
-            ocr_engine = RapidOCREngine()
-
-            if not ocr_engine.is_available():
-                # O3: 不 return，落入统一信号发射路径，否则主线程永远等不到
-                # error_signal/finished_signal，扫描按钮永久禁用、UI 卡死
-                # cp116: 拼入真实异常（is_available 现在捕获所有异常并存储），
-                # 让用户/日志直接看到根因（缺哪个模块/数据文件/DLL），不再猜
-                real_err = ocr_engine.get_last_error()
-                if real_err:
-                    error_msg = (
-                        "RapidOCR 引擎不可用，请检查依赖安装\n"
-                        f"—— 真实异常 ——\n{real_err}"
-                    )
-                else:
-                    error_msg = "RapidOCR 引擎不可用，请检查依赖安装"
-                logger.error("[OCR ERROR] %s", error_msg)
-                raise OCREngineUnavailableError(error_msg)
-
-            logger.info("[OCR] 使用引擎: %s", ocr_engine.name)
-
             doc = (fitz.open(stream=self.pdf_bytes, filetype="pdf")
                    if self.pdf_bytes is not None else fitz.open(self.pdf_path))
             # cp114: 加密 PDF 认证——fitz.open 成功但页面内容仍加密，
@@ -1097,224 +1259,58 @@ class OCRWorker(QThread):
                     logger.error("[OCR ERROR] %s", error_msg)
                     raise OCREngineUnavailableError(error_msg)
             total = len(doc)
-            SCAN_SCALE = self.scan_scale
+
+            self._progress.total = total
             last_emit_time = 0
-
-            batch_size = 10
-
-            for batch_start in range(0, total, batch_size):
+            for i in range(total):
                 if self.isInterruptionRequested():
+                    stopped = True
                     break
-
-                batch_end = min(batch_start + batch_size, total)
-
-                for i in range(batch_start, batch_end):
-                    if self.isInterruptionRequested():
-                        break
-
-                    page = doc[i]
-                    rects, literal_hits = [], []
-                    all_patterns = self.rules
-                    # v40.2.3 门控：仅称谓人名规则启用时才构建回填缓存
-                    # （行缓存每条 ~812B，248 页 ~10MB/1000 页最坏 ~62MB——
-                    # 规则关闭时这些缓存无人消费，违背"关闭零开销"承诺）
-                    pn_enabled = any("(?P<lead>" in p for p in all_patterns if isinstance(p, str))
-
-                    page_text = page.get_text()
-                    page_dict = page.get_text("dict")
-                    # v40.2.3: 文字层文本缓存（回填 search_for 用）
-                    if pn_enabled and page_text.strip():
-                        self._pn_text_cache[i] = page_text
-                    image_clip_rects = collect_embedded_image_clip_rects(page_dict)
-                    # cp67: get_text('dict') 的 bbox 是未旋转坐标；旋转页需转为
-                    # display 坐标（get_pixmap clip / 遮罩链路统一用 display）
-                    if getattr(page, "rotation", 0) and image_clip_rects:
-                        rotated_clips = []
-                        for (cx0, cy0, cx1, cy1) in image_clip_rects:
-                            disp = fitz.Rect(cx0, cy0, cx1, cy1) * page.rotation_matrix
-                            disp.normalize()
-                            rotated_clips.append((disp.x0, disp.y0, disp.x1, disp.y1))
-                        image_clip_rects = rotated_clips
-
-                    if page_text.strip():
-                        for area, term in collect_pdf_keyword_hits(page, self.keyword_patterns):
-                            literal_hits.append({'rect': QRectF(area.x0, area.y0, area.width, area.height),
-                                                 'replace_text': self._lookup_replace(term),
-                                                 'rule': self._classify_rule(term)})
-                        hit_boxes = collect_text_pdf_hit_boxes(page, all_patterns, page_text=page_text,
-                                                              shared_person_names=self._pn_shared)
-                        # v37.7.13 cp43: hit_boxes 现为 6 元组 (x,y,w,h,found_str,rule_override)
-                        # cp71: 文本层命中框也应用 box_adjust_ratio（与图像 OCR 路径一致，
-                        # 修复“OCR 检测框调节”对文本型 PDF 无效的死配置）
-                        # cp_person_name: rule_override 优先（人名子串不含称谓前缀，
-                        # 内容反查 classify 会误落到"智能识别"）
-                        for x, y, w, h, found_str, rule_override in hit_boxes:
-                            if self.box_adjust_ratio:
-                                x, y, w, h = apply_box_adjust_to_hit(x, y, w, h, self.box_adjust_ratio)
-                            rects.append({'rect': QRectF(x, y, w, h),
-                                          'replace_text': '',
-                                          'rule': rule_override or self._classify_rule(found_str)})
-
-                    if not image_clip_rects and not page_text.strip() and page.get_contents():
-                        image_clip_rects = [(page.rect.x0, page.rect.y0, page.rect.x1, page.rect.y1)]
-
-                    text_hit_count = len(rects) + len(literal_hits)
-                    image_hit_count = 0
-                    if image_clip_rects:
-                        # v37.7.9 cp37 F19-B: 过滤低置信度 OCR 行
-                        # 原代码直接传 ocr_engine.recognize,无置信度过滤
-                        # 现在读取真实 confidence 后,过滤 < MIN_OCR_CONFIDENCE 的噪声行
-                        # 避免低质量 OCR 行进入 _calculate_from_line 产生错误 sub_rect
-                        MIN_OCR_CONFIDENCE = 0.5
-
-                        def _filtered_recognize(scan_img):
-                            results = ocr_engine.recognize(scan_img)
-                            return [r for r in results
-                                    if getattr(r, 'confidence', 0.9) >= MIN_OCR_CONFIDENCE]
-
-                        image_hit_rects = collect_image_block_ocr_hits(
-                            page,
-                            all_patterns,
-                            SCAN_SCALE,
-                            recognize_fn=_filtered_recognize,
-                            calculate_rect_fn=lambda box, text, span, scan_img: self.calculate_sub_rect(
-                                box,
-                                text,
-                                span,
-                                img_region=scan_img,
-                            ),
-                            clip_to_page_rect_fn=lambda local_rect, clip_rect: QRectF(
-                                local_rect.x() + clip_rect[0],
-                                local_rect.y() + clip_rect[1],
-                                local_rect.width(),
-                                local_rect.height(),
-                            ),
-                            preprocess_fn=self.preprocess_image if self.use_enhance else None,
-                            page_dict=page_dict,
-                            image_clip_rects=image_clip_rects,
-                            # v37.7.18 cp53: 限制整块覆盖面积
-                            # 原因：当 clip_rect 是整页（扫描件兜底）时，OCR 失败会生成
-                            #   覆盖整页的大矩形，产生"一大块"遮罩遮挡正常内容
-                            # 修复：超过页面面积 30% 的 clip_rect 不触发整块覆盖
-                            on_block_failure_fn=self._make_block_failure_fn(page.rect)
-                            if self.rules else _unreadable_keyword_image,
-                            is_cancelled_fn=self.isInterruptionRequested,
-                            shared_person_names=self._pn_shared if pn_enabled else None,
-                            # v40.2.3 门控：规则关闭时传 None，行缓存不构建（零开销）
-                            ocr_lines_sink=self._pn_lines_cache.setdefault(i, []) if pn_enabled else None,
-                            calculate_char_rect_fn=lambda box, text, span, img, chars: self.calculate_sub_rect(
-                                box, text, span, img_region=img, chars=chars) if chars else None,
-                            ocr_char_lines_sink=self._pn_char_lines_cache.setdefault(i, [])
-                            if pn_enabled and getattr(ocr_engine, 'enable_char_boxes', False) else None,
-                            keyword_patterns=self.keyword_patterns,
-                        )
-                        # v37.7.13 cp43: image_hit_rects 现为 [(rect, matched_text, rule_override)]
-                        # cp_person_name: rule_override 优先（同文本层路径）
-                        for rect_q, matched_text, rule_override in image_hit_rects:
-                            if rule_override == KEYWORD_RULE:
-                                literal_hits.append({'rect': rect_q,
-                                                     'replace_text': self._lookup_replace(matched_text),
-                                                     'rule': self._classify_rule(matched_text)})
-                            else:
-                                rects.append({'rect': rect_q, 'replace_text': '',
-                                              'rule': rule_override or self._classify_rule(matched_text)})
-                        image_hit_count = len(image_hit_rects)
-                        # Character cache is experimental and bounded. Large
-                        # dossiers keep the established line-only backfill.
-                        char_lines = self._pn_char_lines_cache.get(i, [])
-                        char_count = sum(len(line[3]) for line in char_lines)
-                        if self._pn_char_count + char_count <= 20000:
-                            self._pn_char_count += char_count
-                        else:
-                            self._pn_char_lines_cache[i] = [(c, b, t, []) for c, b, t, _ in char_lines]
-
-                    if image_clip_rects or text_hit_count:
-                        logger.info("[OCR] 页面 %s: 文本命中 %s, 图片块 %s, 图片OCR命中 %s",
-                                    i, text_hit_count,
-                                    len(image_clip_rects), image_hit_count)
-
-                    # v37.5.0/cp60: 印章 + 签名手印检测（共用整页渲染）
-                    seal_on = self.seal_detection_enabled and "__SEAL_DETECTION__" in self.rules
-                    sig_on = self.signature_detection_enabled and "__SIGNATURE_DETECTION__" in self.rules
-                    if seal_on or sig_on:
-                        try:
-                            # v40.1.4（性能）：samples 直读替代 PNG 编码+解码往返（每页省约 31ms）
-                            pix = page.get_pixmap(matrix=fitz.Matrix(SCAN_SCALE, SCAN_SCALE), alpha=False)
-                            img_np = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
-                                pix.height, pix.width, pix.n)[:, :, :3][:, :, ::-1].copy()
-                            # v37.7.18 cp51/cp52: 必须用原始彩色图 + 补偿 page_origin
-                            page_origin = (page.rect.x0, page.rect.y0)
-                            if seal_on:
-                                seal_rects = self._detect_seals(
-                                    img_np, SCAN_SCALE,
-                                    ocr_engine=ocr_engine,
-                                    page_origin=page_origin,
-                                )
-                                for seal_rect in seal_rects:
-                                    rects.append({'rect': seal_rect, 'replace_text': '', 'rule': '印章'})
-                                if seal_rects:
-                                    logger.info("[Seal Detection] 页面 %s 检测到 %s 个印章 (page_origin=%s)",
-                                                i, len(seal_rects), page_origin)
-                            if sig_on:
-                                sig_rects = self._detect_signatures(
-                                    img_np, SCAN_SCALE, page_origin=page_origin,
-                                )
-                                for sig_rect in sig_rects:
-                                    rects.append({'rect': sig_rect, 'replace_text': '', 'rule': '签名手印'})
-                                if sig_rects:
-                                    logger.info("[Signature Detection] 页面 %s 检测到 %s 个签名手印区域",
-                                                i, len(sig_rects))
-                        except Exception as e:
-                            # P2 安全：仅记异常类型，详情降 DEBUG（避免 {e} 含命中 PII 落盘）
-                            logger.error("[Seal/Signature Detection] 页面 %s 检测失败: %s",
-                                         i, type(e).__name__)
-                            logger.debug("[Seal/Signature Detection] 详情", exc_info=True)
-
-                    # P2 跨源去重：文本层 / 图块 OCR / 印章 / 签名 可能命中同一区域，
-                    # 合并后按 IoU>=0.5 抑制重复，避免重叠遮罩与报告计数虚高。
-                    rects = literal_hits + rects
-                    if len(rects) > 1:
-                        rects = dedup_page_rects(rects)
-
-                    # 逐页发送结果
-                    self.page_result_signal.emit(i, rects)
-                    # v40.2.3: 缓存首次结果供收尾回填合并（覆盖式消费需带全量重发）
-                    self._pn_first_rects[i] = rects
-
-                    # 背压控制
-                    current_progress = int((i+1)/total * 100)
-                    current_time = time.time()
-                    if current_time - last_emit_time > PROGRESS_UPDATE_INTERVAL or i == total - 1:
-                        self.progress_signal.emit(current_progress)
-                        last_emit_time = current_time
-
+                try:
+                    rects = self._scan_page(doc, i)
+                except Exception as error:
+                    logger.warning("[OCR] 第 %d 页 %s", i + 1, type(error).__name__)
+                    self._progress.issue(i, "页面读取或定位失败")
+                    rects = []
                 if self.isInterruptionRequested():
+                    stopped = True
+                    self._progress.issue(i, "检查中途停止")
+                if i in self._progress.issues:
+                    self.page_issue_signal.emit(i, list(self._progress.issues[i]))
+                else:
+                    self._progress.completed.add(i)
+                self.page_result_signal.emit(i, rects)
+                self._pn_first_rects[i] = rects
+                if stopped:
                     break
-
-                # 批次间垃圾回收
-                if batch_end < total:
+                now = time.monotonic()
+                if now - last_emit_time > PROGRESS_UPDATE_INTERVAL or i == total - 1:
+                    self.progress_signal.emit(int((i + 1) / total * 100))
+                    last_emit_time = now
+                if (i + 1) % 10 == 0 and i + 1 < total:
                     gc.collect()
 
-            # v40.2.3: 扫描收尾回填——人名/机构名可能在后面的页才首次锚定发现，
-            # 早期页（签名行等无锚点出现处）用最终人名集补匹配后整页重发
-            try:
-                self._pn_backfill(doc)
-            except Exception:
-                logger.debug("[cp_person_name] 回填失败", exc_info=True)
-
+            if not stopped and not self.isInterruptionRequested():
+                try:
+                    self._pn_backfill(doc)
+                except Exception:
+                    for pno in self._pn_first_rects:
+                        self._progress.issue(pno, "称谓人名回查未完成")
+                    logger.debug("[cp_person_name] 回填失败", exc_info=True)
         except Exception as e:
-            error_msg = f"OCR 处理错误: {type(e).__name__}: {e}"
-            # P2 安全：ERROR 仅记异常类型（{e} 可能含命中 PII），完整 traceback 降 DEBUG
+            error_msg = error_msg or f"OCR 处理错误: {type(e).__name__}"
             logger.error("[OCR ERROR] %s", type(e).__name__)
             logger.debug("[OCR ERROR] 详情", exc_info=True)
         finally:
-            if doc:
-                doc.close()
-
-        # 资源清理后发送信号
-        if error_msg:
-            self.error_signal.emit(error_msg)
-        self.finished_signal.emit({})
+            if doc is not None:
+                try:
+                    doc.close()
+                except Exception:
+                    error_msg = "关闭扫描副本时发生错误，请复核。"
+            if error_msg:
+                self.error_signal.emit(error_msg)
+            self.finished_signal.emit(self._progress.finish(
+                stopped or self.isInterruptionRequested(), error_msg))
 
     def _pn_backfill(self, doc):
         """v40.2.3: 扫描收尾回填——用最终人名/机构名集对早期页补匹配。

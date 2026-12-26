@@ -75,8 +75,8 @@ class ReviewMixin:
         self.review_dock.setVisible(not self.review_dock.isVisible())
 
     def review_busy(self):
-        worker = getattr(self, "active_worker", None)
-        return worker is not None and worker.isRunning()
+        from privacyguard.utils.scan_state import document_busy
+        return document_busy(self)
 
     def refresh_review(self):
         if not hasattr(self, "review_panel"):
@@ -328,6 +328,7 @@ class ReviewMixin:
         self._inspection_fingerprint = fingerprint
         self._inspection_status = "正在补查当前页，只生成候选，不自动遮罩。"
         self.active_worker = worker
+        self._refresh_undo_redo_buttons()
         self.active_task_type = "inspection"
         self.btn_scan.setEnabled(False)
         self.btn_cancel_scan.setVisible(True)
@@ -355,6 +356,7 @@ class ReviewMixin:
         if self.sender() is not self.active_worker:
             return
         self.active_worker = None
+        self._refresh_undo_redo_buttons()
         self.active_task_type = None
         self.btn_scan.setEnabled(True)
         self.btn_cancel_scan.hide()

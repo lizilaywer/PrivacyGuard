@@ -155,6 +155,7 @@
     "theme": "auto",
     "animation_enabled": true,
     "show_tips": true,
+    "scan_preferences": {"rule_names": ["身份证号", "手机号码"], "enhance": false},
     "pdf_navigation": {
       "pinch": "balanced",
       "wheel": "balanced",

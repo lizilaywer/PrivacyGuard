@@ -238,6 +238,7 @@ DEFAULT_CONFIG = {
         "theme": "auto",
         "animation_enabled": True,
         "show_tips": True,
+        "scan_preferences": {"rule_names": ["身份证号", "手机号码"], "enhance": False},
         "pdf_navigation": {"pinch": "balanced", "wheel": "balanced", "edge": "guarded"}
     },
     "advanced": {
@@ -307,21 +308,8 @@ class ConfigManager:
     def _load_config(self) -> None:
         """加载配置文件，合并默认配置和用户配置"""
         with self._lock:
-            # 从默认配置开始
-            self._config = self._deep_copy(DEFAULT_CONFIG)
-
-            # 如果配置文件存在，加载并合并
-            if os.path.exists(self._config_path):
-                try:
-                    with open(self._config_path, 'r', encoding='utf-8') as f:
-                        user_config = json.load(f)
-                    self._merge_config(self._config, user_config)
-                except json.JSONDecodeError as e:
-                    logger.warning("[ConfigManager] 配置文件格式错误: %s", e)
-                    logger.warning("[ConfigManager] 使用默认配置")
-                except Exception as e:
-                    logger.warning("[ConfigManager] 加载配置文件失败: %s", e)
-                    logger.warning("[ConfigManager] 使用默认配置")
+            from .config_recovery import read_settings
+            self._config = read_settings(self, DEFAULT_CONFIG)
 
     def _deep_copy(self, obj: Any) -> Any:
         """深拷贝对象"""
@@ -396,8 +384,8 @@ class ConfigManager:
             old_value = self.get(path)
             try:
                 self._set_nested_value(self._config, path, value)
-                if persist:
-                    self._save_config()
+                if persist and not self._save_config():
+                    return False
                 # 触发回调
                 self._notify_change(path, old_value, value)
                 return True
@@ -408,29 +396,10 @@ class ConfigManager:
     def _save_config(self) -> bool:
         """保存配置到文件（原子写入：先写临时文件再 os.replace，防止崩溃导致配置损坏）"""
         try:
-            # 确保目录存在
-            config_dir = os.path.dirname(self._config_path)
-            if config_dir and not os.path.exists(config_dir):
-                os.makedirs(config_dir, exist_ok=True)
-
-            # 原子写入：写临时文件 → os.replace 覆盖目标
-            import tempfile as _tf
-            fd, tmp_path = _tf.mkstemp(
-                dir=config_dir or '.', suffix=".tmp", prefix="pg_config_")
-            try:
-                with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                    json.dump(self._config, f, ensure_ascii=False, indent=2)
-                os.replace(tmp_path, self._config_path)
-            except Exception:
-                # 写入或替换失败：清理临时文件
-                try:
-                    os.unlink(tmp_path)
-                except OSError:
-                    pass
-                raise
-            return True
-        except Exception as e:
-            logger.warning("[ConfigManager] 保存配置文件失败: %s", e)
+            from .config_recovery import save_settings_file
+            return save_settings_file(self)
+        except (OSError, TypeError, ValueError) as error:
+            logger.warning("[ConfigManager] 保存配置文件失败: %s", type(error).__name__)
             return False
 
     def save(self) -> bool:

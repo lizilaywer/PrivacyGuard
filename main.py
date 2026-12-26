@@ -37,6 +37,10 @@ from privacyguard.utils.app_paths import default_config_path, resource_root
 from privacyguard.utils.license_notice import COPYRIGHT_HOLDER, COPYRIGHT_YEAR, NOTICE_URL
 from privacyguard.utils.document_source import SourceRevision
 from privacyguard.utils.export_transaction import ExportValidationError
+from privacyguard.utils.scan_state import (
+    accept_pdf_result, advance_generation, cancelled, document_busy, incomplete_message, sync_bookmarks,
+)
+from privacyguard.utils.literal_keywords import configured_keywords
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
 from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的默认值来源
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
@@ -95,7 +99,7 @@ def read_app_version():
 # （tests/unit/test_config_alignment.py 在升级路径上失败，并卡住打包门禁——CI 是干净
 # 检出，测不到）。参照 cp135 _ensure_preset_rule 的惯例：加载时只补缺失、不覆盖用户
 # 已有值；仅写内存，用户保存设置时自然落盘。以后新增嵌套配置键，登记到这里。
-_CONFIG_BACKFILL_KEYS = ("ui.pdf_navigation",)
+_CONFIG_BACKFILL_KEYS = ("ui.pdf_navigation", "ui.scan_preferences")
 
 
 def _default_for(dotted_key):
@@ -137,19 +141,15 @@ class SimpleConfig:
 
     def __init__(self, config_path=None):
         self._config = {}
-        self._config_path = config_path if config_path is not None else default_config_path()
+        self._config_path = os.fspath(config_path) if config_path is not None else default_config_path()
         self._load_config()
 
     def _load_config(self):
         """加载配置文件（缺失时先从仓库模板初始化）"""
-        try:
-            if not os.path.exists(self._config_path):
-                self._init_from_template()
-            if os.path.exists(self._config_path):
-                with open(self._config_path, 'r', encoding='utf-8') as f:
-                    self._config = json.load(f)
-        except (OSError, IOError, json.JSONDecodeError) as e:
-            logger.error("[配置系统] 加载配置失败: %s", e)
+        from privacyguard.utils.config_recovery import read_settings
+        if not os.path.exists(self._config_path):
+            self._init_from_template()
+        self._config = read_settings(self, DEFAULT_CONFIG)
         self._backfill_missing_keys()
 
     def _backfill_missing_keys(self):
@@ -183,20 +183,11 @@ class SimpleConfig:
         安全审计 v40.1.4：config.json 含 custom_keyword_rules（用户要抹掉的
         当事人姓名/案号等明文），收紧为 0600；tmp+replace 防写半截损坏。
         """
-        tmp = self._config_path + ".tmp"
+        from privacyguard.utils.config_recovery import save_settings_file
         try:
-            os.makedirs(os.path.dirname(os.path.abspath(self._config_path)), mode=0o700, exist_ok=True)
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                json.dump(self._config, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, self._config_path)
-            return True
-        except (OSError, IOError, TypeError) as e:
-            logger.error("[配置系统] 保存配置失败: %s", e)
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+            return save_settings_file(self)
+        except (OSError, TypeError, ValueError) as error:
+            logger.error("[配置系统] 保存配置失败: %s", type(error).__name__)
             return False
 
     def get(self, key, default=None):
@@ -231,8 +222,9 @@ class SimpleConfig:
         config[keys[-1]] = value
 
         # 保存到文件
-        if persist:
-            self.save()
+        if persist and not getattr(self, "recovery_notice", ""):
+            return self.save()
+        return True
 
     def get_redaction_rules(self):
         """获取脱敏规则"""
@@ -928,8 +920,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.toolbar_density_mode = "wide"
         self._bound_window_handle = None
         self._button_density_metrics = {}
-        self.active_rules = [DEFAULT_RULES.get("身份证号", ""), DEFAULT_RULES.get("手机号码", "")]
-        self.use_enhance = False
+        prefs = config.get("ui.scan_preferences") if config else _default_for("ui.scan_preferences")
+        self.active_rules = [DEFAULT_RULES[n] for n in prefs["rule_names"] if DEFAULT_RULES.get(n)]
+        self.use_enhance = prefs["enhance"]
         self.current_color = QColor(0, 0, 0)
         self.dual_view = False
         # cp72: 文档加密密码（仅会话级，不持久化），导出时生效
@@ -1477,6 +1470,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         - 文件选择窗口内容不显示
         """
         self._reset_pdf_navigation()
+        advance_generation(self)
+        self._scan_issues = {}
+        self._targeted_incomplete = False
+        self._targeted_bookmark_request = None
         active, self.active_worker = self.active_worker, None
         region, self._region_ocr_worker = getattr(self, "_region_ocr_worker", None), None
         search, self._search_worker = self._search_worker, None
@@ -1564,6 +1561,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 logger.warning("[清理] 关闭 PDF 文档时出错: %s", e)
             self.doc = None
 
+        self.temp_manager.release_file(getattr(self, "_image_source", None))
+        self._image_source = None
+        self._image_export_suggestion = ""
         # 4. 重置状态变量
         self.word_doc = None
         self.word_data = {}
@@ -6859,6 +6859,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.render_view()
 
     def open_settings(self):
+        if document_busy(self):
+            self._set_info_bar_message("文档正在处理，请稍候再操作。")
+            return
         # v37.0: 传递配置管理器以支持配置持久化
         # v37.4.0: 移除 OCR 引擎选择，只保留 RapidOCR
 
@@ -7237,7 +7240,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def start_batch_replace(self, file_paths=None):
         """启动 Word 批量替换（支持 .docx + .doc）。"""
-        if self.active_worker is not None and self.active_worker.isRunning():
+        if document_busy(self):
             QMessageBox.warning(self, "提示", "当前有任务正在执行，请稍候。")
             return
 
@@ -8025,11 +8028,10 @@ sudo dnf install antiword
                 image_paths = dlg.get_ordered_paths()
                 self.image_merge_total_images = len(image_paths)
 
-            # 2. 生成输出路径（在第一张图片所在目录）
+            # 2. 仅建议另存位置，绝不自动向原图目录写入合并副本。
             base_dir = os.path.dirname(image_paths[0])
-            timestamp = time.strftime("%Y%m%d_%H%M%S")
-            output_filename = f"merged_{timestamp}.pdf"
-            final_path = os.path.join(base_dir, output_filename)
+            stem = Path(image_paths[0]).stem if len(image_paths) == 1 else "合并图片"
+            final_path = os.path.join(base_dir, stem + "_脱敏.pdf")
 
             # 3. 创建临时文件
             temp_pdf = self.temp_manager.create_temp_file(suffix='.pdf')
@@ -8042,7 +8044,9 @@ sudo dnf install antiword
             self.merge_worker.progress_signal.connect(self.progress.setValue)
             self.merge_worker.finished_signal.connect(
                 lambda p, g=_merge_gen: self._on_merge_finished(p, final_path, g))
-            self.merge_worker.error_signal.connect(self._on_merge_error)
+            self.merge_worker.error_signal.connect(
+                lambda msg, g=_merge_gen: self._on_merge_error(msg)
+                if g == self._merge_generation else None)
             self.merge_worker.start()
 
             self._set_info_bar_message(f"正在合并 {len(image_paths)} 张图片...")
@@ -8074,13 +8078,11 @@ sudo dnf install antiword
                 self._set_info_bar_message("已取消图片合并")
                 self._sync_ui_mode()
                 return
-            # 将临时文件移动到最终位置
-            shutil.move(temp_pdf, final_path)
-            self._set_info_bar_message(f"✓ 合并完成: {final_path}")
             self.image_merge_in_progress = False
-
-            # 自动打开生成的PDF
-            self._open_pdf_file(final_path)
+            self._image_source = temp_pdf
+            self._image_export_suggestion = final_path
+            self._open_pdf_file(temp_pdf)
+            self._set_info_bar_message("图片已在临时工作区打开。请用“保存”导出 PDF。")
 
         except (IOError, OSError, ValueError) as e:
             self.image_merge_in_progress = False
@@ -8262,8 +8264,8 @@ sudo dnf install antiword
         if not keyword:
             self.lbl_search_status.setText("请输入搜索文字")
             return
-        if self._search_worker is not None and self._search_worker.isRunning():
-            QMessageBox.information(self, "提示", "搜索进行中，请先取消或等待完成")
+        if document_busy(self):
+            QMessageBox.information(self, "提示", "文档正在处理，请先取消或等待完成")
             return
         self.search_results_list.clear()
 
@@ -8292,6 +8294,7 @@ sudo dnf install antiword
         self._search_hit_count = 0
         worker = DocSearchWorker(pdf_bytes, keyword, self._search_ocr_cache, parent=self, normalize=self.search_normalize.isChecked())
         self._search_worker = worker
+        self._refresh_undo_redo_buttons()
         for signal, slot in (
             (worker.progress_signal, self._on_search_progress),
             (worker.hit_signal, self._on_search_hit),
@@ -8327,11 +8330,13 @@ sudo dnf install antiword
         else:
             self.lbl_search_status.setText(f"找到 {total_hits} 处" if total_hits else "未找到匹配内容")
         self._search_worker = None
+        self._refresh_undo_redo_buttons()
 
     def _on_search_error(self, msg):
         self.btn_search_cancel.hide()
         self.lbl_search_status.setText(f"搜索出错：{msg}")
         self._search_worker = None
+        self._refresh_undo_redo_buttons()
 
     def _append_search_result(self, payload, before, kw_text, after, loc_text):
         """cp81: 向结果列表追加一行：黄色高亮片段 + 底部页码/位置小字。"""
@@ -8480,6 +8485,8 @@ sudo dnf install antiword
         """
         if self._restoring_snapshot or self.doc is None:
             return
+        if structural:
+            advance_generation(self)
         snap = self._build_undo_snapshot(structural)
         push_undo_snapshot(self._undo_stack, snap, self._UNDO_MAX)
         self._redo_stack.clear()
@@ -8576,6 +8583,7 @@ sudo dnf install antiword
         """cp83: 恢复到指定快照（页面结构+遮罩+当前页）。"""
         if not snap:
             return
+        advance_generation(self)
         self._restoring_snapshot = True
         structure_changed = False
         try:
@@ -8664,6 +8672,9 @@ sudo dnf install antiword
             pass
 
     def undo(self):
+        if document_busy(self):
+            self._set_info_bar_message("文档正在处理，请稍候再操作。")
+            return
         if getattr(self, "word_doc", None) is not None:
             return self.word_review_undo()
         """cp83: 撤销上一步。栈顶为当前状态，弹出后恢复上一个。"""
@@ -8678,6 +8689,9 @@ sudo dnf install antiword
         self._set_info_bar_message("↶ 已撤销上一步")
 
     def redo(self):
+        if document_busy(self):
+            self._set_info_bar_message("文档正在处理，请稍候再操作。")
+            return
         if getattr(self, "word_doc", None) is not None:
             return self.word_review_undo(redo=True)
         """cp83: 恢复到上一步（重做）。"""
@@ -8700,7 +8714,7 @@ sudo dnf install antiword
         临时脱敏规则也一并清除——重新从 doc 读取原始 TOC 刷新面板，
         行为与"重新打开文档"完全一致。
         """
-        if self.doc is None or not self._undo_stack:
+        if document_busy(self) or self.doc is None or not self._undo_stack:
             return
         # 弹出确认对话框（重置不可通过 redo 找回）
         reply = QMessageBox.question(
@@ -8760,6 +8774,11 @@ sudo dnf install antiword
         self._set_info_bar_message("↺ 已重置到初始状态")
 
     def _refresh_undo_redo_buttons(self):
+        if document_busy(self):
+            for name in ("btn_undo", "btn_redo", "btn_reset"):
+                if hasattr(self, name):
+                    getattr(self, name).setEnabled(False)
+            return
         if getattr(self, "word_doc", None) is not None:
             self.refresh_word_review_buttons()
             return
@@ -8780,7 +8799,8 @@ sudo dnf install antiword
         v40.1.4（性能 #8）：pdf_bytes 可由调用方传入（_capture_undo_state 刚算出
         的快照字节流直接复用），避免同一变更做两次 doc.tobytes() 全档序列化。
         """
-        if self.doc is None or not self.file_path or self.doc_type != 'pdf':
+        if (self.doc is None or not self.file_path or self.doc_type != 'pdf'
+                or getattr(self, "_image_source", None) == self.file_path):
             return
         try:
             if pdf_bytes is None and self._draft_pdf_bytes_pending and not self.doc.is_closed:
@@ -8877,23 +8897,17 @@ sudo dnf install antiword
     def _app_log_files(self):
         """cp90: 应用日志文件列表（logs/*.log）。"""
         log_dir = str(_resolve_log_dir())
-        out = []
-        try:
-            for name in os.listdir(log_dir):
-                if name.endswith(".log"):
-                    out.append(os.path.join(log_dir, name))
-        except OSError:
-            pass
-        return out, log_dir
+        from privacyguard.utils.logger import log_paths
+        return log_paths(log_dir), log_dir
 
     def _open_trace_clean_dialog(self, parent_dialog=None):
         """cp90: 装配痕迹数据源与白名单并弹出对话框。"""
         from privacyguard.trace_cleaner import collect_trace_items
-        from privacyguard.utils.temp_manager import list_stale_temp_entries, active_temp_entries
+        from privacyguard.utils.temp_manager import list_stale_temp_entries
         import tempfile
         sessions_dir = self._session_store.base_dir
-        # temp：崩溃残留 + 当前活跃追踪（导出完成后可安全清）
-        temp_entries = list(set(list_stale_temp_entries()) | active_temp_entries())
+        # cp90: 只列崩溃残留，正在使用的工作副本不进入可删除清单。
+        temp_entries = list_stale_temp_entries()
         web_dirs = self._webengine_cache_dirs()
         log_files, log_dir = self._app_log_files()
         items = collect_trace_items(sessions_dir=sessions_dir, temp_entries=temp_entries,
@@ -9108,6 +9122,9 @@ sudo dnf install antiword
         """
         if not self.doc:
             return
+        if document_busy(self):
+            self._set_info_bar_message("正在处理文档，请稍候再框选。")
+            return
         # cp133: 提取/截去模式下不应触发脱敏弹窗（右侧 interaction_disabled 已挡，
         # 但网格 canvas 路径仍可能触发，与"提取只提取不脱敏"语义冲突）
         if getattr(self, "_extract_active", False) or getattr(self, "_crop_active", False):
@@ -9140,9 +9157,11 @@ sudo dnf install antiword
             self._set_info_bar_message("🔍 正在识别框选区域文字…")
             worker = _RegionOCRWorker(payload, parent=self)
             self._region_ocr_worker = worker
+            self._refresh_undo_redo_buttons()
 
             def complete(text=""):
                 self._region_ocr_worker = None
+                self._refresh_undo_redo_buttons()
                 self._clear_info_bar_message()
                 self._continue_manual_region_prompt(target, rect, text)
 
@@ -9239,7 +9258,7 @@ sudo dnf install antiword
         复用 OCRWorker 管线（文字层秒搜 + 扫描页逐页 OCR），但命中结果进
         manual 列表（可右键单个撤销），不覆盖已有的智能扫描 OCR 结果。
         """
-        if self.active_worker is not None and self.active_worker.isRunning():
+        if document_busy(self):
             QMessageBox.warning(self, "提示", "正在处理其他任务，请稍候再使用全文遮罩。")
             return
         if self._source_revision is not None:
@@ -9267,7 +9286,8 @@ sudo dnf install antiword
         keyword_rules = build_targeted_keyword_rules(terms, replace_text)
         # cp_bookmark: 若开启"支持搜索识别书签栏"，把识别词同步应用到书签标题
         # （与全文遮罩语义对称：页面正文遮罩 + 书签标题替换/删除）
-        self.apply_targeted_terms_to_bookmarks(terms, replace_text)
+        self._targeted_bookmark_request = (list(terms), replace_text)
+        self._scan_issues = {}
         self.worker = OCRWorker(self.file_path, [], self.use_enhance, "",
                                 self.scan_level, self.offset_x, self.offset_w,
                                 custom_keyword_rules=keyword_rules,
@@ -9278,8 +9298,10 @@ sudo dnf install antiword
                                 pdf_bytes=self.doc.tobytes() if self._pdf_modified else None,
                                 parent=self)
         self.active_worker = self.worker
+        self._refresh_undo_redo_buttons()
         for signal, slot in (
             (self.worker.progress_signal, self.progress.setValue),
+            (self.worker.page_issue_signal, self._scan_issues.__setitem__),
             (self.worker.page_result_signal, self._on_targeted_page_result),
             (self.worker.error_signal, self._on_ocr_error),
             (self.worker.finished_signal, self._on_targeted_scan_finished),
@@ -9319,9 +9341,19 @@ sudo dnf install antiword
         self.progress.setValue(0)
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
-        self._capture_undo_state()  # cp83: 全文遮罩完成后快照
         count = getattr(self, "_targeted_hit_count", 0)
-        was_cancelled = self.active_worker is not None and self.active_worker.isInterruptionRequested()
+        message = accept_pdf_result(self, _result, targeted=True)
+        was_cancelled = cancelled(self, _result)
+        if not message and not was_cancelled:
+            try:
+                sync_bookmarks(self, targeted=True)
+            except Exception:
+                self._on_ocr_error("书签更新失败，请核对书签。")
+        self._targeted_bookmark_request = None
+        self._capture_undo_state()  # cp83: 全文遮罩完成后快照
+        if message and not was_cancelled:
+            QMessageBox.warning(self, "全文查找未完成", message)
+            return
         if was_cancelled:
             self._set_info_bar_message("⏹️ 扫描停止")
             # cp66: 后连接的 _on_worker_finished 会覆盖信息栏文案，
@@ -9393,10 +9425,14 @@ sudo dnf install antiword
     def start_ocr(self):
         """智能扫描 - 支持 PDF 和 Word（v37.0.5: 增强错误处理）"""
         # 线程安全检查：防止重复启动
-        if self.active_worker is not None:
-            if self.active_worker.isRunning():
-                QMessageBox.warning(self, "提示", "正在处理中，请稍候...")
-                return
+        if document_busy(self):
+            QMessageBox.warning(self, "提示", "正在处理中，请稍候...")
+            return
+        if not self.doc and not self.word_doc:
+            return
+        if not any(self.active_rules) and not configured_keywords(self.custom_keywords, self.custom_keyword_rules):
+            QMessageBox.information(self, "尚未选择规则", "请先在设置中勾选要查找的内容，或添加自定义关键词。已有遮罩保持不变。")
+            return
         if self._source_revision is not None:
             try:
                 self._source_revision.verify()
@@ -9427,6 +9463,7 @@ sudo dnf install antiword
                 logger.debug("[OCR] active_rules: %s", self.active_rules)
                 logger.debug("[OCR] 印章检测启用: %s, 签名手印检测启用: %s", seal_detection_enabled, signature_detection_enabled)
             self._ocr_processed_pages = set()
+            self._scan_issues = {}
             # v37.4.0: 只使用 RapidOCR，移除 use_char_level_ocr 参数
             self.worker = OCRWorker(self.file_path, self.active_rules, self.use_enhance, self.custom_keywords,
                                     self.scan_level, self.offset_x, self.offset_w,
@@ -9440,8 +9477,10 @@ sudo dnf install antiword
                                     pdf_bytes=self.doc.tobytes() if self._pdf_modified else None,
                                     parent=self)
             self.active_worker = self.worker  # 追踪线程
+            self._refresh_undo_redo_buttons()
             for signal, slot in (
                 (self.worker.progress_signal, self.progress.setValue),
+                (self.worker.page_issue_signal, self._scan_issues.__setitem__),
                 (self.worker.page_result_signal, self._on_ocr_page_result),
                 (self.worker.error_signal, self._on_ocr_error),
                 (self.worker.finished_signal, self._on_ocr_finished_safe),
@@ -9449,22 +9488,13 @@ sudo dnf install antiword
             ):
                 connect_current_worker(self, "active_worker", self.worker, signal, slot)
             self.worker.start()
-            # v40.1.4（用户反馈·实时）：点击"智能脱敏"即时刷新书签脱敏预览——
-            # 书签标题的脱敏规则此刻已确定（高级设置关键词），不等整个扫描跑完
-            # 才变化；与全文遮罩的即时应用语义一致。取消扫描同样保留（与页面
-            # 遮罩"已保留部分结果"语义对称）。
-            if getattr(self, "bookmark_redact_enabled", False):
-                self._bookmark_redact_applied = True
-                try:
-                    self.refresh_bookmark_preview()
-                except Exception as e:
-                    logger.warning("[书签] 扫描开始时刷新预览失败: %s", type(e).__name__)
-        # Word 处理
+            # cp_bookmark: 只在扫描确认完成后更新书签。
         elif self.word_doc:
             self.worker = WordWorker(self.word_doc, self.word_data, self.active_rules,
                                      self.custom_keywords, self.replacement_text, parent=self,
                                      custom_keyword_rules=self.custom_keyword_rules)
             self.active_worker = self.worker  # 追踪线程
+            self._refresh_undo_redo_buttons()
             for signal, slot in (
                 (self.worker.progress_signal, self.progress.setValue),
                 (self.worker.finished_signal, self.word_scan_finished),
@@ -9475,7 +9505,8 @@ sudo dnf install antiword
 
     def cancel_ocr_scan(self):
         """取消智能脱敏扫描（v36.3）"""
-        if self.active_worker and self.active_worker.isRunning():
+        worker = self.active_worker
+        if worker and worker.isRunning():
             if self.active_task_type == "batch_replace":
                 title = "确认停止"
                 text = "确定要停止批量替换吗？\n已完成的文件会被保留。"
@@ -9490,14 +9521,15 @@ sudo dnf install antiword
                 QMessageBox.StandardButton.No
             )
 
-            if reply == QMessageBox.StandardButton.Yes:
+            if (reply == QMessageBox.StandardButton.Yes and self.active_worker is worker
+                    and not sip.isdeleted(worker) and worker.isRunning()):
                 if self.active_task_type == "batch_replace":
                     self._set_info_bar_message("⏹️ 正在停止批量替换...")
                     self._append_batch_log("收到停止指令，正在安全结束批量任务。", "warning")
                 else:
                     self._set_info_bar_message("⏹️ 正在停止扫描...")
                 self.btn_cancel_scan.setEnabled(False)  # 防止重复点击
-                self.active_worker.requestInterruption()  # 请求中断
+                worker.requestInterruption()  # 请求中断
                 if self.active_task_type == "batch_replace" and hasattr(self, "batch_worker") and self.batch_worker:
                     self.batch_worker.provide_error_decision("stop")
                 # Worker会在完成后通过finished_signal通知主线程
@@ -9524,7 +9556,7 @@ sudo dnf install antiword
             else:
                 finished_worker.deleteLater()
 
-        was_cancelled = self.active_worker and self.active_worker.isInterruptionRequested()
+        was_cancelled = cancelled(self, _result)
         word_incomplete = bool(self.word_doc and getattr(self, '_word_scan_meta', None)
                                and self._word_scan_meta.get('was_cancelled'))
         self.active_worker = None
@@ -9535,6 +9567,7 @@ sudo dnf install antiword
             self.progress_shell.hide()
         self.btn_cancel_scan.setEnabled(True)
         self._sync_ui_mode()
+        self._refresh_undo_redo_buttons()
 
         if word_incomplete:
             self._set_info_bar_message("⚠️ Word 扫描未完整完成，请复核后再导出")
@@ -9545,19 +9578,11 @@ sudo dnf install antiword
                 self._set_info_bar_message("⏹️ 扫描停止")
             else:
                 self._set_info_bar_message("⏹️ 扫描已取消，已保留部分结果")
+        elif incomplete_message(_result):
+            self._set_info_bar_message("⚠️ 有页面未完成检查，请复核后再导出")
         elif not getattr(self, '_pending_error_msg', None):
             self._set_info_bar_message("✅ 扫描完成！")
-            # v40.1.4（用户反馈 #1）：书签脱敏跟随"智能脱敏"动作生效——
-            # 开关开启时扫描完成刷新书签预览；仅改设置不再自动应用（可经重置还原）
-            if getattr(self, "bookmark_redact_enabled", False) and self.doc is not None:
-                self._bookmark_redact_applied = True  # 动作驱动：面板未开过也置位
-                try:
-                    self.refresh_bookmark_preview()
-                    self._enable_export_for_bookmark_redaction()
-                except Exception as e:
-                    logger.warning("[书签] 扫描后刷新预览失败: %s", type(e).__name__)
 
-        # v37.0.6: 线程清理完成后，延迟显示错误对话框（非阻塞）
         if hasattr(self, '_pending_error_msg') and self._pending_error_msg:
             error_msg = self._pending_error_msg
             self._pending_error_msg = None
@@ -9595,7 +9620,10 @@ sudo dnf install antiword
         节流刷新当前可见页 canvas 让遮罩实时显示，节约资源（不重画 pix 图）。
         """
         if page_num in self.page_data:
-            self._ocr_processed_pages.add(page_num)
+            if page_num in getattr(self, "_scan_issues", {}):
+                rects = list(self.page_data[page_num]["ocr"]) + rects
+            else:
+                self._ocr_processed_pages.add(page_num)
             # 去重：移除重复或高度重叠的矩形
             deduped = deduplicate_rects(rects)
             if self.page_data[page_num].get("_review"):
@@ -9646,10 +9674,10 @@ sudo dnf install antiword
             canvas.update()
             self._ocr_live_refresh_ts = now
 
-    def _on_ocr_finished_safe(self, _):
+    def _on_ocr_finished_safe(self, result):
         """v36.4: 线程安全 - OCR 完成处理（在主线程执行）
 
-        参数 _ 是空字典，保留以兼容信号签名
+        只以后台报告的实际覆盖页为准。
         """
         self.render_view()
         self.progress.setValue(0)
@@ -9657,9 +9685,18 @@ sudo dnf install antiword
             return
 
         # 统计已扫描的页面
-        scanned_pages = len(self._ocr_processed_pages) if self._ocr_processed_pages else 0
+        message = accept_pdf_result(self, result)
+        scanned_pages = len(self._ocr_processed_pages)
         total_pages = len(self.page_data)
-        was_cancelled = self.active_worker is not None and self.active_worker.isInterruptionRequested()
+        was_cancelled = cancelled(self, result)
+        if not message and not was_cancelled:
+            try:
+                sync_bookmarks(self)
+            except Exception as exc:
+                logger.warning("[书签] 扫描后刷新预览失败: %s", type(exc).__name__)
+                if hasattr(self, "_on_ocr_error"):
+                    self._on_ocr_error("书签更新失败，请核对书签。")
+                    return
         self._capture_undo_state()  # cp83: 智能扫描完成/取消后快照（部分结果也可撤销）
 
         # 判断是部分结果还是完整结果（以取消状态为准，避免“无命中=已取消”误判）
@@ -9669,6 +9706,8 @@ sudo dnf install antiword
                 "扫描已取消",
                 f"已扫描 {scanned_pages}/{total_pages} 页，\n部分结果已保留，可以继续编辑。"
             )
+        elif message:
+            QMessageBox.warning(self, "扫描未完整完成", message)
         else:
             QMessageBox.information(self, "完成", "智能扫描已完成！")
 
@@ -9757,14 +9796,16 @@ sudo dnf install antiword
             revision = self._source_revision
             app.setStyleSheet(self._get_file_dialog_style())
             try:
-                fname, pdf_filter = QFileDialog.getSaveFileName(self, "保存 PDF", "", "PDF Files (*.pdf);;PDF 更多导出方式 (*.pdf)")
+                fname, pdf_filter = QFileDialog.getSaveFileName(
+                    self, "保存 PDF", getattr(self, "_image_export_suggestion", ""),
+                    "PDF Files (*.pdf);;PDF 更多导出方式 (*.pdf)")
             finally:
                 app.setStyleSheet(original_style)
 
             if fname:
                 if self._source_revision is not revision or revision is None:
                     return
-                if self.active_worker is not None or getattr(self, "_region_ocr_worker", None) is not None:
+                if document_busy(self):
                     QMessageBox.information(self, "请等待识别", "请先完成或停止识别，再导出当前文档。")
                     return
                 # cp114: 加密 PDF 若缺编辑权限，弹窗输入 owner 密码解锁
@@ -9787,13 +9828,13 @@ sudo dnf install antiword
                 # 未扫描页可能仍含未脱敏的敏感信息，必须警告并二次确认，避免“以为脱了其实没脱”。
                 total_pages = len(self.page_data)
                 scanned_pages = len(getattr(self, '_ocr_processed_pages', set()) or set())
-                scan_incomplete = scanned_pages < total_pages
+                scan_incomplete = scanned_pages < total_pages or getattr(self, "_targeted_incomplete", False)
                 if scan_incomplete:
                     reply = QMessageBox.warning(
                         self,
                         "扫描未完成",
                         f"智能扫描仅覆盖 {scanned_pages}/{total_pages} 页，\n"
-                        f"未扫描页面可能仍含未脱敏的敏感信息。\n\n"
+                        f"未完成扫描或全文查找的页面可能仍含敏感信息。\n\n"
                         f"确定仍要保存吗？",
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                         QMessageBox.StandardButton.No
@@ -9806,6 +9847,7 @@ sudo dnf install antiword
                 doc_save = None
                 progress = None
                 self._pdf_export_running = True
+                self._refresh_undo_redo_buttons()
                 try:
                     QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
                     progress = PdfExportProgress(self)
@@ -10063,6 +10105,7 @@ sudo dnf install antiword
                             progress.hide()
                             progress.deleteLater()
                         self._pdf_export_running = False
+                        self._refresh_undo_redo_buttons()
         # Word 保存
         elif self.word_doc:
             app.setStyleSheet(self._get_file_dialog_style())
@@ -10256,4 +10299,6 @@ if __name__ == "__main__":
     
     window = MainWindow()
     window.show()
+    if config.recovery_notice:
+        QMessageBox.warning(window, "请核对扫描设置", config.recovery_notice)
     sys.exit(app.exec())

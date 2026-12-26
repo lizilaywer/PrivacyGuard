@@ -163,7 +163,7 @@ def collect_image_block_ocr_hits(
     hit_rects = []
 
     def _cover_failed_block(clip_rect, reason):
-        logger.warning("[OCR] 图片区域无法检视，保守整块覆盖（%s）: %s", reason, clip_rect)
+        logger.warning("[OCR] 图片区域无法检视，按规则处理（%s）: %s", reason, clip_rect)
         if on_block_failure_fn is None:
             return
         fallback_rect = on_block_failure_fn(clip_rect)
@@ -190,13 +190,13 @@ def collect_image_block_ocr_hits(
         # 灰度动态范围 < 8 的图不可能是正常文档扫描，按 O2 保守脱敏整块覆盖
         # （受调用方 30% 页面面积上限约束，不会大面积误遮）。
         try:
-            if float(clip_img.max()) - float(clip_img.min()) < 8.0:
-                _cover_failed_block(clip_rect, "渲染结果疑似空白（损坏资源）")
-                continue
-        except Exception:
-            pass  # 数值检查失败不阻断主流程
+            contrast = float(clip_img.max()) - float(clip_img.min())
+        except (ValueError, TypeError, AttributeError):
+            contrast = None
+        if contrast is not None and contrast < 8.0:
+            _cover_failed_block(clip_rect, "纯色或对比度过低")
+            continue
 
-        # 预处理失败同样意味着该图片块无法检视，保守整块覆盖而非中断整篇扫描
         try:
             scan_img = preprocess_fn(clip_img) if preprocess_fn else clip_img
         except Exception as exc:

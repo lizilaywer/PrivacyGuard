@@ -433,6 +433,10 @@ class SettingsActionsMixin:
         # v37.0: 保存到配置文件
         if self.config:
             try:
+                self.config.set("ui.scan_preferences", {
+                    "rule_names": [name for name, cb in self.checks.items() if cb.isChecked()],
+                    "enhance": self.use_enhance,
+                }, persist=False)
                 self.config.set("redaction.scan.default_level", self.scan_level, persist=False)
                 self.config.set("redaction.offset.default_x", self.offset_x, persist=False)
                 self.config.set("redaction.offset.default_w", self.offset_w, persist=False)
@@ -445,10 +449,12 @@ class SettingsActionsMixin:
                 self.config.set("redaction.replacement_text", self.replacement_text, persist=False)
                 self.config.set("ocr.box_adjust_ratio", self.box_adjust_ratio, persist=False)
                 self.config.set("ui.pdf_navigation", self.pdf_navigation.to_value(), persist=False)
-                self.config.save()
+                if not self.config.save():
+                    raise OSError("config not saved")
             except Exception as e:
                 import logging as _lg
                 _lg.getLogger(__name__).warning("[设置] 保存配置失败: %s", type(e).__name__)
+                QMessageBox.warning(self, "设置仅本次生效", "无法保存到本机，重启后请重新核对规则。")
 
         self.accept()
 

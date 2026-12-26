@@ -75,7 +75,7 @@ class TempFileManager:
 
     def create_temp_file(self, suffix='', content=None):
         """创建临时文件并追踪（v36.5: 线程安全；cp90: 加应用专属前缀）"""
-        temp = tempfile.NamedTemporaryFile(prefix=TEMP_PREFIX, suffix=suffix, delete=False)
+        temp = tempfile.NamedTemporaryFile(prefix=f"{TEMP_PREFIX}p{os.getpid()}_", suffix=suffix, delete=False)
         temp_name = temp.name
         temp.close()  # 立即关闭文件句柄
 
@@ -91,13 +91,27 @@ class TempFileManager:
 
     def create_temp_dir(self):
         """创建临时目录并追踪（v36.5: 线程安全；cp90: 加应用专属前缀）"""
-        temp_dir = tempfile.mkdtemp(prefix=TEMP_PREFIX)
+        temp_dir = tempfile.mkdtemp(prefix=f"{TEMP_PREFIX}p{os.getpid()}_")
 
         # v36.5: 线程安全地添加到列表
         with self._instance_lock:
             self.temp_dirs.append(temp_dir)
 
         return temp_dir
+
+    def release_file(self, path):
+        """Only release paths allocated by this manager. Never touch user files."""
+        with self._instance_lock:
+            if not path or path not in self.temp_files:
+                return False
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return False
+            self.temp_files.remove(path)
+            return True
 
     def cleanup(self):
         """清理所有临时文件和目录（v36.5: 线程安全）
@@ -179,5 +193,14 @@ def list_stale_temp_entries():
         full = os.path.abspath(os.path.join(tmp_root, name))
         if full in active:
             continue
+        if name.startswith(TEMP_PREFIX + "p"):
+            pid = name[len(TEMP_PREFIX) + 1:].split("_", 1)[0]
+            if pid.isdecimal():
+                try:
+                    from psutil import pid_exists
+                    if pid_exists(int(pid)):
+                        continue
+                except (OSError, ValueError, OverflowError, ImportError):
+                    continue
         stale.append(full)
     return stale

@@ -13,11 +13,13 @@ from PyQt6.QtCore import QThread, QTimer, Qt
 def connect_current_worker(window, attribute, worker, signal, slot):
     """Ignore results already queued when a task or document was replaced."""
     revision = getattr(window, "_source_revision", None)
+    generation = getattr(window, "_document_generation", 0)
 
     def deliver(*args):
         if (not getattr(window, "_closing", False)
                 and getattr(window, attribute, None) is worker
-                and getattr(window, "_source_revision", None) is revision):
+                and getattr(window, "_source_revision", None) is revision
+                and getattr(window, "_document_generation", 0) == generation):
             slot(*args)
 
     signal.connect(deliver, Qt.ConnectionType.QueuedConnection)

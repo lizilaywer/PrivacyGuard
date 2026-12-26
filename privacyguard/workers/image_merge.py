@@ -10,11 +10,10 @@
 v36.5: 模块化拆分，从 main.py 提取
 """
 
-import io
 import os
 from PyQt6.QtCore import QThread, pyqtSignal
 import fitz
-from PIL import Image
+from privacyguard.utils.image_import import image_page
 
 
 class ImageMergeWorker(QThread):
@@ -43,21 +42,9 @@ class ImageMergeWorker(QThread):
                     return
 
                 try:
-                    # 1. 用Pillow打开图片（使用 with 确保资源释放）
-                    with Image.open(img_path) as img:
-                        # 2. 转换为RGB（如果需要）
-                        if img.mode != 'RGB':
-                            img = img.convert('RGB')
-
-                        # 3. 创建PDF页面（保持原始尺寸）
-                        page_rect = fitz.Rect(0, 0, img.width, img.height)
-                        page = doc.new_page(width=img.width, height=img.height)
-
-                        # 4. 安全修复: 用 stream 传入已转换的图片字节，
-                        #    而非 filename 重读原始文件（RGB 转换才会生效）
-                        buf = io.BytesIO()
-                        img.save(buf, format='PNG')
-                        page.insert_image(page_rect, stream=buf.getvalue(), overlay=True)
+                    data, width, height = image_page(img_path)
+                    page = doc.new_page(width=width, height=height)
+                    page.insert_image(page.rect, stream=data, overlay=True)
 
                     # 5. 进度更新
                     progress = int((i + 1) / total * 100)

@@ -63,6 +63,8 @@ tests/output/
 .env
 .env.local
 config.json
+config.json.invalid-*
+pg_config_*.tmp
 
 # Development backups
 backups/

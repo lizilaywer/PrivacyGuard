@@ -36,6 +36,12 @@ _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 _initialized = False
 
 
+def log_paths(log_dir):
+    """Only current and rotated logs owned by this application."""
+    return [str(path) for n in range(_LOG_BACKUP_COUNT + 1)
+            if (path := Path(log_dir) / (_LOG_FILE_NAME + (f".{n}" if n else ""))).is_file()]
+
+
 def _resolve_log_dir(base_dir=None):
     """解析日志目录。
 

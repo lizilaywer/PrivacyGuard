@@ -517,11 +517,11 @@ class PageViewMixin:
         （扫描中拒绝手动操作），PDF 侧此前缺失。
         契约：MainWindow 提供 active_worker（OCRWorker | None）。
         """
-        worker = getattr(self, "active_worker", None)
-        if worker is not None:
+        from privacyguard.utils.scan_state import document_busy
+        if document_busy(self):
             QMessageBox.information(
                 self, "操作暂不可用",
-                "智能扫描正在进行中，请等待完成后再进行页面结构操作"
+                "文档正在处理，请等待完成后再进行页面结构操作"
                 "（旋转 / 插入 / 删除页），否则扫描结果可能写错页。")
             return True
         return False
@@ -678,18 +678,15 @@ class PageViewMixin:
 
     def _insert_image_as_page_at(self, img_path, start_at):
         """cp111: 把单张图片作为新页插入到 self.doc 的 start_at 位置，返回 1。"""
-        import io
         import fitz
-        from PIL import Image
-        with Image.open(img_path) as img:
-            if img.mode != 'RGB':
-                img = img.convert('RGB')
-            buf = io.BytesIO()
-            img.save(buf, format='PNG')
-            png_bytes = buf.getvalue()
-            w, h = img.width, img.height
+        from privacyguard.utils.image_import import image_page
+        png_bytes, w, h = image_page(img_path)
         page = self.doc.new_page(pno=start_at, width=w, height=h)
-        page.insert_image(fitz.Rect(0, 0, w, h), stream=png_bytes, overlay=True)
+        try:
+            page.insert_image(fitz.Rect(0, 0, w, h), stream=png_bytes, overlay=True)
+        except Exception:
+            self.doc.delete_page(start_at)
+            raise
         return 1
 
     def _delete_selected_pages(self):
