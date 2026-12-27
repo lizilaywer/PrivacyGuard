@@ -96,13 +96,17 @@ def apply_scan_groups(entry, hits, page=None, *, targeted=False, incomplete=Fals
     return len(active)
 
 
-def pending_message(data):
+def pending_count(data):
     from .pdf_hits import hit_groups
-    count = sum(len(hit_groups(entry["_pending"])) for entry in (data or {}).values()
+    return sum(len(hit_groups(entry["_pending"])) for entry in (data or {}).values()
                 if isinstance(entry, dict) and entry.get("_pending"))
+
+
+def pending_message(data):
+    count = pending_count(data)
     if not count:
         return ""
-    return f"还有 {count} 处跨行或关联候选尚未确认。请在「脱敏复核」中点击查看，确认后才会应用这些标记。"
+    return f"还有 {count} 处跨行或关联候选尚未确认。这些位置尚未遮罩，继续导出不会应用待确认标记。请在「脱敏复核」中核对。"
 
 
 def conflict_message(resolved):
@@ -134,11 +138,11 @@ def forget_removed_confirmations(entry):
                            if d.get("state") != "confirmed" or _choice_key(d) in active]
 
 
-def scan_notice(data):
+def scan_notice(data, *, include_pending=True):
     """Distinguish proposed masks from masks already applied with a warning."""
     from .pdf_hits import value
     from .helpers_pdf import effective_pdf_export_masks
-    pending = "\n".join(filter(None, (pending_message(data),
+    pending = "\n".join(filter(None, (pending_message(data) if include_pending else "",
                         conflict_message(effective_pdf_export_masks(data or {})))))
     warnings = 0
     for entry in (data or {}).values():

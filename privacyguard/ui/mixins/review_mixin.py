@@ -17,6 +17,7 @@ import fitz
 from PyQt6.QtCore import Qt, QTimer, QRectF
 from PyQt6.QtWidgets import QDockWidget, QMessageBox
 
+from privacyguard.ui import wrap_review
 from privacyguard.ui.panels.redaction_review_panel import RedactionReviewPanel
 from privacyguard.utils.export_transaction import ExportValidationError
 from privacyguard.utils.review_decisions import (page_fingerprint, word_match_key,
@@ -32,6 +33,7 @@ class ReviewMixin:
         self.review_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.review_dock)
         self.review_dock.hide()
+        self.review_panel.wrap_button.clicked.connect(lambda: wrap_review.offer(self))
         self.review_panel.locate.connect(self.review_locate)
         self.review_panel.decide.connect(self.review_decide)
         self.review_panel.inspect_requested.connect(self.start_page_inspection)
@@ -120,6 +122,8 @@ class ReviewMixin:
             return
         busy = self.review_busy()
         self.review_panel.tree.setEnabled(not busy)
+        self.review_panel.wrap_button.setVisible(self.doc is not None and not busy
+                                                 and bool(wrap_review.preview_rows(self.page_data)))
         self.review_panel.inspect_button.setEnabled(not busy and self.doc is not None)
         rows = []
         if self.doc is not None:
@@ -131,9 +135,9 @@ class ReviewMixin:
                 rows.extend(pdf_review_rows(page, entry))
             processed = len(getattr(self, "_ocr_processed_pages", set()))
             pending = sum(row.get("source") == "_pending" for row in rows)
-            status = f"智能扫描已覆盖 {processed}/{len(self.page_data)} 页。"
+            status = wrap_review.coverage(self.page_data, processed, getattr(self, "_targeted_incomplete", False))
             if pending:
-                status += f"还有 {pending} 处跨行或关联候选，确认后才遮罩。"
+                status += f"还有 {pending} 处待确认，尚未遮罩。"
         elif self.word_doc is not None:
             try:
                 rows.extend(self.word_rule_review_rows())
@@ -247,6 +251,8 @@ class ReviewMixin:
                 self.btn_save.setEnabled(True)
             self._capture_undo_state()
             self.render_view()
+            if row["source"] == "_pending":
+                self._set_info_bar_message(wrap_review.status_text(self.page_data))
         elif self.word_doc is not None:
             entry = self.word_data.get(row.get("key"))
             if entry is None:

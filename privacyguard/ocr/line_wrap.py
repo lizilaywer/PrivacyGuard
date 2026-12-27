@@ -28,6 +28,13 @@ class Row:
     size: float
     cells: tuple = ()
     index: int = 0
+    ink_box: tuple = ()
+    refined: "Row | None" = None
+
+    def set_band(self, top, bottom, box=()):
+        """Attach optional layout evidence without changing the first-pass locator."""
+        area = fitz.Rect(self.rect.x0, top, self.rect.x1, bottom)
+        self.refined = Row(self.text, area, area.height, index=self.index, ink_box=box)
 
 
 @dataclass
@@ -68,7 +75,7 @@ def text_rows(raw):
                           tuple(fitz.Rect(c["bbox"]) for c in chars))
 
 
-def ocr_rows(lines, clip, scale):
+def ocr_rows(lines, clip, scale, bands=None):
     """Index horizontal lines returned by the same OCR pass, in display units."""
     for i, (box, text, _chars) in enumerate(lines):
         if not text or len(box) < 4:
@@ -77,7 +84,13 @@ def ocr_rows(lines, clip, scale):
         area = fitz.Rect(min(xs), min(ys), max(xs), max(ys))
         if (not area.is_empty and abs(ys[1] - ys[0]) <= .35 * area.height
                 and area.width >= .38 * area.height):
-            yield Row(text, area, area.height, index=i)
+            row = Row(text, area, area.height, index=i)
+            if bands and i in bands:
+                top, bottom = bands[i]
+                from .scan_lines import _box
+                x = [p[0] for p in box]
+                row.set_band(top / scale + clip[1], bottom / scale + clip[1], _box((min(x), top, max(x), bottom)))
+            yield row
 
 
 def _dividers(page):
@@ -180,6 +193,27 @@ def image_dividers(image, clip, scale):
                  for x, y, w, h in map(cv2.boundingRect, contours) if w >= h*6)
 
 
+def _wrap_pairs(rows, width, dividers, blocked):
+    """Retry only missing pairs, retaining all neighbors as column and gap guards."""
+    rows = list(rows)
+    retry = {row.index for row in rows if row.refined}
+    seen = set()
+    for a, b, uncertain in _neighbors(rows, width, dividers, blocked):
+        if retry:
+            seen.add((a.index, b.index))
+        yield a, b, uncertain, False
+    if not retry:
+        return
+    tight = [row.refined or row for row in rows]
+    for a, b, uncertain in _neighbors(tight, width, dividers, blocked):
+        if a.index not in retry or b.index not in retry or (a.index, b.index) in seen:
+            continue
+        if (a.rect.width < 5 * a.size or b.rect.y0 <= a.rect.y1
+                or not _HAN.fullmatch(a.text.rstrip()[-1]) or not _HAN.fullmatch(b.text.lstrip()[0])):
+            continue
+        yield a, b, uncertain, True
+
+
 class WrapMatcher:
     """Match explicit phrases, the active phone preset and title-based names."""
 
@@ -193,7 +227,7 @@ class WrapMatcher:
         self.active = bool(self.keywords or self.names or self.phone)
         self.suppressed = set()
 
-    def _matches(self, left, right):
+    def _matches(self, left, right, *, keywords_only=False):
         n = len(left)
         text = left + right
         seen = set()
@@ -213,6 +247,8 @@ class WrapMatcher:
                     if start < n < end and (start, end) not in seen:
                         seen.add((start, end))
                         yield start, end, term, KEYWORD_RULE, (term,)
+        if keywords_only:
+            return
         if self.phone:
             for match in _PHONE.finditer(text):
                 start, end = match.span()
@@ -241,11 +277,11 @@ class WrapMatcher:
     def match(self, rows, width, bounds, locate, *, source, dividers=tuple, blocked=None):
         if not self.active:
             return
-        for a, b, uncertain in _neighbors(rows, width, dividers, blocked):
+        for a, b, uncertain, retry in _wrap_pairs(rows, width, dividers, blocked):
             tail, head = a.text.rstrip(), b.text.lstrip()
             left, right = tail[-self.window:], head[:self.window]
             j = len(b.text) - len(head)
-            for start, end, term, rule, terms in self._matches(left, right):
+            for start, end, term, rule, terms in self._matches(left, right, keywords_only=retry):
                 i = len(tail) - len(left) + start
                 k = j + end - len(left)
                 parts = locate(a, i, len(tail)), locate(b, j, k)
@@ -280,7 +316,7 @@ class WrapMatcher:
         return list(self.match(text_rows(raw), page.cropbox.width, page.rect, locate,
                                source="text", dividers=lambda: _dividers(page)))
 
-    def image(self, lines, clip, scale, locate, blocked=None, image=None, dividers=()):
-        return list(self.match(ocr_rows(lines, clip, scale), clip[2]-clip[0], fitz.Rect(clip),
+    def image(self, lines, clip, scale, locate, blocked=None, image=None, dividers=(), bands=None):
+        return list(self.match(ocr_rows(lines, clip, scale, bands), clip[2]-clip[0], fitz.Rect(clip),
                                locate, source="ocr", blocked=blocked,
                                dividers=lambda: image_dividers(image, clip, scale) if image is not None else dividers))

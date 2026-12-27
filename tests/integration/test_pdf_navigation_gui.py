@@ -701,7 +701,9 @@ class PreviewInputTests(unittest.TestCase):
             dialog.accept()
             return dialog.result()
 
+        from privacyguard.ui.dialogs.wrap_review_dialog import WrapReviewDialog
         with (patch.object(ManualRegionRedactDialog, "exec", full_search),
+              patch.object(WrapReviewDialog, "exec", return_value=0) as review,
               patch.object(QMessageBox, "information", return_value=QMessageBox.StandardButton.Ok)):
             canvas = w.canvas_left
             QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QPoint(382, 171))
@@ -712,6 +714,7 @@ class PreviewInputTests(unittest.TestCase):
                 QTest.qWait(10)
             QTest.qWait(50)
         self.assertIsNone(w.active_worker)
+        review.assert_called_once()
         self.assertEqual(recognized, ["顾予"])
         panel = w.review_panel
         self.assertTrue(panel.isVisible())
@@ -731,7 +734,9 @@ class PreviewInputTests(unittest.TestCase):
                   QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]) as confirm):
             w.btn_save.click()
             self.assertFalse(out.exists())
-            self.assertEqual(confirm.call_args.args[1], "扫描未完成")
+            self.assertEqual(confirm.call_args.args[1], "请核对导出范围")
+            self.assertIn("已按指定文字查找", confirm.call_args.args[2])
+            self.assertIn("尚未执行完整的智能扫描", confirm.call_args.args[2])
             w.btn_save.click()
             self.assertEqual(confirm.call_count, 2)
         with fitz.open(out) as result:

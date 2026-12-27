@@ -36,7 +36,12 @@ def cached_wraps(matcher, cached):
     blocks = defaultdict(list)
     for (start, end, (x, y, w, h)), region in zip(cached["spans"], regions):
         if h > 0 and w > 0:
-            blocks[region].append(Row(cached["text"][start:end], fitz.Rect(x, y, x+w, y+h), h))
+            rows = blocks[region[:2]]
+            band = region[2] if len(region) > 2 else ()
+            row = Row(cached["text"][start:end], fitz.Rect(x, y, x+w, y+h), h, index=len(rows))
+            if band:
+                row.set_band(*band)
+            rows.append(row)
     result = []
     for (clip, dividers), rows in blocks.items():
         result.extend(matcher.match(rows, clip[2]-clip[0], fitz.Rect(clip), line_part,

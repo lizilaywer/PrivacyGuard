@@ -17,7 +17,8 @@ from scripts.release_inventory import REQUIRED_CHECKS, build_inventory, private_
 
 class ReleaseInputs(TestCase):
     def test_both_packages_must_pass_every_gui_and_export_check(self):
-        self.assertGreaterEqual(len(REQUIRED_CHECKS), 17)
+        self.assertGreaterEqual(len(REQUIRED_CHECKS), 18)
+        self.assertIn("scanned_keyword_wrap_confirmation", REQUIRED_CHECKS)
         report = dict(status="ok", version="12", checks=dict.fromkeys(REQUIRED_CHECKS, True))
         verify_smoke_result(report, "12")
         for key in REQUIRED_CHECKS:

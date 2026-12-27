@@ -256,9 +256,11 @@ def collect_image_block_ocr_hits(
 
         lines = [(box, text, chars) for box, text, chars in iter_ocr_records(ocr_results) if text]
         keyword_lines, keyword_image = lines, scan_img
+        keyword_records = ocr_results
         if supplement is not None and ocr_results:
             repaired = supplement(clip_img, ocr_results)
             if repaired is not ocr_results:
+                keyword_records = repaired
                 keyword_lines = [(box, text, chars) for box, text, chars in iter_ocr_records(repaired) if text]
                 keyword_image = clip_img
         # v40.2.3: 行缓存——供 worker 扫描收尾用人名集回填早期页（clip 原点
@@ -272,7 +274,14 @@ def collect_image_block_ocr_hits(
         # v40.2.3: shared_person_names 为 worker 持有的跨页共享集合——本块
         # 新发现 union 进去，前页已发现的名称在本块第 2 遍同样精确遮罩
         # （"发现即全文档遮"：签名行等无锚点出现处靠此传播覆盖）
-        suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image) if inspect_lines and keyword_lines else ()
+        suppressed = ()
+        if inspect_lines and keyword_lines:
+            if supplement is not None:
+                from .scan_lines import row_bands
+                bands = row_bands(clip_img, [r for r in keyword_records if getattr(r, "text", "")])
+                suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image, bands=bands)
+            else:
+                suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image)
         block_name_patterns = []
         if pn_patterns:
             from privacyguard.ocr.person_name import (

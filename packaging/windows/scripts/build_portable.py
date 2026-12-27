@@ -158,7 +158,17 @@ def archive_bundle(app_dir, destination, *, verify_unpacked=None):
                 if path.is_symlink():
                     raise ValueError(f"Cannot archive symlink: {path}")
                 if path.is_file():
-                    archive.write(path, (Path(app_dir.name) / path.relative_to(app_dir)).as_posix())
+                    relative = path.relative_to(app_dir)
+                    # Directory data collected by PyInstaller can carry local
+                    # compile paths and pip's absolute wheel URL into a ZIP.
+                    parts = relative.parts
+                    if len(parts) >= 2 and parts[0] == "_internal" and (
+                        "__pycache__" in parts
+                        or (path.name == "direct_url.json" and path.parent.name.endswith(".dist-info"))
+                        or (parts[1] in {"numpy", "shapely"} and "tests" in parts[2:-1])
+                    ):
+                        continue
+                    archive.write(path, (Path(app_dir.name) / relative).as_posix())
         with zipfile.ZipFile(pending) as archive:
             corrupt = archive.testzip()
             if corrupt:

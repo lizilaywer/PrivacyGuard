@@ -60,6 +60,70 @@ def selection_text(results):
     return "".join(r[4] for r in fragments)
 
 
+def row_bands(image, results):
+    """Measure existing Han rows for a second layout pass only. Keep all primary boxes."""
+    if not 2 <= len(results) <= 512 or image.shape[0] * image.shape[1] > 6_000_000:
+        return {}
+    budget = 3_000_000
+    bands = {}
+    for i, r in enumerate(results):
+        if (not isinstance(r, OCRResult) or not 0.9 <= r.confidence <= 1 or not r.text
+                or len(r.box) != 4 or len(r.text) > 100 or not _cjk(r.text)):
+            continue
+        xx, yy = zip(*r.box)
+        x, y = max(0, round(min(xx))), max(0, round(min(yy)))
+        right, bottom = min(image.shape[1], round(max(xx))), min(image.shape[0], round(max(yy)))
+        h = bottom - y
+        if not 8 <= h <= 120 or right <= x or abs(yy[0] - yy[1]) > .2 * h:
+            continue
+        budget -= (right - x) * h
+        if budget < 0:
+            break
+        crop = image[y:bottom, x:right]
+        gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
+        ink = gray < 160
+        occupied = np.flatnonzero(ink.any(axis=1))
+        if not len(occupied):
+            continue
+        # A short final glyph can have small gaps inside its strokes.
+        pieces = np.split(occupied, np.flatnonzero(np.diff(occupied) > max(2, round(h * .1))) + 1)
+        centre = next((s for s in pieces if s[0] <= h * .5 <= s[-1]), ())
+        if (len(centre) < max(7, .45 * h) or centre[-1] - centre[0] + 1 < max(8, .52 * h)
+                or abs((centre[-1] + centre[0] - h) * .5) > .22 * h):
+            continue
+        first, last = int(centre[0]), int(centre[-1]) + 1
+        piece = ink[first:last]
+        xs = np.flatnonzero(piece.any(axis=0))
+        if (np.diff(xs).max(initial=0) > 1.25 * len(piece) or ink.all(axis=0).any()
+                or not .025 <= piece.mean() <= .55):
+            continue
+        bands[i] = (y + first, y + last)
+    return bands
+
+
+def short_glyph_edges(image, bounds, *, whole):
+    """Include one faint edge pixel lost when a tiny first glyph is downsampled."""
+    x, y, right, bottom = bounds
+    if not (0 <= x < right <= image.shape[1] and 0 <= y < bottom <= image.shape[0]
+            and right - x <= 24 and bottom - y <= 20):
+        return bounds
+
+    def faint(strip):
+        return strip.size and 160 <= strip.min() < 240
+
+    left, top, stop, end = map(round, bounds)
+    if left and faint(image[top:end, left - 1:left]):
+        x -= 1
+    # A projection-derived single-glyph row can drop the tips of light strokes.
+    # For a partial line leave its inner cut and vertical alignment intact.
+    if whole:
+        if top and faint(image[top - 1:top, left:stop]):
+            y -= 1
+        if faint(image[end:end + 1, left:stop]):
+            bottom += 1
+    return x, y, right, bottom
+
+
 def _strips(image):
     """Find repeated rows with a clear horizontal gap and no column gutter."""
     height, width = image.shape[:2]

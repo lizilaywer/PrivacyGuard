@@ -46,7 +46,7 @@ privacyguard/                    # 116 个 .py / 24,650 行（as of v40.4.0）
 │   ├── rapidocr.py              # RapidOCR 引擎（懒加载）
 │   ├── model_paths.py           # 本地模型路径
 │   ├── text_pdf.py              # 文本型 PDF 命中 + 校验位
-│   ├── line_wrap.py / wrapped_search.py / ink_alignment.py
+│   ├── line_wrap.py / wrapped_search.py / ink_alignment.py / scan_lines.py
 │   ├── mixed_pdf.py             # 混合 PDF
 │   ├── person_name.py           # 称谓锚定人名（纯规则）
 │   ├── seal_detection.py        # 印章
@@ -60,7 +60,9 @@ privacyguard/                    # 116 个 .py / 24,650 行（as of v40.4.0）
 │   ├── pdf_preview.py / review_preview.py / word_bridge.py
 │   ├── office_style.py          # 补充弹窗共享样式
 │   ├── word_preview_resources.py# Word 私有资源与加载状态核对
-│   ├── dialogs/                 # 13 个 Dialog 模块
+│   ├── wrap_review.py           # 跨行候选的筛选、预览与成组确认
+│   ├── dialogs/                 # 设置、导出、复核等窗口
+│   │   └── wrap_review_dialog.py # 预览两个行段后确认，或转到逐条复核
 │   ├── panels/                  # Extract / Bookmark / RedactionReview
 │   └── mixins/                  # 10 个 Mixin（8 个用于 MainWindow）
 ├── utils/

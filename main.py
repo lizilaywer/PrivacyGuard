@@ -45,6 +45,7 @@ from privacyguard.utils.literal_keywords import configured_keywords
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
 from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的默认值来源
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
+from privacyguard.ui import wrap_review
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
 from privacyguard.workers.ocr_worker import OCRWorker as _ModularOCRWorker
@@ -7552,6 +7553,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if self._maybe_restore_session_draft():
             self._undo_stack.append(self._build_undo_snapshot(structural=True))
             self._refresh_undo_redo_buttons()
+            wrap_review.offer(self)
 
     def _decrypt_word_for_open(self, fname):
         """cp113: 弹密码框解密加密 docx，返回 (load_path, password, action)。
@@ -9125,7 +9127,9 @@ sudo dnf install antiword
         from privacyguard.utils.review_decisions import apply_scan_groups
         entry = self.page_data[page_num]
         page = self.doc[page_num] if entry.get("_review") else None
-        count = apply_scan_groups(entry, deduplicate_rects(rects), page, targeted=True)
+        hits = deduplicate_rects(rects)
+        wrap_review.remember_batch(self, page_num, hits)
+        count = apply_scan_groups(entry, hits, page, targeted=True)
         self._targeted_hit_count += count
         if count and hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
@@ -9167,6 +9171,8 @@ sudo dnf install antiword
                 f"全文查找已停止，已扫描部分新增 {count} 处遮罩并保留。\n"
                 "如有误遮罩，可在页面上右键单个遮罩进行撤销。"
             )
+            return
+        if wrap_review.defer_scan_prompt(self):
             return
         from privacyguard.utils.review_decisions import scan_notice
         notice = scan_notice(self.page_data)
@@ -9346,6 +9352,7 @@ sudo dnf install antiword
         """Retire the worker after its queued finished_signal(dict) is delivered."""
         # v37.0.6: 等待线程完全终止，防止死锁
         finished_worker = self.active_worker
+        wrap_rows = getattr(finished_worker, "_wrap_rows", None)
         if finished_worker and finished_worker.isRunning():
             if not finished_worker.wait(3000):  # 最多等待 3 秒
                 # v40.2.3: 超时未退（大文档回填期）→ 断连防信号落入下次扫描
@@ -9392,7 +9399,13 @@ sudo dnf install antiword
         elif incomplete_message(_result):
             self._set_info_bar_message("⚠️ 有页面未完成检查，请复核后再导出")
         elif not getattr(self, '_pending_error_msg', None):
-            self._set_info_bar_message("✅ 扫描完成！")
+            if wrap_rows:
+                wrap_review.offer(self, wrap_rows)
+            elif getattr(self, "doc", None) is not None and any(
+                    entry.get("_pending") for entry in self.page_data.values()):
+                self._set_info_bar_message(wrap_review.status_text(self.page_data))
+            else:
+                self._set_info_bar_message("✅ 扫描完成！")
 
         if hasattr(self, '_pending_error_msg') and self._pending_error_msg:
             error_msg = self._pending_error_msg
@@ -9440,6 +9453,7 @@ sudo dnf install antiword
             from privacyguard.utils.review_decisions import apply_scan_groups
             entry = self.page_data[page_num]
             page = self.doc[page_num] if entry.get("_review") else None
+            wrap_review.remember_batch(self, page_num, deduped)
             apply_scan_groups(entry, deduped, page,
                               incomplete=page_num in getattr(self, "_scan_issues", {}))
             if deduped and hasattr(self, "btn_save"):
@@ -9513,7 +9527,7 @@ sudo dnf install antiword
             )
         elif message:
             QMessageBox.warning(self, "扫描未完整完成", message)
-        else:
+        elif not wrap_review.defer_scan_prompt(self):
             from privacyguard.utils.review_decisions import scan_notice
             notice = scan_notice(self.page_data)
             QMessageBox.information(self, "扫描结果" if notice else "完成", notice or "智能扫描已完成！")
@@ -9645,10 +9659,10 @@ sudo dnf install antiword
                 candidates = pending_message(self.page_data)
                 pending = "\n\n".join(filter(None, (candidates, conflict_message(export_masks))))
                 if scan_incomplete or pending:
-                    warning = (f"智能扫描仅覆盖 {scanned_pages}/{total_pages} 页，\n"
-                               "未完成扫描或全文查找的页面可能仍含敏感信息。" if scan_incomplete else "")
+                    warning = (wrap_review.coverage(self.page_data, scanned_pages, getattr(self, "_targeted_incomplete", False))
+                               + "请核对其他敏感信息。" if scan_incomplete else "")
                     reply = QMessageBox.warning(
-                        self, "扫描未完成" if scan_incomplete else ("有候选尚未确认" if candidates else "替换规则有重叠"),
+                        self, "请核对导出范围" if scan_incomplete else ("有候选尚未确认" if candidates else "替换规则有重叠"),
                         "\n\n".join(s for s in (warning, pending, "确定仍要保存吗？") if s),
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                         QMessageBox.StandardButton.No
@@ -9777,8 +9791,7 @@ sudo dnf install antiword
                     if scan_incomplete:
                         body = (
                             f"文件已保存至：\n{fname}{enc_note}\n\n"
-                            f"注意：仅 {scanned_pages}/{total_pages} 页经过智能扫描，"
-                            f"未扫描页面未做智能脱敏，请自行确认其安全性。"
+                            + warning
                         )
                         title = "已保存"
                     elif warned_pages or pending:
@@ -9806,7 +9819,7 @@ sudo dnf install antiword
                     if pending:
                         report_text += "\n\n" + pending
                     if scan_incomplete:
-                        report_text += f"\n智能扫描已覆盖 {scanned_pages}/{total_pages} 页，仍有未完成的检查。"
+                        report_text += "\n" + warning
                     box = QMessageBox(self)
                     box.setIcon(QMessageBox.Icon.Information)
                     box.setWindowTitle(title)

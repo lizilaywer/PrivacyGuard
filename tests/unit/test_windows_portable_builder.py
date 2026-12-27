@@ -136,10 +136,22 @@ class TestWindowsPortableBuilder(unittest.TestCase):
 
     def test_archive_keeps_internal_and_hidden_files_and_correct_hash(self):
         (self.internal / ".resource").write_bytes(b"hidden")
+        omit = ("numpy/core/__pycache__/module.pyc", "example.dist-info/direct_url.json",
+                "numpy/typing/tests/sample.py", "shapely/tests/fixture.csv")
+        keep = ("numpy/core/__init__.py", "example.dist-info/METADATA", "assets/tests/example.js")
+        for name in omit + keep:
+            asset = self.internal / name
+            asset.parent.mkdir(exist_ok=True, parents=True)
+            asset.write_bytes(b"vendor")
         dest = self.root / "release.zip"
         builder.archive_bundle(self.app, dest)
         with zipfile.ZipFile(dest) as archive:
             self.assertIn("PrivacyGuard/_internal/.resource", archive.namelist())
+            for name in omit:
+                self.assertNotIn("PrivacyGuard/_internal/" + name, archive.namelist())
+                self.assertTrue((self.internal / name).exists())
+            for name in keep:
+                self.assertIn("PrivacyGuard/_internal/" + name, archive.namelist())
             self.assertIsNone(archive.testzip())
         digest = hashlib.sha256(dest.read_bytes()).hexdigest()
         self.assertEqual(dest.with_suffix(".zip.sha256").read_text().split()[0], digest)

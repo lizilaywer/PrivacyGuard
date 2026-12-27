@@ -25,7 +25,7 @@ def _model_hash(path, size, modified):
 def model_signature():
     from .model_paths import local_model_params
     from importlib.metadata import version
-    values = [version("rapidocr"), version("onnxruntime"), "search-v4:scale2:raw-bgr"]
+    values = [version("rapidocr"), version("onnxruntime"), "search-v5:scale2:raw-bgr"]
     for path in local_model_params().values():
         info = Path(path).stat()
         values.append(_model_hash(path, info.st_size, info.st_mtime_ns))
@@ -101,17 +101,19 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
                 r.confidence < .5 or "□" in r.text or "\ufffd" in r.text for r in results):
             incomplete("图片文字无法判读或置信度低")
         if regions is not None and results:
-            from .scan_lines import recover_rows
+            from .scan_lines import recover_rows, row_bands
             try:
                 results = recover_rows(image, results, engine, cancelled)
             except InterruptedError:
                 raise
             except Exception:
                 incomplete("密排文字补查未完成")
+            bands = row_bands(image, results)
             from .line_wrap import image_dividers
             origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
             region = (origin, image_dividers(image, origin, 2) if len(results) > 1 else ())
-        for result in sorted(results, key=lambda r: (min(p[1] for p in r.box), min(p[0] for p in r.box))):
+        for i, result in sorted(enumerate(results), key=lambda item: (
+                min(p[1] for p in item[1].box), min(p[0] for p in item[1].box))):
             if result.confidence < .5 or not result.text:
                 continue
             xs, ys = [p[0] for p in result.box], [p[1] for p in result.box]
@@ -119,7 +121,8 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
             rect = ((min(xs)+x0)/2, (min(ys)+y0)/2,
                     (max(xs)-min(xs))/2, (max(ys)-min(ys))/2)
             if regions is not None:
-                regions.append(region)
+                band = tuple((y0 + v)/2 for v in bands[i]) if i in bands else None
+                regions.append((*region, band))
             parts.append(result.text)
             spans.append((offset, offset+len(result.text), rect))
             offset += len(result.text)+1

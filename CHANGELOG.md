@@ -2,6 +2,12 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## 未发布 · Windows 跨行确认测试版
+
+- 改善密排中文扫描件的短行识别。查找完整词时补查相邻行，保留原有离线 OCR 引擎。
+- 框选查全文和自定义关键词都能预览跨行位置。核对橙框后，可一起遮住当前展示的一至两处，或继续逐条复核。每处写一次替换词。
+- 区分已遮住、待确认和智能扫描的范围。未确认的部分仍然不会遮住，导出前有提示。
+
 ## [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) - 2026-12-26 · 跨行复核、整词替换和导出检查
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-0)

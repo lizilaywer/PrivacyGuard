@@ -1214,21 +1214,31 @@ class OCRWorker(QThread):
                         pass  # 大面积不能直接整块盖住，保留该页的其他命中。
                 return None
 
-            def inspect_lines(lines, clip, img):
+            def inspect_lines(lines, clip, img, *, bands=None):
                 def locate(row, start, end):
                     box, text, chars = lines[row.index]
-                    if start == 0 and end == len(text):
-                        return row.rect & fitz.Rect(clip)
-                    local = self.calculate_sub_rect(box, text, (start, end), img_region=img, chars=chars)
-                    if local is None:
-                        return None
-                    return fitz.Rect(local.left()+clip[0], local.top()+clip[1],
-                                     local.right()+clip[0], local.bottom()+clip[1]) & fitz.Rect(clip)
+                    if row.ink_box:
+                        box, chars = row.ink_box, []
+                    whole = start == 0 and end == len(text)
+                    if whole:
+                        area = row.rect
+                    else:
+                        local = self.calculate_sub_rect(box, text, (start, end), img_region=img, chars=chars)
+                        if local is None:
+                            return None
+                        area = fitz.Rect(local.left()+clip[0], local.top()+clip[1],
+                                         local.right()+clip[0], local.bottom()+clip[1])
+                    if (SCAN_SCALE == 1 and start == 0 and end == 1 and len(text) <= 4
+                            and (row.ink_box or row.refined) and not (self.off_x or self.off_w or self.box_adjust_ratio)):
+                        from privacyguard.ocr.scan_lines import short_glyph_edges
+                        origin = (clip[0], clip[1], clip[0], clip[1])
+                        area = fitz.Rect(short_glyph_edges(img, area - origin, whole=whole)) + origin
+                    return area & fitz.Rect(clip)
                 wrap.suppressed.clear()
                 from privacyguard.ocr.line_wrap import image_dividers
                 separators = image_dividers(img, clip, SCAN_SCALE) if len(lines) > 1 else ()
                 candidates.extend(doc.call(
-                    lambda: wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators)))
+                    lambda: wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators, bands=bands)))
                 return wrap.suppressed
 
             if not image_clip_rects:

@@ -114,7 +114,7 @@ class ManualRegionRedactDialog(QDialog):
         btn_row.setSpacing(10)
         # cp65: 最左端"纯遮罩"按钮——即便弹窗已开启，本次也只做纯遮罩
         # （清空替换文本 + 关闭全文遮罩 + 置标志后 accept）
-        self.btn_pure_mask = QPushButton("纯遮罩")
+        self.btn_pure_mask = QPushButton("仅遮当前框")
         self.btn_pure_mask.setObjectName("manualRegionPureMask")
         self.btn_pure_mask.setToolTip("本次只遮罩框选区域，不叠加替换文本、不做全文遮罩")
         self.btn_pure_mask.setMinimumHeight(34)
@@ -130,6 +130,7 @@ class ManualRegionRedactDialog(QDialog):
         btn_row.addWidget(btn_cancel)
         btn_ok = QPushButton("确定")
         btn_ok.setObjectName("manualRegionOk")
+        self.cb_search_all.toggled.connect(lambda checked: btn_ok.setText("查找并遮罩全文" if checked else "确定"))
         btn_ok.setDefault(True)
         btn_ok.setMinimumHeight(34)
         btn_ok.setMinimumWidth(116)

@@ -86,6 +86,63 @@ def _verify_preview_navigation(window):
     window.fit_page()
 
 
+def _click_wrap_choice(dialog, name):
+    """Exercise the wired control without opening a blocking modal event loop."""
+    from PyQt6.QtWidgets import QDialog, QLabel, QPushButton
+
+    previews = dialog.findChildren(QLabel, "wrapPreview")
+    button = dialog.findChild(QPushButton, name)
+    if not previews or any(not label.pixmap() or label.pixmap().isNull() for label in previews):
+        raise AssertionError("Missing wrapped word preview")
+    if not button or not button.isEnabled():
+        raise AssertionError("Missing wrapped word control")
+    button.click()
+    expected = QDialog.DialogCode.Accepted if name == "wrapConfirm" else QDialog.DialogCode.Rejected
+    if dialog.result() != expected:
+        raise AssertionError("Wrapped word control did not apply the requested choice")
+    return dialog.result()
+
+
+def _verify_scanned_wrap(window, root, run_scan):
+    """Render with MuPDF's embedded CJK font. Only pixels reach the OCR worker."""
+    import fitz
+    from privacyguard.report import summarize_page_data
+    from privacyguard.ui.dialogs.wrap_review_dialog import WrapReviewDialog
+
+    source = root / "wrapped-scan.pdf"
+    with fitz.open() as original, fitz.open() as scan:
+        page = original.new_page(width=330, height=110)
+        for index, line in enumerate(("如有相关补充材料请向受理单位及时提",
+                                      "交相关文件后等待通知。",
+                                      "提示，交费前请先核实。")):
+            page.insert_text((20, 28 + 18 * index), line, fontname="china-s", fontsize=15)
+        target = scan.new_page(width=330, height=110)
+        target.insert_image(target.rect, pixmap=page.get_pixmap(matrix=fitz.Matrix(2, 2)))
+        scan.save(source)
+    window._handle_dropped_files([str(source)])
+    window.scan_level = 2
+    window.offset_x = window.offset_w = 0
+    prompts = 0
+
+    def confirm(dialog):
+        nonlocal prompts
+        prompts += 1
+        entry = window.page_data[0]
+        if len(entry.get("_pending", [])) != 2 or summarize_page_data(window.page_data)[0]:
+            raise AssertionError("Wrapped scan must remain a proposal before confirmation")
+        return _click_wrap_choice(dialog, "wrapConfirm")
+
+    with patch.object(WrapReviewDialog, "exec", confirm):
+        run_scan("Scanned keyword", lambda: window._start_targeted_mask_scan(["提交"], "甲"))
+    entry = window.page_data[0]
+    boxes = entry["manual"]
+    if (prompts != 1 or len(boxes) != 2 or entry.get("_pending")
+            or summarize_page_data(window.page_data)[0] != 1
+            or sum(hit.get("replace_text") == "甲" for hit in boxes) != 1
+            or not boxes[0]["rect"].contains(267, 22) or not boxes[1]["rect"].contains(27, 40)):
+        raise AssertionError("Confirmed OCR word must cover both ends and replace only once")
+
+
 def _verify_wrapped_exports(window, root, run_scan, checks):
     """Exercise real UI commands in both source and frozen programs."""
     import secrets
@@ -93,6 +150,7 @@ def _verify_wrapped_exports(window, root, run_scan, checks):
     from docx import Document
     from PyQt6.QtWidgets import QFileDialog, QMessageBox
     from privacyguard.report import summarize_page_data
+    from privacyguard.ui.dialogs.wrap_review_dialog import WrapReviewDialog
     from privacyguard.utils.review_decisions import pdf_review_rows
 
     def save(path):
@@ -119,7 +177,8 @@ def _verify_wrapped_exports(window, root, run_scan, checks):
     window.active_rules = []
     window.custom_keywords = ""
     window.custom_keyword_rules = [{"enabled": True, "find": "刘德华", "replace": "甲"}]
-    run_scan("Wrapped PDF", window.btn_scan.click)
+    with patch.object(WrapReviewDialog, "exec", lambda dialog: _click_wrap_choice(dialog, "wrapIndividual")):
+        run_scan("Wrapped PDF", window.btn_scan.click)
     rows = list(pdf_review_rows(0, window.page_data[0]))
     if (len(rows) != 1 or rows[0]["source"] != "_pending" or len(rows[0]["parts"]) != 2
             or summarize_page_data(window.page_data)[0]):
@@ -232,6 +291,9 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
         run_scan("PDF targeted scan", lambda: window._start_targeted_mask_scan(["TARGETED"], ""))
         if not window.page_data[0]["manual"]:
             raise AssertionError("Targeted scan did not retain its manual mask")
+
+        _verify_scanned_wrap(window, root, run_scan)
+        checks["scanned_keyword_wrap_confirmation"] = True
 
         window._handle_dropped_files([str(word_path)])
         run_scan("Word scan", window.btn_scan.click)

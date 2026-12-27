@@ -10,13 +10,16 @@ from PyQt6.QtCore import QRectF
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 
 
-def review_preview(page, parts, width):
+def review_preview(page, parts, width, *, require_all=False):
     """Use at most two small in-memory images. Never render the whole page."""
     width = max(176, min(360, int(width)))
     images = []
     for coords in parts[:2]:
         x, y, w, h = coords
-        area = fitz.Rect(x, y, x + w, y + h) & page.rect
+        box = fitz.Rect(x, y, x + w, y + h)
+        if require_all and (box.is_empty or not page.rect.contains(box)):
+            return None
+        area = box & page.rect
         if area.is_empty:
             continue
         margin = min(32, max(3, min(w, h) * .88))
@@ -36,7 +39,7 @@ def review_preview(page, parts, width):
         finally:
             pen.end()
         images.append(im)
-    if not images:
+    if not images or (require_all and (len(images) != len(parts) or any(im.isNull() for im in images))):
         return None
     output = QPixmap(width, sum(im.height()+3 for im in images))
     output.fill(QColor("#e8edf3"))

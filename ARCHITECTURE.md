@@ -147,7 +147,7 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 | `model_paths.py` | 三个 ONNX 模型显式本地路径（缺失即报错，不下载） |
 | `text_pdf.py` | 文本型 PDF 命中收集、校验位复核（Luhn/USCC/VIN）、坐标应用 |
 | `mixed_pdf.py` | 混合 PDF：文本层 + 图片块 OCR + 坐标回映 + 保守整块覆盖 |
-| `line_wrap.py` / `wrapped_search.py` / `ink_alignment.py` | 同栏断行候选、成组搜索和图像局部墨迹定位 |
+| `line_wrap.py` / `wrapped_search.py` / `ink_alignment.py` / `scan_lines.py` | 同栏断行候选、成组搜索、图像定位和短行复查 |
 | `person_name.py` | 称谓锚定人名（纯规则，默认关闭，零初始化开销） |
 | `seal_detection.py` | 印章检测（颜色 + 形状 + 五角星 + OCR 文字多特征评分） |
 | `signature_detection.py` | 签名手印（红/黑双路径 + 暖色门控） |
@@ -174,7 +174,8 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 |---|---|
 | `pdf_preview.py` / `review_preview.py` / `word_bridge.py` | 逻辑尺寸与像素预算、局部放大、选区验证和预览桥 |
 | `widgets.py` | `SinglePageCanvas`（QLabel + QPainter 叠加遮罩）、`PdfPreviewScrollArea`、`_ScreenColorPickerOverlay` |
-| `dialogs/`（13 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage |
+| `wrap_review.py` | 核对当前任务的完整跨行词组、页内容及原件版本。仅提交实际预览的组，共用一个撤销步骤 |
+| `dialogs/`（v40.4.0 后续测试分支，14 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`（独立 QWidget，信号解耦） |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |

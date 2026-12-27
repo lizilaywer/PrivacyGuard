@@ -8,7 +8,9 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.4.0
-**Last Updated**: 2026-12-26
+**Last Updated**: 2026-12-27
+
+本地 Windows 测试分支增加了短行补查和跨行预览确认。未改变 v40.4.0 正式包，先读 [交接现场](docs/current/HANDOFF.md)。
 
 开发前先读 [整改与复验记录](docs/current/REMEDIATION_RESULTS_20261226.md)，原始问题见 [独立审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
@@ -129,16 +131,17 @@ privacyguard/（116 个 Python 文件 / 24,650 行，as of v40.4.0）
 ├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 纯函数按域拆 6 模块
 ├── utils/pdf_{hits,workspace,owner,page_edit}.py — 复核组、快照、PyMuPDF 访问、编辑副本
 ├── utils/pdf_{bounds,redaction,text_integrity}.py — 裁边、遮罩写出、原文及邻字校验
-├── ocr/{line_wrap,wrapped_search,ink_alignment}.py — 换行匹配、定位与扫描件字形对齐
+├── ocr/{line_wrap,wrapped_search,ink_alignment,scan_lines}.py — 换行匹配、定位与扫描件字形对齐
 ├── ui/{pdf_preview,review_preview,word_bridge}.py — 像素预算、放大复核、JS 桥
 ├── utils/word_{layout,wrap}.py — 预览段落映射与同段换行
 ├── utils/export_{transaction,validation}.py — 临时文件 → 校验 → 原子发布
 ├── utils/pdf_{inventory,sanitize,structure,regions,navigation}.py — 清点/净化/结构/区域
 ├── utils/word_parts.py / word_crypto.py — Word XML 覆盖 / 加密文档解密
 ├── utils/{review_decisions,text_candidates,guarded_regex,html_sanitize}.py — 复核/候选/安全
-├── ui/dialogs/ — 13 个 Dialog 模块（Settings/TraceClean/WordRules/ImageList/PasswordOpen/
+├── ui/wrap_review.py — 只确认完整展示的关键词，分组撤销
+├── ui/dialogs/ — 14 个 Dialog 模块（v40.4.0 后续测试分支）（Settings/TraceClean/WordRules/ImageList/PasswordOpen/
 │                 ManualRegion/Encrypt/Feedback/Donate/PdfExportOptions/PdfExportProgress/
-│                 BatchFilePlan/WordCoverage）
+│                 BatchFilePlan/WordCoverage/WrapReview）
 ├── ui/widgets.py — SinglePageCanvas / PdfPreviewScrollArea / _ScreenColorPickerOverlay
 ├── ui/panels/ — ExtractSidePanel / BookmarkSidePanel / RedactionReviewPanel
 ├── ui/mixins/ — 10 个 Mixin（8 个用于 MainWindow；SettingsLayout/TemplateActions 用于弹窗）
@@ -254,9 +257,10 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 - `privacyguard/utils/export_{transaction,validation}.py` - 导出临时文件、重开校验、原子发布
 - `privacyguard/utils/pdf_{inventory,sanitize,structure,regions,navigation}.py` - 清点/净化/结构/区域
 - `privacyguard/utils/word_parts.py` / `word_crypto.py` - Word XML 部件覆盖 / 加密文档解密
-- `privacyguard/ui/dialogs/` - 13 Dialog modules (Settings/TraceClean/WordRules/ImageList/
+- `privacyguard/ui/wrap_review.py` - scanned keyword preview selection, page validation and confirmation
+- `privacyguard/ui/dialogs/` - 14 Dialog modules on the v40.4.0 follow-up test branch (Settings/TraceClean/WordRules/ImageList/
   PasswordOpen/ManualRegion/Encrypt/Feedback/Donate/PdfExportOptions/PdfExportProgress/
-  BatchFilePlan/WordCoverage)
+  BatchFilePlan/WordCoverage/WrapReview)
 - `privacyguard/ui/widgets.py` - SinglePageCanvas / PdfPreviewScrollArea / _ScreenColorPickerOverlay
 - `privacyguard/ui/panels/` - ExtractSidePanel / BookmarkSidePanel / RedactionReviewPanel
 - `privacyguard/workers/` - OCR / Word / image-merge / batch-replace / search / inspection workers
@@ -273,11 +277,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-Windows `venv_win` 复测（2026-12-26，v40.4.0 后续密排扫描页修复，未发布）共 1,052 项，1,049 通过，3 跳过
+Windows `venv_win` 复测（2026-12-27，v40.4.0 后续跨行确认，未发布）共 1,072 项，1,069 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
 `tests/unit/test_pdf_navigation.py` 会通过子进程运行 31 项桌面集成测试，
-在上述 1,052 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
+在上述 1,072 项中按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -300,7 +304,7 @@ Windows `venv_win` 复测（2026-12-26，v40.4.0 后续密排扫描页修复，�
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前基线 1,052（v40.4.0 后续修复，2026-12-26 实测；
+新测试文件自动纳入，清单永不漂移）；当前基线 1,072（v40.4.0 后续修复，2026-12-27 实测；
 含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash
