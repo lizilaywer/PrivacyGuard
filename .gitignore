@@ -83,6 +83,9 @@ releases/**/*.dmg
 releases/**/*.zip
 releases/**/*.exe
 releases/**/*.sha256
+# Local preview examples and screenshots travel with test builds only.
+releases/candidates/**/*.pdf
+releases/candidates/**/*.png
 releases/macos/PrivacyGuard.app/
 
 # Windows build

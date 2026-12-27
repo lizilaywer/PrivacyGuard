@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新：2026-12-27 ｜ 基线：v40.4.1
+最后更新：2026-12-27 ｜ 基线：v40.4.2
 
 ---
 
@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 119 个 .py / 25,511 行（as of v40.4.1）
+privacyguard/                    # 130 个 .py / 28,516 行（as of v40.4.2）
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
@@ -47,6 +47,9 @@ privacyguard/                    # 119 个 .py / 25,511 行（as of v40.4.1）
 │   ├── model_paths.py           # 本地模型路径
 │   ├── text_pdf.py              # 文本型 PDF 命中 + 校验位
 │   ├── line_wrap.py / wrapped_search.py / ink_alignment.py / scan_lines.py
+│   ├── scan_orientation.py / direction_retry.py  # 扫描方向、坐标回映和有条件复读
+│   ├── print_reference.py                       # 整词跨行时核对未增强的图像
+│   ├── glyph_bounds.py / scan_detail.py          # 按原始扫描网格核对笔画
 │   ├── mixed_pdf.py             # 混合 PDF
 │   ├── person_name.py           # 称谓锚定人名（纯规则）
 │   ├── seal_detection.py        # 印章
@@ -61,7 +64,9 @@ privacyguard/                    # 119 个 .py / 25,511 行（as of v40.4.1）
 │   ├── office_style.py          # 补充弹窗共享样式
 │   ├── word_preview_resources.py# Word 私有资源与加载状态核对
 │   ├── wrap_review.py           # 跨行候选的筛选、预览与成组确认
+│   ├── direction_review.py      # 方向预览和页面旋转事务
 │   ├── dialogs/                 # 设置、导出、复核等窗口
+│   │   ├── direction_review_dialog.py # 逐页看方向、选择是否转正
 │   │   └── wrap_review_dialog.py # 预览两个行段后确认，或转到逐条复核
 │   ├── panels/                  # Extract / Bookmark / RedactionReview
 │   └── mixins/                  # 10 个 Mixin（8 个用于 MainWindow）
@@ -180,10 +185,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.4.1）
+## 当前版本信息（as of v40.4.2）
 
-- **版本**：v40.4.1（`version.txt` 为唯一来源）
+- **版本**：v40.4.2（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：10,068 行
-- **`privacyguard/`**：119 个 Python 文件 / 25,511 行
-- **测试**：`tests/unit` 1,076 项（90 个 `test_*.py`），其中一项会调用 31 项桌面集成测试。`tests/legacy` 不参与 discover。
+- **`main.py`**：10,074 行
+- **`privacyguard/`**：130 个 Python 文件 / 28,516 行
+- **测试**：`tests/unit` 1,163 项（99 个 `test_*.py`），其中一项会调用 33 项桌面集成测试。`tests/legacy` 不参与 discover。

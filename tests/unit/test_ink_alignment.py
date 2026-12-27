@@ -137,15 +137,23 @@ class InkTests(unittest.TestCase):
         for box in ([], [[0, 0]] * 4, [[0, 0], [40, 0], [40, 10], [0, 10]], [[np.inf, 0]] * 4):
             self.assertIsNone(ink_sub_rect(box, "李四", (0, 2), np.zeros((10, 10, 3), np.uint8), 2))
 
-    def test_explicit_adjustments_do_not_switch_estimator(self):
-        for key in ("off_x", "off_w", "box_adjust_ratio"):
+    def test_explicit_adjustments_still_locate_the_phrase_before_calibration(self):
+        for key, expected in [
+            ("off_x", (2.9, 2, 13, 10)),
+            ("off_w", (3, 2, 12.9, 10)),
+            ("box_adjust_ratio", (3.65, 2.3, 11.7, 9.4)),
+        ]:
             worker = OCRWorker("", [], False, "", 1, 0, 0)
             setattr(worker, key, 0.1)
-            with patch("privacyguard.ocr.ink_alignment.ink_sub_rect") as align:
-                worker.calculate_sub_rect(
-                    [[1, 0], [32, 0], [32, 12], [1, 12]], "李四", (0, 1), img_region=np.full((16, 40, 3), 255, np.uint8)
-                )
-                align.assert_not_called()
+            image = np.full((16, 40, 3), 255, np.uint8)
+            image[4:10, 6:13] = 0
+            box = [[1, 0], [32, 0], [32, 12], [1, 12]]
+            with patch("privacyguard.ocr.ink_alignment.ink_sub_rect",
+                       return_value=((3, 2, 13, 10), False)) as align:
+                rect = worker.calculate_sub_rect(box, "李四", (0, 1), img_region=image)
+                align.assert_called_once_with(box, "李四", (0, 1), image, 1)
+                self.assertFalse(worker._alignment_review)
+                np.testing.assert_allclose(rect.getRect(), expected)
 
     def test_short_banner_included_and_large_clip_not_allocated(self):
         banner = (7.2, 15.9, 217.2, 35.9)

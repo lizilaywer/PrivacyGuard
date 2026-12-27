@@ -93,6 +93,13 @@ class RapidOCREngine(BaseOCREngine):
                 raise OCRInspectionError("密排文字补查结果不完整")
             return list(zip(result.txts, result.scores))
 
+    def classify_lines(self, crops):
+        """Small independent ballot for a suspected column grid. Keep detector flags intact."""
+        with RapidOCREngine._shared_lock:
+            if self._engine is None or not crops:
+                return ()
+            return tuple(self._engine.text_cls(crops).cls_res or ())
+
     def recognize(self, image: np.ndarray) -> List[OCRResult]:
         """
         使用 RapidOCR 识别图像
@@ -144,16 +151,14 @@ class RapidOCREngine(BaseOCREngine):
                 self._engine = cls._shared_engine
             # v40.1.4：锁内推理——同一份引擎串行执行，跨线程（扫描 worker 与
             # 主线程框选）安全；顺序场景无锁竞争。
-            if getattr(self, 'enable_char_boxes', False):
-                output = self._engine(image, return_word_box=self.enable_char_boxes,
-                                      return_single_char_box=self.enable_char_boxes)
-            else:
-                # Reset shared mutable options without changing the legacy call
-                # signature (also compatible with injected test engines).
-                if self._engine is cls._shared_engine:
-                    self._engine.return_word_box = False
-                    self._engine.return_single_char_box = False
-                output = self._engine(image)
+            characters = getattr(self, 'enable_char_boxes', False)
+            # Reset shared mutable options without changing the legacy call
+            # signature (also compatible with injected test engines).
+            if not characters and self._engine is cls._shared_engine:
+                self._engine.return_word_box = False
+                self._engine.return_single_char_box = False
+            from .scan_orientation import recognize_with_directions
+            output, directions = recognize_with_directions(self._engine, image, characters=characters)
         results = []
 
         # v37.7.14 cp44: v3.x 返回 RapidOCROutput 对象，需读取分离的 boxes/txts/scores
@@ -226,12 +231,10 @@ class RapidOCREngine(BaseOCREngine):
                     chars = align_characters(text, box_list, word_results[i])
                 except (TypeError, IndexError, KeyError):
                     pass  # optional alignment must never remove its OCR line
+            turn, score = directions[i] if directions else (None, 0.)
             results.append(OCRResult(
-                text=text,
-                box=box_list,
-                chars=chars,
-                confidence=confidence,
-                engine="rapidocr"
+                text=text, box=box_list, chars=chars, confidence=confidence,
+                engine="rapidocr", reading_turn=turn, direction_confidence=score,
             ))
 
         return results

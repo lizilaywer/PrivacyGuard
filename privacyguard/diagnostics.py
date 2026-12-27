@@ -143,6 +143,66 @@ def _verify_scanned_wrap(window, root, run_scan):
         raise AssertionError("Confirmed OCR word must cover both ends and replace only once")
 
 
+def _verify_scan_directions(window, root, run_scan):
+    """Exercise the frozen OCR classifier, GUI result delivery and reopened export."""
+    import fitz
+    import numpy as np
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    from privacyguard.utils.pdf_hits import reading_turn
+    from privacyguard.utils.scan_state import direction_pages
+
+    source = root / "sideways-scan.pdf"
+    output = root / "sideways-output.pdf"
+    turns = (0, 90, 180, 270)
+    with fitz.open() as original, fitz.open() as scan:
+        page = original.new_page(width=330, height=140)
+        for i, line in enumerate(("请先核对申请材料是否齐全", "办事人员应当仔细审核",
+                                  "请将材料按时交到服务窗口", "第二页保留原始方向")):
+            page.insert_text((18, 32+29*i), line, fontname="china-s", fontsize=17)
+        for turn in turns:
+            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2).prerotate(turn))
+            dst = scan.new_page(width=pix.width*.5, height=pix.height*.5)
+            dst.insert_image(dst.rect, pixmap=pix)
+        scan.save(source)
+    before = source.read_bytes()
+    window._handle_dropped_files([str(source)])
+    previous = window.active_rules, window.custom_keyword_rules
+    try:
+        window.active_rules = []
+        window.custom_keyword_rules = [{"enabled": True, "find": "材料", "replace": ""}]
+        run_scan("Sideways scans", window.btn_scan.click)
+    finally:
+        window.active_rules, window.custom_keyword_rules = previous
+    directions = direction_pages(window.page_data)
+    if {i: d["turn"] for i, d in directions.items()} != {1: 90, 2: 180, 3: 270}:
+        raise AssertionError("Missing or incorrect per-page reading directions")
+    for i, turn in enumerate(turns):
+        boxes = window.page_data[i]["ocr"]
+        if len(boxes) != 2 or any(reading_turn(hit) != turn for hit in boxes):
+            raise AssertionError("Expected exactly two oriented hits per page")
+    with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "PDF Files (*.pdf)")),
+          patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+        window.save_pdf()
+
+    def pixels(page, turn):
+        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), colorspace=fitz.csGRAY, alpha=False)
+        return np.rot90(np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width), turn//90)
+
+    with fitz.open(output) as saved, fitz.open(source) as original:
+        if len(saved) != 4 or source.read_bytes() != before:
+            raise AssertionError("Scan changed page count or source file")
+        for i, turn in enumerate(turns):
+            if saved[i].rotation or saved[i].rect != original[i].rect:
+                raise AssertionError("Recognition must preserve the displayed page")
+            old, new = pixels(original[i], turn), pixels(saved[i], turn)
+            for x, y in ((137, 26), (69, 84)):
+                roi = np.s_[2*y-10:2*y+10, 2*x-26:2*x+26]
+                if old[roi].min() >= 100 or new[roi].max() >= 12:
+                    raise AssertionError("Oriented output missed a target")
+            if not np.array_equal(old[91:130], new[91:130]):
+                raise AssertionError("Oriented output touched a neighbouring line")
+
+
 def _verify_wrapped_exports(window, root, run_scan, checks):
     """Exercise real UI commands in both source and frozen programs."""
     import secrets
@@ -294,6 +354,8 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
 
         _verify_scanned_wrap(window, root, run_scan)
         checks["scanned_keyword_wrap_confirmation"] = True
+        _verify_scan_directions(window, root, run_scan)
+        checks["sideways_scan_and_export"] = True
 
         window._handle_dropped_files([str(word_path)])
         run_scan("Word scan", window.btn_scan.click)

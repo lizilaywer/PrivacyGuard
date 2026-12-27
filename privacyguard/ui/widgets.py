@@ -252,7 +252,7 @@ class SinglePageCanvas(QLabel):
 
             # 先删手动框（从后往前，优先删除上层）
             for i in range(len(self.rects_manual) - 1, -1, -1):
-                screen_rect = self.pdf_to_screen(_hit_rect(self.rects_manual[i]))
+                screen_rect = self._mask_hit_area(_hit_rect(self.rects_manual[i]))
                 if DEBUG_MODE:
                     print(f"[DEBUG] 检查手动框[{i}]: {screen_rect}, contains={screen_rect.contains(click_pos)}")
                 if screen_rect.contains(click_pos):
@@ -268,7 +268,7 @@ class SinglePageCanvas(QLabel):
             # 再删 OCR 框
             if not deleted:
                 for i in range(len(self.rects_ocr) - 1, -1, -1):
-                    screen_rect = self.pdf_to_screen(_hit_rect(self.rects_ocr[i]))
+                    screen_rect = self._mask_hit_area(_hit_rect(self.rects_ocr[i]))
                     if DEBUG_MODE:
                         print(f"[DEBUG] 检查OCR框[{i}]: {screen_rect}, contains={screen_rect.contains(click_pos)}")
                     if screen_rect.contains(click_pos):
@@ -291,11 +291,13 @@ class SinglePageCanvas(QLabel):
                     print("[DEBUG] ✗ 未点击到任何矩形框")
 
     def pdf_to_screen(self, rect):
-        """v7.0 实现 - 带小的容错范围"""
-        base_rect = QRectF(rect.x()*self.zoom_scale, rect.y()*self.zoom_scale,
-                           rect.width()*self.zoom_scale, rect.height()*self.zoom_scale)
-        # 扩展 2 像素容错范围，处理点击边界的情况
-        return base_rect.adjusted(-2, -2, 2, 2)
+        """按 PDF 实际覆盖区域绘制，保留小数坐标。"""
+        return QRectF(rect.x()*self.zoom_scale, rect.y()*self.zoom_scale,
+                      rect.width()*self.zoom_scale, rect.height()*self.zoom_scale)
+
+    def _mask_hit_area(self, rect):
+        """v7.0：仅在右键删除时保留边缘外 2 个逻辑像素的点击容差。"""
+        return self.pdf_to_screen(rect).adjusted(-2, -2, 2, 2)
 
     def paintEvent(self, event):
         """v7.0 实现
@@ -318,7 +320,7 @@ class SinglePageCanvas(QLabel):
         painter.setBrush(self.mask_color)
 
         # 1. 绘制 AI 框 + 叠加替换文本
-        from privacyguard.utils.pdf_hits import effective_entry
+        from privacyguard.utils.pdf_hits import effective_entry, reading_turn
         visible = effective_entry({"ocr": self.rects_ocr, "manual": self.rects_manual})
         for item in visible["ocr"]:
             r = _hit_rect(item)
@@ -327,7 +329,7 @@ class SinglePageCanvas(QLabel):
             painter.drawRect(sr)
             replace_text = _hit_replace_text(item)
             if replace_text:
-                self._draw_replace_text(painter, sr, replace_text)
+                self._draw_replace_text(painter, sr, replace_text, reading_turn(item))
 
         # 2. 绘制 手动框 + 叠加替换文本
         for item in visible["manual"]:
@@ -337,7 +339,7 @@ class SinglePageCanvas(QLabel):
             painter.drawRect(sr)
             replace_text = _hit_replace_text(item)
             if replace_text:
-                self._draw_replace_text(painter, sr, replace_text)
+                self._draw_replace_text(painter, sr, replace_text, reading_turn(item))
 
         # 3. 绘制 拖拽框 (始终红色边框，提示用)
         if self.drawing and not self.current_rect.isEmpty():
@@ -355,13 +357,25 @@ class SinglePageCanvas(QLabel):
             painter.setBrush(QColor(255, 224, 102, 110))
             painter.drawRect(sr)
 
-    def _draw_replace_text(self, painter, screen_rect, text):
+    def _draw_replace_text(self, painter, screen_rect, text, turn=0):
         """v37.7.13 cp43: 在遮罩矩形上绘制替换文本（对比色 + 居中）。
 
         cp43-fix: 字号基于遮罩矩形高度（已含缩放），与原文字大小匹配。
         screen_rect.height() 反映被替换原文字的视觉高度，用 pixelSize
         直接匹配像素高度，放大/缩小时自动同步。
         """
+        if turn:
+            w, h = screen_rect.width(), screen_rect.height()
+            if turn % 180:
+                w, h = h, w
+            painter.save()
+            try:
+                painter.translate(screen_rect.center())
+                painter.rotate(turn)
+                self._draw_replace_text(painter, QRectF(-w/2, -h/2, w, h), text)
+            finally:
+                painter.restore()
+            return
         mask = self.mask_color
         # 判断遮罩色明度：黑遮罩用白字，其余用黑字
         lightness = (mask.red() + mask.green() + mask.blue()) / 3

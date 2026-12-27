@@ -85,12 +85,13 @@ class TestCharAlignment(unittest.TestCase):
         result = OCRResult(self.text, self.line, self.chars, .99, "rapidocr")
         self.assertEqual(list(iter_ocr_lines([result])), [(self.line, self.text)])
 
-    def test_worker_preserves_explicit_geometry_settings(self):
+    def test_offset_cannot_discard_character_bounds_when_the_image_is_unavailable(self):
         worker = OCRWorker("unused.pdf", [], False, "", 2, 1, 0)
-        with patch.object(worker, "_calculate_from_line", return_value=QRectF(1, 2, 3, 4)) as legacy:
+        with patch.object(worker, "_calculate_from_line") as legacy:
             self.assertEqual(worker.calculate_sub_rect(self.line, self.text, (3, 5), chars=self.chars),
-                             QRectF(1, 2, 3, 4))
-        legacy.assert_called_once()
+                             QRectF(*character_sub_rect(self.line, self.text, self.chars, (3, 5), 2)))
+        legacy.assert_not_called()
+        self.assertTrue(worker._alignment_review)
 
     def test_worker_uses_legacy_when_chars_absent(self):
         worker = OCRWorker("unused.pdf", [], False, "", 2, 0, 0)

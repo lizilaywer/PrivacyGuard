@@ -34,6 +34,8 @@ class ReviewMixin:
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.review_dock)
         self.review_dock.hide()
         self.review_panel.wrap_button.clicked.connect(lambda: wrap_review.offer(self))
+        from privacyguard.ui.direction_review import open_direction_review
+        self.review_panel.direction_button.clicked.connect(lambda: open_direction_review(self))
         self.review_panel.locate.connect(self.review_locate)
         self.review_panel.decide.connect(self.review_decide)
         self.review_panel.inspect_requested.connect(self.start_page_inspection)
@@ -111,9 +113,11 @@ class ReviewMixin:
     def show_pending_review(self):
         """Surface inert candidates after the worker has fully stopped."""
         from privacyguard.utils.review_decisions import scan_notice
-        if scan_notice(self.page_data):
+        from privacyguard.utils.scan_state import direction_message
+        directions = direction_message(self.page_data, warn_only=True)
+        if scan_notice(self.page_data) or directions:
             pending = any(entry.get("_pending") for entry in self.page_data.values())
-            self.review_panel.filter.setCurrentIndex(4 if pending else 5)
+            self.review_panel.filter.setCurrentIndex(4 if pending else 0 if directions else 5)
             self.review_dock.show()
             self.refresh_review()
 
@@ -124,6 +128,13 @@ class ReviewMixin:
         self.review_panel.tree.setEnabled(not busy)
         self.review_panel.wrap_button.setVisible(self.doc is not None and not busy
                                                  and bool(wrap_review.preview_rows(self.page_data)))
+        from privacyguard.utils.scan_state import direction_pages
+        directions = direction_pages(self.page_data) if self.doc is not None and not busy else {}
+        self.review_panel.direction_button.setVisible(bool(directions))
+        if directions:
+            uncertain = sum(info["review"] for info in directions.values())
+            self.review_panel.direction_button.setText(
+                f"查看方向 · {uncertain} 页需核对" if uncertain else f"查看识别方向 · {len(directions)} 页")
         self.review_panel.inspect_button.setEnabled(not busy and self.doc is not None)
         rows = []
         if self.doc is not None:
@@ -189,7 +200,8 @@ class ReviewMixin:
             if row.get("geometry"):
                 self._flash_search_hit(row.get("parts") or row["geometry"])
                 if self.review_dock.isVisible():
-                    self.review_panel.preview_parts(self.doc[self.current_page], row.get("parts") or [row["geometry"]])
+                    self.review_panel.preview_parts(self.doc[self.current_page], row.get("parts") or [row["geometry"]],
+                                                    row.get("reading_turn", 0))
             self._set_info_bar_message(f'已定位第 {self.current_page+1} 页，请核对选定位置。')
         elif self.word_doc is not None and "key" in row:
             from privacyguard.utils.word_preview_extra import locate_block

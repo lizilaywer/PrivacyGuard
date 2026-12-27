@@ -141,11 +141,14 @@ def offer(window, rows=None):
         pages = {r["page"] for r in rows}
         originals = {p: deepcopy(window.page_data[p]) for p in pages}
         fingerprints = {p: page_fingerprint(doc[p]) for p in pages}
-        previews = [(r["page"] + 1, review_preview(doc[r["page"]], r["parts"], 218, require_all=True)) for r in rows]
+        from privacyguard.utils.scan_state import direction_message
+        previews = [(r["page"] + 1, review_preview(doc[r["page"]], r["parts"], 218,
+                                                   require_all=True, turn=r.get("reading_turn", 0))) for r in rows]
         dialog = WrapReviewDialog(
             window, previews, count_applied(window.page_data),
             remaining=pending_count(window.page_data) - len(rows),
-            notice=scan_notice(window.page_data, include_pending=False))
+            notice="\n".join(filter(None, (scan_notice(window.page_data, include_pending=False),
+                                            direction_message(window.page_data)))))
         try:
             accepted = dialog.exec() == QDialog.DialogCode.Accepted
         finally:

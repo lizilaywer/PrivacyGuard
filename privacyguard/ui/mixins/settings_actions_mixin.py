@@ -369,7 +369,7 @@ class SettingsActionsMixin:
         current_label = self.combo_precision.currentText().strip()
         enhance_text = "已开启图像增强" if self.cb_enhance.isChecked() else "图像增强关闭"
         self.lbl_precision_summary.setText(
-            f"当前扫描模式：{current_label} · 向左修正 {self.spin_offset_x.value()} px · 宽度收缩 {self.spin_offset_w.value()} px · {enhance_text}"
+            f"当前扫描模式：{current_label} · 向左修正 {self.spin_offset_x.value()} pt · 宽度收缩 {self.spin_offset_w.value()} pt · {enhance_text}"
         )
         self._refresh_settings_overview()
 

@@ -141,6 +141,101 @@ class PreviewInputTests(unittest.TestCase):
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.app.processEvents()
 
+    def test_direction_review_keeps_original_until_explicit_rotation_and_undo(self):
+        from privacyguard.ui.dialogs.direction_review_dialog import DirectionReviewDialog
+        from privacyguard.ui.direction_review import open_direction_review
+        from privacyguard.utils.scan_state import accept_pdf_result, direction_pages
+
+        w = self.window
+        info = {0: dict(turn=90, whole=True, review=False),
+                1: dict(turn=270, whole=False, review=False),
+                2: dict(turn=180, whole=True, review=True),
+                3: dict(turn=270, whole=True, review=False)}
+        accept_pdf_result(w, {"__scan_meta__": {"directions": info}}, targeted=True)
+        w.page_data[0]["manual"] = [
+            dict(rect=QRectF(10, 100, 20, 90), replace_text="甲", reading_turn=90)]
+        w.page_data[0]["_pending"] = [
+            dict(rect=QRectF(20, 400, 22, 86), status="suggested", reading_turn=90)]
+        w._capture_undo_state()
+        w.refresh_review()
+        self.assertFalse(w.review_panel.direction_button.isHidden())
+        original = w.doc
+
+        def cancel(d):
+            self.assertIs(d.parent(), w)
+            self.assertEqual(d.number, 2)  # uncertain first
+            self.assertEqual(d.turn, 180)
+            self.assertFalse(d._image.isNull())
+            self.assertEqual(d._bulk, {0: -90, 3: -270})
+            d.original.click()
+            self.assertFalse(d.rotate_one.isEnabled())
+            d.left.click()
+            self.assertEqual(d.turn, 90)
+            d.right.click()
+            d.page_list.setCurrentIndex(d.order.index(1))
+            self.assertEqual(d.turn, 0)  # partial image only
+            return d.DialogCode.Rejected
+
+        with patch.object(DirectionReviewDialog, "exec", cancel):
+            open_direction_review(w)
+        self.assertIs(w.doc, original)
+        self.assertEqual(direction_pages(w.page_data), info)
+
+        def turn(d):
+            d.page_list.setCurrentIndex(d.order.index(0))
+            self.assertTrue(d.rotate_one.isEnabled())
+            self.assertEqual(d.turn, 90)
+            d.rotate_one.click()
+            return d.result()
+
+        with patch.object(DirectionReviewDialog, "exec", turn):
+            open_direction_review(w)
+        self.assertEqual(w.doc[0].rotation, 270)
+        self.assertTrue(w._pdf_modified)
+        self.assertEqual(w.page_data[0]["manual"][0]["reading_turn"], 0)
+        self.assertEqual(w.page_data[0]["manual"][0]["rect"], QRectF(100, 420, 90, 20))
+        self.assertEqual(w.page_data[0]["_pending"][0]["rect"], QRectF(400, 408, 86, 22))
+        self.assertNotIn(0, direction_pages(w.page_data))
+        w.undo()
+        self.assertEqual(w.doc[0].rotation, 0)
+        self.assertEqual(w.page_data[0]["manual"][0]["reading_turn"], 90)
+        self.assertEqual(direction_pages(w.page_data), info)
+        w.redo()
+        self.assertEqual(w.doc[0].rotation, 270)
+        self.assertEqual(w.page_data[0]["manual"][0]["reading_turn"], 0)
+
+    def test_direction_bulk_is_one_edit_excludes_mixed_and_rolls_back_on_error(self):
+        from privacyguard.ui.dialogs.direction_review_dialog import DirectionReviewDialog
+        from privacyguard.ui.direction_review import open_direction_review
+        from privacyguard.utils.pdf_page_edit import PageEdit
+
+        w = self.window
+        for i, turn in enumerate((90, 270, 180, 180)):
+            w.page_data[i]["_direction"] = dict(turn=turn, whole=i != 1, review=i == 2)
+        w._capture_undo_state()
+        original = w.doc
+
+        def bulk(d):
+            d.left.click()  # manual preview must not override suggestions
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                d.rotate_all.click()
+            return d.result()
+
+        with patch.object(DirectionReviewDialog, "exec", bulk):
+            with (patch.object(PageEdit, "commit", side_effect=ValueError),
+                  patch.object(QMessageBox, "warning") as warning):
+                open_direction_review(w)
+                warning.assert_called_once()
+            self.assertIs(w.doc, original)
+            self.assertEqual([p.rotation for p in w.doc], [0]*4)
+            with patch.object(w, "_ensure_edit_permission", return_value=False):
+                open_direction_review(w)
+            self.assertIs(w.doc, original)
+            open_direction_review(w)
+        self.assertEqual([p.rotation for p in w.doc], [270, 0, 0, 180])
+        w.undo()
+        self.assertEqual([p.rotation for p in w.doc], [0]*4)
+
     def test_word_preview_recovers_missing_native_completion_across_documents(self):
         from docx import Document
         from PIL import Image

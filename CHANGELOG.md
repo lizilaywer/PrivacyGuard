@@ -2,6 +2,18 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) - 2026-12-27 · 横放、倒置的扫描页也能直接查找和脱敏
+
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-v40.4.2-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-40.4.2-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-2) · [回退到 v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1)
+
+- **不必先逐页转正。** 输入完整关键词，软件根据文字方向识别，把遮罩放回原页。默认保留页面方向，原件不变。
+- **想转正时，先看预览。** 在“脱敏复核”里打开“查看识别方向”，可旋转本页，或按建议批量转正方向明确的页面。支持撤销。
+- **分成两行的词可以一起核对。** 改善了行距紧、文字略斜和行尾长短不一的扫描件。确认后分段遮住，替换词只写一次。
+- **遮罩更贴近笔画。** 修正了侧放表格里的窄框、单字行笔画缺角和部分紧邻文字被多遮的问题。沿用原有本地 OCR 引擎和模型。
+- **复核与导出**　搜索、框选全文、自定义关键词和替换文字跟随阅读方向。成品自检增加四种方向的扫描页。方向窗口显示原文，橙框确认前仍未遮罩。模糊、混排、印章及表格交界请放大复查。
+
+[看操作实图](user-guides/用户使用手册.md#direction) · [测试方法与适用边界](docs/current/RELEASE_AUDIT_20261227_V4042.md) · [全部改动](https://github.com/lizilaywer/PrivacyGuard/compare/v40.4.1...v40.4.2)
+
 ## [v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) - 2026-12-27 · 扫描件跨行识别与预览确认
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-v40.4.1-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-40.4.1-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-1) · [回退到 v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)

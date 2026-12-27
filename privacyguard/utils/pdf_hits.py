@@ -22,6 +22,12 @@ def value(hit, name, default=""):
     return hit.get(name, default) if isinstance(hit, dict) else default
 
 
+def reading_turn(hit):
+    """Degrees clockwise on display. Unannotated legacy labels are horizontal."""
+    turn = value(hit, "reading_turn", 0)
+    return turn if type(turn) is int and turn in (90, 180, 270) else 0
+
+
 def token(*values):
     return sha256(repr(values).encode("utf8")).hexdigest()[:24]
 
@@ -49,7 +55,10 @@ def grouped_parts(parts, replacement, group="", **meta):
     anchor = max(range(len(parts)), key=lambda n: boxes[n].width() * boxes[n].height())
     # In an ordinary horizontal split a short alias belongs at the start.
     # For a rotated page, use the most spacious segment.
-    if boxes[0].width() >= 6 * len(replacement or "") + 1 and boxes[0].height() >= 7:
+    w, h = boxes[0].width(), boxes[0].height()
+    if reading_turn(meta) % 180:
+        w, h = h, w
+    if w >= 6 * len(replacement or "") + 1 and h >= 7:
         anchor = 0
     result = []
     for index, (part, rect) in enumerate(zip(parts, boxes)):
@@ -95,6 +104,8 @@ def _coalesce(primary, secondary, *, topmost=False):
     left, right = value(primary, "replace_text"), value(secondary, "replace_text")
     if not left and right and not topmost:
         result["replace_text"] = right
+    if not topmost and reading_turn(secondary) and (not left or left == right) and "reading_turn" not in result:
+        result["reading_turn"] = reading_turn(secondary)
     if (left and right and left != right) or value(secondary, "conflict"):
         result["conflict"] = True
     if not result.get("review_hint") and value(secondary, "review_hint"):
@@ -104,12 +115,25 @@ def _coalesce(primary, secondary, *, topmost=False):
     return result
 
 
+def _same_part(item, old, rect, prev, topmost):
+    if group_key(item) != group_key(old) or value(item, "part") != value(old, "part"):
+        return False
+    if rect == prev:
+        return True
+    # Review restore stores x/y/width/height to four decimal places. A rescan
+    # can therefore differ by up to .0001 pt at the far edges. Coalesce these
+    # copies by union, keeping the new label and both original extents.
+    if not topmost or value(item, "action") != "targeted" or value(old, "action") != "targeted":
+        return False
+    return all(abs(a-b) <= .000101 for a, b in zip(rect.getCoords(), prev.getCoords()))
+
+
 def merge_rectangles(items, *, topmost=False, iou=None):
     """Preserve the union even when a short hit was the first to arrive.
 
     Work in narrow horizontal bands to avoid comparing every pair of hits in
-    a long table. Explicit multi-part hits stay separate; only identical
-    geometry from a duplicate layer may be discarded.
+    a long table. Explicit multi-part hits stay separate; duplicate
+    parts from a restored targeted scan retain the union of both extents.
     """
     if not items or len(items) == 1:
         return items
@@ -133,8 +157,7 @@ def merge_rectangles(items, *, topmost=False, iou=None):
                 continue
             prev = rect_of(old)
             if group_key(item) or group_key(old):
-                if (group_key(item) == group_key(old) and value(item, "part") == value(old, "part")
-                        and rect == prev):
+                if _same_part(item, old, rect, prev, topmost):
                     matches.append(idx)
                 continue
             if not _overlap(rect, prev):

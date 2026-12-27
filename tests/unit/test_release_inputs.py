@@ -19,6 +19,7 @@ class ReleaseInputs(TestCase):
     def test_both_packages_must_pass_every_gui_and_export_check(self):
         self.assertGreaterEqual(len(REQUIRED_CHECKS), 18)
         self.assertIn("scanned_keyword_wrap_confirmation", REQUIRED_CHECKS)
+        self.assertIn("sideways_scan_and_export", REQUIRED_CHECKS)
         report = dict(status="ok", version="12", checks=dict.fromkeys(REQUIRED_CHECKS, True))
         verify_smoke_result(report, "12")
         for key in REQUIRED_CHECKS:

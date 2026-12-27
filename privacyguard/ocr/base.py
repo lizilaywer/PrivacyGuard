@@ -32,6 +32,10 @@ class OCRResult:
     chars: List[CharInfo]   # 可选字符列表；不可靠或旧引擎返回 []
     confidence: float
     engine: str         # 来源引擎标识 "rapidocr" 或 "paddleocr"
+    # Counterclockwise rotation in degrees applied to the recognized row.
+    # Box coordinates still refer to the original image.
+    reading_turn: int | None = None
+    direction_confidence: float = 0.0
 
 
 class BaseOCREngine(ABC):

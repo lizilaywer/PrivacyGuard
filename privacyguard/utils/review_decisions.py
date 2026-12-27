@@ -44,9 +44,10 @@ def _choice_key(info):
 
 
 def _hit_choice(group):
-    from .pdf_hits import value
+    from .pdf_hits import reading_turn, value
     hit = group[0]
     return {"geometry": geometry(hit), "parts": [geometry(h) for h in group],
+            **({"reading_turn": reading_turn(hit)} if reading_turn(hit) else {}),
             "action": value(hit, "action"), "review_hint": value(hit, "review_hint"),
             "replace_text": next((value(h, "replace_text") for h in group if value(h, "replace_text")), ""),
             "rule": value(hit, "rule"), "rule_id": value(hit, "rule_id"), "group": value(hit, "group"),
@@ -170,7 +171,8 @@ def decide_pdf_group(entry, row, state, fingerprint):
             return False
         boxes = [QRectF(*b) for b in prior.get("parts", [prior["geometry"]])]
         label = prior.get("replace_text", "")
-        params = {k: prior[k] for k in ("rule", "rule_id", "action", "review_hint", "conflict") if prior.get(k)}
+        params = {k: prior[k] for k in ("rule", "rule_id", "action", "review_hint", "conflict",
+                                        "reading_turn") if prior.get(k)}
         if len(boxes) > 1 or prior.get("group"):
             restored = grouped_parts(boxes, label, prior.get("group"), status="confirmed", **params)
             entry["manual" if prior.get("action") == "targeted" else "ocr"].extend(restored)
@@ -206,7 +208,7 @@ def decide_pdf_group(entry, row, state, fingerprint):
 
 
 def pdf_review_rows(page, entry):
-    from .pdf_hits import hit_groups, value
+    from .pdf_hits import hit_groups, reading_turn, value
     decisions = {_choice_key(d): d for d in entry.get("_review", []) if not d.get("stale")}
     for source in ("ocr", "manual", "_pending"):
         for index, group in enumerate(hit_groups(entry.get(source, []))):
@@ -226,6 +228,7 @@ def pdf_review_rows(page, entry):
                 label += " · " + hint
             yield {"page": page, "source": source, "index": index, "geometry": position, "choice_key": key,
                    "parts": [geometry(h) for h in group], "group": value(hit, "group"),
+                   **({"reading_turn": reading_turn(hit)} if reading_turn(hit) else {}),
                    "reason": hint or label, "check_bounds": hint.startswith("图片框"),
                    "label": f"第 {page+1} 页 · " + label,
                    "state": "confirmed" if source == "manual" or value(hit, "status") == "confirmed"
@@ -235,6 +238,7 @@ def pdf_review_rows(page, entry):
             stale = d.get("stale", False)
             yield {"page": page, "source": "status" if stale else "ocr", "geometry": d["geometry"],
                    "choice_key": _choice_key(d),
+                   **({"reading_turn": reading_turn(d)} if reading_turn(d) else {}),
                    "parts": d.get("parts", [d["geometry"]]), "state": "stale" if stale else "excluded",
                    "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")}
 

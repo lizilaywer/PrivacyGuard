@@ -7,10 +7,10 @@
 """Small, selection-scoped crops of the visible page for manual verification."""
 import fitz
 from PyQt6.QtCore import QRectF
-from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTransform
 
 
-def review_preview(page, parts, width, *, require_all=False):
+def review_preview(page, parts, width, *, require_all=False, turn=0):
     """Use at most two small in-memory images. Never render the whole page."""
     width = max(176, min(360, int(width)))
     images = []
@@ -24,8 +24,11 @@ def review_preview(page, parts, width, *, require_all=False):
             continue
         margin = min(32, max(3, min(w, h) * .88))
         vertical = min(6, h*.20)
+        if turn % 180:
+            margin, vertical = min(6, w*.20), margin
         region = (area + (-margin, -vertical, margin, vertical)) & page.rect
-        zoom = min(6., (width-2)/region.width, 72/region.height)
+        rw, rh = (region.height, region.width) if turn % 180 else (region.width, region.height)
+        zoom = min(6., (width-2)/rw, 72/rh)
         if zoom <= 0:
             continue
         pix = page.get_pixmap(clip=region, matrix=fitz.Matrix(zoom, zoom),
@@ -38,7 +41,7 @@ def review_preview(page, parts, width, *, require_all=False):
                                 area.width*zoom, area.height*zoom))
         finally:
             pen.end()
-        images.append(im)
+        images.append(im.transformed(QTransform().rotate(-turn)) if turn else im)
     if not images or (require_all and (len(images) != len(parts) or any(im.isNull() for im in images))):
         return None
     output = QPixmap(width, sum(im.height()+3 for im in images))

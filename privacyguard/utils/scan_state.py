@@ -41,6 +41,24 @@ class ScanProgress:
     total: int = 0
     completed: set = field(default_factory=set)
     issues: dict = field(default_factory=dict)
+    directions: dict = field(default_factory=dict)
+
+    def direction(self, page, frame, *, whole=False):
+        """Report display-relative angles only. Never send images or text across Qt."""
+        if not frame.turn and not frame.uncertain:
+            return
+        info = self.directions.setdefault(page, {"turn": 0, "review": False, "whole": False})
+        if frame.uncertain:
+            info["review"] = True
+            if whole and not info["turn"]:
+                info["turn"] = frame.turn
+                info["whole"] = True
+        elif not info["turn"] or info["turn"] == frame.turn:
+            info["turn"] = frame.turn
+            info["whole"] = whole
+        else:
+            info["whole"] = False
+            info["review"] = True
 
     def issue(self, page, reason):
         reasons = self.issues.setdefault(page, [])
@@ -52,6 +70,7 @@ class ScanProgress:
         return {"__scan_meta__": {
             "total": self.total, "completed": sorted(self.completed),
             "issues": {p: list(v) for p, v in self.issues.items()},
+            **({"directions": self.directions.copy()} if self.directions else {}),
             "cancelled": bool(cancelled), "failed": bool(failed),
         }}
 
@@ -83,12 +102,49 @@ def incomplete_message(result):
 def accept_pdf_result(window, result, targeted=False):
     """Keep full-scan coverage distinct from an ad hoc lookup."""
     meta = (result or {}).get("__scan_meta__", {})
+    directions = meta.get("directions", {})
+    for number in set(meta.get("completed", ())) | set(directions):
+        entry = getattr(window, "page_data", {}).get(number)
+        if not isinstance(entry, dict):
+            continue
+        if number in directions:
+            entry["_direction"] = dict(directions[number])
+        elif not targeted:
+            entry.pop("_direction", None)
     if not targeted and "completed" in meta:
         window._ocr_processed_pages.intersection_update(meta["completed"])
     message = incomplete_message(result)
     if targeted:
         window._targeted_incomplete = bool(message or cancelled(window, result))
     return message
+
+
+def direction_pages(data):
+    """Only known quarter turns with explicit flags can reach the preview."""
+    entries = {}
+    for index, entry in (data or {}).items():
+        info = entry.get("_direction") if isinstance(entry, dict) else None
+        if (isinstance(info, dict) and type(info.get("turn")) is int
+                and info["turn"] in (0, 90, 180, 270)
+                and type(info.get("review")) is bool and type(info.get("whole")) is bool
+                and (info["turn"] or info["review"])):
+            entries[index] = {key: info[key] for key in ("turn", "review", "whole")}
+    return entries
+
+
+def direction_message(data, *, warn_only=False):
+    pages = direction_pages(data)
+    uncertain = [str(i+1) for i in sorted(pages) if pages[i]["review"]]
+    corrected = len(pages)-len(uncertain)
+    lines = []
+    if corrected and not warn_only:
+        lines.append(f"已自动转正识别 {corrected} 页，原页方向未改变。")
+    if uncertain:
+        where = "、".join(uncertain[:6]) + (" 等" if len(uncertain) > 6 else "")
+        lines.append(f"第 {where} 页的文字方向需要核对，可能有遗漏或错位。")
+    if lines:
+        lines.append("可在「脱敏复核」中查看方向。")
+    return "".join(lines)
 
 
 def sync_bookmarks(window, targeted=False):

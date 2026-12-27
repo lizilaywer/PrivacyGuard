@@ -114,6 +114,8 @@ class PageEdit:
             if page.rotation != expected:
                 raise ValueError("旋转角度不符")
             entry = self.pages[idx] = copy.deepcopy(self.pages[idx])
+            # The angle belongs to the display at the time of the scan.
+            entry.pop("_direction", None)
             for decision in entry.get("_review", []):
                 decision["stale"] = True
             for key in ("ocr", "manual", "_pending"):
@@ -128,6 +130,9 @@ class PageEdit:
                         )
                     )
                     hits[i] = dict(item, rect=new_rect) if isinstance(item, dict) else new_rect
+                    if isinstance(item, dict) and (item.get("replace_text") or "reading_turn" in item):
+                        from .pdf_hits import reading_turn
+                        hits[i]["reading_turn"] = (reading_turn(item) + delta) % 360
 
     def commit(self, *, insert_at=None, count=0, deleted=(), remap=False):
         """Validate the full result before replacing any live document state."""

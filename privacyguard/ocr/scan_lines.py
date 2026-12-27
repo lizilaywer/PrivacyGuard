@@ -18,6 +18,8 @@ import cv2
 import numpy as np
 
 from .base import OCRResult
+from .compact_rows import LineBox, RowBands, measure_pairs
+from .skew_rows import measure_skew
 
 
 def _cjk(text):
@@ -65,7 +67,8 @@ def row_bands(image, results):
     if not 2 <= len(results) <= 512 or image.shape[0] * image.shape[1] > 6_000_000:
         return {}
     budget = 3_000_000
-    bands = {}
+    bands = RowBands()
+    boxes = []
     for i, r in enumerate(results):
         if (not isinstance(r, OCRResult) or not 0.9 <= r.confidence <= 1 or not r.text
                 or len(r.box) != 4 or len(r.text) > 100 or not _cjk(r.text)):
@@ -79,6 +82,8 @@ def row_bands(image, results):
         budget -= (right - x) * h
         if budget < 0:
             break
+        boxes.append(LineBox(i, x, y, right, bottom, (right-x)/_units(r.text), r.confidence,
+                             isinstance(r.box, MeasuredBox), len(r.text.strip()) <= 3))
         crop = image[y:bottom, x:right]
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop
         ink = gray < 160
@@ -98,6 +103,8 @@ def row_bands(image, results):
                 or not .025 <= piece.mean() <= .55):
             continue
         bands[i] = (y + first, y + last)
+    measure_pairs(image, boxes, bands)
+    bands.skew = measure_skew(image, results, bands.rulings)
     return bands
 
 
@@ -185,9 +192,13 @@ class MeasuredBox(tuple):
     """Four OCR corners bounded by the gaps above and below a printed row."""
 
 
-def _box(bounds):
+def _box(bounds, source=None):
     left, top, right, bottom = bounds
-    return MeasuredBox(((left, top), (right, top), (right, bottom), (left, bottom)))
+    measured = MeasuredBox(((left, top), (right, top), (right, bottom), (left, bottom)))
+    # A flattened replacement for the same line must not erase slope evidence.
+    if source is not None:
+        measured.source = tuple(tuple(point) for point in source)
+    return measured
 
 
 def _same_row(original, text, score, patterns):
@@ -275,7 +286,7 @@ def recover_rows(image, results, engine, cancelled, *, enhanced=False, patterns=
                 and r.confidence >= 0.9
                 and _compatible(r.text, row)
             ):
-                aligned[i] = replace(r, box=_box(row))
+                aligned[i] = replace(r, box=_box(row, r.box))
                 continue
         pending.append((row, near))
     if len(pending) > 64 or sum((b - x) * (v - y) for (x, y, b, v), _ in pending) > 1_500_000:
@@ -311,7 +322,7 @@ def recover_rows(image, results, engine, cancelled, *, enhanced=False, patterns=
                         and original.confidence >= 0.9
                         and _compatible(original.text, row)
                     ):
-                        aligned[i] = replace(original, box=_box(row))
+                        aligned[i] = replace(original, box=_box(row, original.box))
                 continue
             for i, _, _ in near:
                 aligned[i] = None

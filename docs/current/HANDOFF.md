@@ -1,5 +1,12 @@
 # 交接现场
 
+- 2026-12-27 · v40.4.2 发布线 `codex/release-40-4-2`，本地从 `491dd20` 继续。公开提交以 v40.4.1 为基线，合并定位和方向两次本机试用增量。交付以 [GitHub 正式标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) 对应提交和同批附件为准。不要把独立的本机旧 `main` 合回这条线。
+- 先读[本轮验证](RELEASE_AUDIT_20261227_V4042.md)。方向预览显示原文，跨行橙框确认后才遮。方向只影响阅读和遮罩坐标，用户选择转正才修改工作副本。检查成品须重开并对照原图笔画、相邻字和替换次数。有隐藏文字的复杂源文件仍受导出保护。
+- 程序入口、固定依赖与模型不变。真实样本、测试输出、配置和备份不进仓库。旧 Windows 试用包仅作差异比较。官网 `lizilaywer/privacyguard-site` 的首页、下载页、更新记录按 [发布检查表](RELEASE_CHECKLIST.md) 同步。
+- 发布核验查看 [CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 与正式页的两个 ZIP、两个同名校验文件。需回退时单独解压 [v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1)，保留原件并重新核对横向、倒置及密排行。
+
+## v40.4.1 发布交接留档
+
 - 2026-12-27 · v40.4.1 发布线。任务分支 `codex/dense-scan-wrap` 从远端 `main` 的 v40.4.0 继续。请以 [GitHub 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) 和 [CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 核对实际发布状态。本机独立的 `main` 仍有旧历史，不要合回发布线。
 - 本轮包括密排扫描页补查、预览确认、短行与既有跨行命中保护、导出后复核状态恢复和 Windows ZIP 过滤。入口与边界见 [STATUS](STATUS.md)、[DEV_LOG](DEV_LOG.md)。无需拼接测试版文件。测试样本、用户配置及产物不入库。
 - 两端下载及校验在同一发布页，回退用 [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)。Windows 为 x64，Mac 为 macOS 14+ 苹果芯片临时签名版，未验证 Intel Mac。官网独立仓库 `lizilaywer/privacyguard-site`，发布后核对首页、下载与更新记录。旧网盘不沿用新版摘要。

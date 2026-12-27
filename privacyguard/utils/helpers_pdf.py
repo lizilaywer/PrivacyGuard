@@ -390,12 +390,17 @@ def snapshot_page_data(page_data):
                 coords = (float(rect.x()), float(rect.y()), float(rect.width()), float(rect.height()), replace)
                 # cp83: 旧 5 元组仍可读取。只保留定位和决定，不写入识别原文。
                 fields = ("rule", "group", "part", "rule_id", "status", "source", "review_hint",
-                          "conflict", "priority", "kind", "action", "origin")
+                          "conflict", "priority", "kind", "action", "origin", "reading_turn")
                 meta = {k: it[k] for k in fields if isinstance(it, dict) and k in it
                         and isinstance(it[k], (str, int, bool))}
                 tuples.append(coords + (meta,) if meta else coords)
             snap_entry[key] = tuples
         snap[pn] = snap_entry
+        if isinstance(entry.get("_direction"), dict):
+            from .scan_state import direction_pages
+            info = direction_pages({pn: entry}).get(pn)
+            if info:
+                snap_entry["_direction"] = info
         if entry.get("_review"):
             import copy
             snap_entry["_review"] = copy.deepcopy(entry["_review"])
@@ -429,6 +434,11 @@ def restore_page_data(snapshot_pd):
                 entry[key].append({**extra, 'rect': QRectF(x, y, w, h),
                                    'replace_text': replace or ''})
         result[pn] = entry
+        if "_direction" in snap_entry:
+            from .scan_state import direction_pages
+            direction = direction_pages({pn: snap_entry}).get(pn)
+            if direction:
+                entry["_direction"] = dict(direction)
         if snap_entry.get("_review"):
             from .review_decisions import valid_pdf_decisions
             entry["_review"] = valid_pdf_decisions(snap_entry["_review"])

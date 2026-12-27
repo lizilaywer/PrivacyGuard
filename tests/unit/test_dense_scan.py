@@ -31,10 +31,10 @@ EXTRA = "注意提示勿重复填"
 WORDS = [UPPER, LOWER, OTHER, EXTRA]
 
 
-def form(rows=WORDS, pitch=14):
+def form(rows=WORDS, pitch=14, *, width=148):
     # Synthetic strokes with a 2px leading gap between lines. The detector
     # pads each line by 5px on both sides, producing overlapping rectangles.
-    image = np.full((24 + pitch * len(rows), 148, 3), 255, np.uint8)
+    image = np.full((24 + pitch * len(rows), width, 3), 255, np.uint8)
     items = []
     for i, word in enumerate(rows):
         y = 12 + pitch * i
@@ -240,9 +240,9 @@ class DenseLinesTest(unittest.TestCase):
                 self.assertEqual(sum(hit.get("status") == "suggested" for hit in results), 2)
                 self.assertEqual(sum(hit.get("replace_text") == "甲" for hit in results), 2)
 
-    def _wrapped_worker_case(self, words, *, phone=False, barrier=False):
+    def _wrapped_worker_case(self, words, *, phone=False, barrier=False, width=148):
         """One-sided realignment must not remove a previously viable line pair."""
-        image, records = form(words, pitch=17)
+        image, records = form(words, pitch=17, width=width)
         for i, row in enumerate(records):
             top = 10 + 17*i
             right = 16 + 14*len(row.text)
@@ -286,6 +286,47 @@ class DenseLinesTest(unittest.TestCase):
             self.assertEqual(self.engine.recognize.call_count, 1)
             self.assertEqual(searches[0], searches[1])
         return scans, searches[0]
+
+    def test_uneven_right_edge_needs_explicit_confirmation(self):
+        # A longer heading three cells past a regular block of aligned rows.
+        # Keep both OCR entrances and the shared search cache on the same pair.
+        lines = ["办理人应仔细阅读出示文件要求", "申请人应持原件到窗口登记",
+                 "工作人员将出具收件回执", "如有异议可以申请办理提",
+                 "交手续并补充其他证明材料", "请在规定期限内联系服务窗口"]
+        scans, found = self._wrapped_worker_case(lines, width=240)
+        for hits in scans:
+            self.assertEqual(len(hits), 2)
+            self.assertEqual({h["status"] for h in hits}, {"suggested"})
+            self.assertTrue(all("可能跨段" in h["review_hint"] for h in hits))
+            self.assertEqual(sum(h["replace_text"] == "甲" for h in hits), 1)
+            self.assertEqual(len({h["group"] for h in hits}), 1)
+        self.assertEqual([len(parts) for parts in found], [2])
+
+    def test_ragged_ocr_does_not_skip_a_barrier_or_short_heading(self):
+        from privacyguard.ocr.line_wrap import Row
+
+        def match(heading="如有异议可以申请办理提", *, divider=False, blocked=False,
+                  suffix=False, shift=0, source="ocr", last="交材料", refs=True):
+            lines = ["办理人应仔细阅读出示文件要求", heading, last]
+            if refs:
+                lines += ["工作人员将出具收件回执", "请在规定期限内联系服务窗口"]
+            rows = []
+            for i, text in enumerate(lines):
+                x, y = 10 + (shift if i == 2 else 0), 10 + 16 * i
+                rows.append(Row(text, fitz.Rect(x, y, x + 12 * len(text), y + 12), 12, index=i))
+            if suffix:
+                rows.append(Row("示", fitz.Rect(152, 26, 164, 38), 12, index=len(rows)))
+            return list(self.matcher.match(
+                rows, 210, fitz.Rect(0, 0, 210, 120), line_part, source=source,
+                dividers=lambda: [(40, 0, 210)] if divider else (), blocked=lambda a, b: blocked))
+
+        self.assertEqual(len(match()), 1)
+        self.assertEqual(len(match(last="交")), 1)
+        for case in (dict(heading="摘要提"), dict(divider=True), dict(blocked=True),
+                     dict(suffix=True), dict(shift=40), dict(source="text"), dict(refs=False),
+                     dict(last="，交材料"), dict(heading="如有异议可以申请办理提。")):
+            with self.subTest(case=case):
+                self.assertFalse(match(**case))
 
     def test_original_single_character_wrap_survives_one_sided_alignment(self):
         scans, found = self._wrapped_worker_case([EXTRA, UPPER, "交", EXTRA])

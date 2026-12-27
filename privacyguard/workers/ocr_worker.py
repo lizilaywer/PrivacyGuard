@@ -689,21 +689,32 @@ class OCRWorker(QThread):
             QRectF: 子字符串矩形区域（PDF坐标系）
         """
         try:
-            # Explicit legacy geometry adjustments keep their original semantics.
             self._alignment_review = False
-            default_offsets = not (getattr(self, "off_x", 0) or getattr(self, "off_w", 0)
-                                   or getattr(self, "box_adjust_ratio", 0))
-            if vars(self).get("use_ink_alignment", False) and default_offsets and img_region is not None:
+            self._adjustment_applied = False
+            # cp36 F10 / cp118：先定位关键词，再统一应用检测框调节与点数偏移。
+            def finish(rect, *, measured=False):
+                if rect is None or not (self.off_x or self.off_w or self.box_adjust_ratio):
+                    return rect
+                from privacyguard.ocr.mask_adjustment import adjust_scan_mask
+                bounds, review = adjust_scan_mask(
+                    rect.getRect(), img_region, self.scan_scale, self.off_x, self.off_w,
+                    self.box_adjust_ratio, measured=measured and not self._alignment_review,
+                )
+                self._alignment_review |= review
+                self._adjustment_applied = not review
+                return QRectF(*bounds)
+
+            if vars(self).get("use_ink_alignment", False) and img_region is not None:
                 from privacyguard.ocr.ink_alignment import ink_sub_rect
                 aligned = ink_sub_rect(box, text, match_span, img_region, self.scan_scale)
                 if aligned is not None:
                     bounds, self._alignment_review = aligned
-                    return QRectF(*bounds)
+                    return finish(QRectF(*bounds), measured=True)
                 self._alignment_review = True
-            if chars and default_offsets:
+            if chars:
                 precise = character_sub_rect(box, text, chars, match_span, self.scan_scale)
                 if precise is not None:
-                    return QRectF(*precise)
+                    return finish(QRectF(*precise))
             # cp54: 限制 OCR box 宽度，避免跨整页的大框产生超大遮罩
             # 当 OCR 返回整页大框时，line_x_min/line_x_max 跨整页，
             # 即使只匹配几个字符，权重估算也会产生接近整行宽度的 sub_w
@@ -718,10 +729,10 @@ class OCRWorker(QThread):
                     logger.warning("[cp118] OCR box 宽度 %.1fpx 超过图像 %.1fpx 的 80%%, 回退纯权重估算",
                                    box_w, img_w)
                     start_idx, end_idx = match_span
-                    return self._calculate_from_line(box, text, start_idx, end_idx, img_region=None)
+                    return finish(self._calculate_from_line(box, text, start_idx, end_idx, img_region=None))
 
             start_idx, end_idx = match_span
-            return self._calculate_from_line(box, text, start_idx, end_idx, img_region=img_region)
+            return finish(self._calculate_from_line(box, text, start_idx, end_idx, img_region=img_region))
         except (ValueError, ZeroDivisionError, TypeError) as e:
             logger.warning("[WARN] calculate_sub_rect 错误: %s", e)
             return None
@@ -793,16 +804,7 @@ class OCRWorker(QThread):
 
                 line_x_min, line_x_max = self._detect_text_boundaries(effective_img, effective_box)
 
-                # v37.7.8 cp36 F10: 复活 box_adjust_ratio - 在像素边界检测后做 post-shrink
-                if self.box_adjust_ratio != 0.0:
-                    line_w = line_x_max - line_x_min
-                    line_h = line_y_max - line_y_min
-                    x_shrink = line_w * self.box_adjust_ratio / 2
-                    y_shrink = line_h * self.box_adjust_ratio * 0.6 / 2  # y 方向收缩系数小一些
-                    line_x_min += x_shrink
-                    line_x_max -= x_shrink
-                    line_y_min += y_shrink
-                    line_y_max -= y_shrink
+                # v37.7.8 cp36 F10：微调移至子串定位之后，避免按整行宽度缩放。
                 # v37.7.9 cp37 F20 + cp38 F20-redesign: 像素边界转回原 scan_img 坐标
                 # cp38 修复: scale_factor=1.0 但 offset > 0 (F23 外扩) 时也需要转换
                 # 原代码 if scale_factor != 1.0 跳过转换,导致 effective_img 局部坐标
@@ -812,10 +814,8 @@ class OCRWorker(QThread):
                 line_y_min = line_y_min / scale_factor + offset_y
                 line_y_max = line_y_max / scale_factor + offset_y
             else:
-                shrunk_box = self._shrink_box(box, x_ratio=self.box_adjust_ratio,
-                                               y_ratio=self.box_adjust_ratio * 0.6)
-                line_x_min = min([p[0] for p in shrunk_box])
-                line_x_max = max([p[0] for p in shrunk_box])
+                line_x_min = min([p[0] for p in box])
+                line_x_max = max([p[0] for p in box])
                 line_y_min = min([p[1] for p in box])
                 line_y_max = max([p[1] for p in box])
 
@@ -937,9 +937,9 @@ class OCRWorker(QThread):
             pdf_w = sub_w / self.scan_scale
             pdf_h = (line_y_max - line_y_min) / self.scan_scale
 
-            # 6. 应用偏移（off_x/off_w 为 PDF 点空间）
-            final_x = pdf_x - self.off_x
-            final_w = max(2.0, pdf_w - self.off_w)
+            # 6. 只生成基准框。点数偏移由 calculate_sub_rect 统一校验。
+            final_x = pdf_x
+            final_w = max(2.0, pdf_w)
 
             # v37.7.15 cp45: PDF 坐标系 padding 吸收 OCR v3.x box ±2-5px 偏差
             # 解决"遮罩没完整覆盖文字"：左右各扩 1pt、上下各扩 0.5pt
@@ -1107,17 +1107,25 @@ class OCRWorker(QThread):
         wrap = WrapMatcher(self.keyword_patterns, all_patterns)
         candidates = []
 
-        def literal(rect, terms):
+        def literal(rect, terms, **meta):
             replacements = [self._lookup_replace(term) for term in terms]
             literal_hits.append({'rect': rect, 'replace_text': replacements[0],
                                  'rule': self.keyword_label, 'rule_id': token(terms),
+                                 **meta,
                                  'conflict': len(set(replacements)) > 1})
 
         needs_text = self.keyword_patterns or any(
             p not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__") for p in self.rules)
+        detail = None
+
         def read_page(page):
+            nonlocal detail
             page_text = page.get_text()
             page_dict = page.get_text("dict")
+            if self.keyword_patterns:
+                from privacyguard.ocr.scan_detail import ScanDetail
+                detail = ScanDetail(page_dict, getattr(page, "rotation", 0),
+                                    rotation_matrix=page.rotation_matrix if getattr(page, "rotation", 0) else None)
             # v40.2.3: 文字层文本缓存（回填 search_for 用）
             if pn_enabled and page_text.strip():
                 self._pn_text_cache[i] = page_text
@@ -1165,19 +1173,48 @@ class OCRWorker(QThread):
         image_clip_rects, page_bounds = doc.page(i, read_page)
         if image_clip_rects and needs_text and not self.isInterruptionRequested():
             from privacyguard.ocr.mixed_pdf import render_clip_with_origin
+            from privacyguard.ocr.direction_retry import DirectionBudget, match_guard, scan_views
+            from privacyguard.ocr.scan_orientation import coherent_page, implausible_width
+            budget = DirectionBudget()
+            protected = match_guard(self.keyword_patterns, all_patterns, self._pn_shared)
 
             def render_clip(_page, clip, scale):
                 return doc.page(i, lambda page: render_clip_with_origin(page, clip, scale))
 
             ocr_engine = self._get_engine() if image_clip_rects else None
             review_bounds = set()
+            adjusted_bounds = set()
+            supplemental = []
+            corroborated = set()
+            frame = None
+            display_meta = {}
+            barriers = ()
+
+            def recheck(bounds, text, check=None, *, turn=0):
+                from privacyguard.ocr.glyph_bounds import is_han_run
+                if (detail is None or not detail.tiles or detail.reads <= 0 or not is_han_run(text)
+                        or self.isInterruptionRequested()):
+                    return None
+                try:
+                    return doc.page(i, lambda page: detail.locate(page, bounds, text, check, turn=turn))
+                except InterruptedError:
+                    raise
+                except Exception:
+                    self._progress.issue(i, "局部定位复查未完成，保留原框")
+                    return None
 
             def place(local, clip):
-                rect = local.translated(clip[0], clip[1]).intersected(page_bounds)
+                rect = local.translated(clip[0], clip[1])
+                if frame.turn:
+                    rect = rect.intersected(QRectF(clip[0], clip[1], clip[2]-clip[0], clip[3]-clip[1]))
+                else:
+                    rect = rect.intersected(page_bounds)
                 if not rect.isValid():
                     return None
                 if getattr(self, "_alignment_review", False):
                     review_bounds.add(rect.getRect())
+                if getattr(self, "_adjustment_applied", False):
+                    adjusted_bounds.add(rect.getRect())
                 return rect
 
             def _filtered_recognize(scan_img):
@@ -1215,6 +1252,8 @@ class OCRWorker(QThread):
                 return None
 
             def inspect_lines(lines, clip, img, *, bands=None, prior=None):
+                nonlocal barriers
+
                 def locate(row, start, end, records=lines):
                     box, text, chars = records[row.index]
                     if row.ink_box:
@@ -1228,16 +1267,22 @@ class OCRWorker(QThread):
                             return None
                         area = fitz.Rect(local.left()+clip[0], local.top()+clip[1],
                                          local.right()+clip[0], local.bottom()+clip[1])
+                    if not whole and getattr(self, "_adjustment_applied", False):
+                        return area & fitz.Rect(clip)
                     if (SCAN_SCALE == 1 and start == 0 and end == 1 and len(text) <= 4
-                            and (row.ink_box or row.refined) and not (self.off_x or self.off_w or self.box_adjust_ratio)):
+                            and (row.ink_box or row.refined)):
                         from privacyguard.ocr.scan_lines import short_glyph_edges
                         origin = (clip[0], clip[1], clip[0], clip[1])
                         area = fitz.Rect(short_glyph_edges(img, area - origin, whole=whole)) + origin
+                    native = recheck(frame.to_page(area), text[start:end], turn=frame.turn)
+                    if native is not None:
+                        area = fitz.Rect(frame.to_reading(native))
                     return area & fitz.Rect(clip)
                 wrap.suppressed.clear()
                 from privacyguard.ocr.line_wrap import image_dividers
                 pairable = max(len(lines), len(prior or ())) > 1
-                separators = image_dividers(img, clip, SCAN_SCALE) if pairable else ()
+                separators = image_dividers(img, clip, SCAN_SCALE, bands=bands) if pairable else ()
+                barriers = separators
 
                 def collect():
                     measured = wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators, bands=bands)
@@ -1249,8 +1294,84 @@ class OCRWorker(QThread):
                                           dividers=separators)
                     return retain_original_wraps(measured, original)
 
-                candidates.extend(doc.call(collect))
+                primary = doc.call(collect)
+                if wrap.keywords and not frame.uncertain and len(image_clip_rects) == 1 and len(lines) >= 12:
+                    from privacyguard.ocr.dense_retry import retry
+                    from privacyguard.ocr.line_wrap import retain_original_wraps
+                    try:
+                        singles, pairs = retry(img, lines, clip, SCAN_SCALE, self.keyword_patterns,
+                                               ocr_engine, self.isInterruptionRequested,
+                                               corroborated=corroborated)
+                        if pairs:
+                            primary = doc.call(lambda: retain_original_wraps(primary, pairs))
+                        supplemental.extend(singles)
+                    except InterruptedError:
+                        raise
+                    except Exception:
+                        self._progress.issue(i, "密排图片复读未完成，已保留首轮结果")
+                candidates.extend(doc.call(lambda: frame.candidates(primary)) if frame.turn else primary)
                 return wrap.suppressed
+
+            def process_views(clip, pixels, enhanced, records, collect):
+                """Isolate each reading direction through the final glyph measurement."""
+                nonlocal frame
+                mapped = []
+                groups = scan_views(pixels, records, clip, _filtered_recognize, budget,
+                                    self.isInterruptionRequested, lambda reason: self._progress.issue(i, reason),
+                                    classifier=getattr(ocr_engine, "classify_lines", None),
+                                    preprocess=self.preprocess_image if self.use_enhance else None,
+                                    protected=protected)
+                for frame, rows in groups:
+                    if self.isInterruptionRequested():
+                        raise InterruptedError()
+                    review_bounds.clear()
+                    adjusted_bounds.clear()
+                    supplemental.clear()
+                    corroborated.clear()
+                    # Only offer a physical page turn for a single page-sized image.
+                    whole = (coherent_page(groups) and len(image_clip_rects) == 1
+                             and clip[2]-clip[0] >= .9*page_bounds.width()
+                             and clip[3]-clip[1] >= .9*page_bounds.height())
+                    if not frame.uncertain or len(groups) == 1 or len(rows) >= 2:
+                        self._progress.direction(i, frame, whole=whole)
+                    raw = frame.image(pixels)
+                    scan = raw if pixels is enhanced else (
+                        self.preprocess_image(raw) if frame.turn else enhanced)
+                    first_candidate = len(candidates)
+                    local_hits = collect(frame.upright, raw, scan, rows, frame=frame,
+                                         supplement=supplement if wrap.keywords and not frame.uncertain else None)
+                    if supplemental:
+                        from privacyguard.ocr.dense_retry import reconcile
+                        try:
+                            local_hits = reconcile(local_hits, supplemental, review_bounds, corroborated)
+                        except Exception:
+                            self._progress.issue(i, "密排图片定位未完成，已保留首轮结果")
+                    if (whole and len(groups) == 1 and not frame.uncertain and wrap.keywords
+                            and (self.use_enhance or SCAN_SCALE != 1.5)
+                            and not (self.off_x or self.off_w or self.box_adjust_ratio)):
+                        from privacyguard.ocr.print_reference import compare
+                        try:
+                            local_hits, updated = compare(
+                                rows, wrap.keywords, SCAN_SCALE, frame, budget,
+                                lambda: (pixels, clip) if SCAN_SCALE == 1.5 else render_clip(None, image_clip_rects[0], 1.5),
+                                ocr_engine, self.isInterruptionRequested, doc, recheck,
+                                local_hits, candidates[first_candidate:], review_bounds, barriers)
+                            candidates[first_candidate:] = updated
+                        except InterruptedError:
+                            raise
+                        except Exception:
+                            self._progress.issue(i, "原图排版复核未完成，已保留首轮结果")
+                    for area, terms, rule in local_hits:
+                        rect = frame.page_rect(area).intersected(page_bounds)
+                        if not rect.isValid():
+                            self._progress.issue(i, "图片命中位置不确定")
+                            continue
+                        display_meta[rect.getRect()] = (frame, area.getRect() in review_bounds,
+                                                        area.getRect() in adjusted_bounds)
+                        if frame.uncertain:
+                            self._progress.direction(i, frame)
+                        mapped.append((rect, terms, rule))
+                return mapped
 
             if not image_clip_rects:
                 pass
@@ -1285,19 +1406,45 @@ class OCRWorker(QThread):
                         if pn_enabled and getattr(ocr_engine, 'enable_char_boxes', False) else None,
                         keyword_patterns=self.keyword_patterns, keyword_details=True,
                         inspect_lines=inspect_lines if wrap.active else None,
-                        supplement=supplement if wrap.keywords else None,
+                        process_views=process_views,
                     )
                     # v37.7.13 cp43: image_hit_rects 现为 [(rect, matched_text, rule_override)]
                     # cp_person_name: rule_override 优先（同文本层路径）
+                    probes = []
                     for rect_q, matched_text, rule_override in image_hit_rects:
+                        view, review, adjusted = display_meta.get(rect_q.getRect(), (None, False, False))
+                        turn = view.turn if view else 0
+                        meta = {"reading_turn": turn} if turn else {}
+                        if view and view.uncertain:
+                            review = True
                         if rule_override == KEYWORD_RULE:
-                            literal(rect_q, matched_text)
+                            bounds = (rect_q.left(), rect_q.top(), rect_q.right(), rect_q.bottom())
+                            check = []
+                            native = None
+                            if len(matched_text) == 1 and not adjusted:
+                                native = recheck(bounds, matched_text[0], check, turn=turn)
+                            if native is not None:
+                                x, y, right, bottom = native
+                                rect_q = QRectF(x, y, right-x, bottom-y)
+                            if len(matched_text) == 1 and not adjusted:
+                                if implausible_width(rect_q, turn, matched_text[0]):
+                                    review = True
+                                    self._progress.issue(i, "图片的文字与遮罩宽度不符，请放大核对")
+                            literal(rect_q, matched_text, **meta)
+                            if check:
+                                crossed, pixels = check[0]
+                                review |= crossed
+                                if pixels is not None and len(probes) < 4:
+                                    probes.append((pixels, matched_text[0], literal_hits[-1]))
                         else:
-                            rects.append({'rect': rect_q, 'replace_text': '',
+                            rects.append({'rect': rect_q, 'replace_text': '', **meta,
                                           'rule': rule_override or self._classify_rule(matched_text)})
-                        if rect_q.getRect() in review_bounds:
+                        if review:
                             (literal_hits if rule_override == KEYWORD_RULE else rects)[-1].update(
                                 review_hint="图片框边界不确定，已遮罩，请核对")
+                    if probes:
+                        from privacyguard.ocr.scan_detail import verify_patches
+                        verify_patches(ocr_engine, probes, self.isInterruptionRequested)
                     # Character cache is experimental and bounded. Large
                     # dossiers keep the established line-only backfill.
                     char_lines = self._pn_char_lines_cache.get(i, [])
@@ -1430,10 +1577,23 @@ class OCRWorker(QThread):
                 continue
             extra = []
 
-            def add_name(rect, name):
+            def add_name(rect, name, turn=0):
                 hit = {'rect': rect, 'rule': PERSON_NAME_RULE_NAME, 'replace_text': ''}
+                if turn:
+                    hit["reading_turn"] = turn
+                from privacyguard.utils.pdf_hits import grouped_parts, rect_of, value
+                if turn and name not in proposals:
+                    # Backfill has no image. Do not dilate an already positioned
+                    # name with a second, approximate box from the same line.
+                    if any(value(h, "rule") == PERSON_NAME_RULE_NAME
+                           and value(h, "reading_turn") == turn
+                           and rect_of(h).contains(rect.center())
+                           and rect.contains(rect_of(h).center())
+                           and rect_of(h).height() >= .85*rect.height()
+                           and rect_of(h).width() >= .85*rect.width() for h in first):
+                        return
+                    hit["review_hint"] = "图片框由同名位置回查得到，请核对"
                 if name in proposals:
-                    from privacyguard.utils.pdf_hits import grouped_parts, rect_of
                     if any(rect_of(h).contains(rect.center()) for h in first):
                         return
                     extra.extend(grouped_parts(
@@ -1468,8 +1628,14 @@ class OCRWorker(QThread):
                     for m in pat.finditer(line_text):
                         local = self.calculate_sub_rect(box, line_text, m.span(), img_region=None, chars=chars)
                         if local is None:
+                            if hasattr(self, "_progress"):
+                                self._progress.issue(pno, "同名位置无法定位，请核对")
                             continue
-                        add_name(QRectF(local.x() + clip_rect[0], local.y() + clip_rect[1],
-                                        local.width(), local.height()), n)
+                        from privacyguard.ocr.scan_orientation import ScanFrame
+                        if isinstance(clip_rect, ScanFrame):
+                            area = local.translated(*clip_rect.clip[:2])
+                            add_name(clip_rect.page_rect(area), n, clip_rect.turn)
+                        else:
+                            add_name(local.translated(*clip_rect[:2]), n)
             if extra:
                 self.page_result_signal.emit(pno, list(first) + extra)

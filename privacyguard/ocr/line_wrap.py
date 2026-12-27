@@ -15,10 +15,14 @@ from dataclasses import dataclass
 from math import isfinite
 import re
 from statistics import median
+from typing import TYPE_CHECKING
 
 import fitz
 
 from privacyguard.utils.literal_keywords import KEYWORD_RULE, keyword_components
+
+if TYPE_CHECKING:
+    from .skew_rows import SkewBand
 
 
 @dataclass
@@ -30,11 +34,18 @@ class Row:
     index: int = 0
     ink_box: tuple = ()
     refined: "Row | None" = None
+    compact: "Row | None" = None
+    pair: int | None = None
+    skew: "SkewBand | None" = None
 
-    def set_band(self, top, bottom, box=()):
+    def set_band(self, top, bottom, box=(), *, pair=None):
         """Attach optional layout evidence without changing the first-pass locator."""
         area = fitz.Rect(self.rect.x0, top, self.rect.x1, bottom)
-        self.refined = Row(self.text, area, area.height, index=self.index, ink_box=box)
+        band = Row(self.text, area, area.height, index=self.index, ink_box=box, pair=pair)
+        if pair is None:
+            self.refined = band
+        else:
+            self.compact = band
 
 
 @dataclass
@@ -46,6 +57,7 @@ class Candidate:
     source: str
     context: tuple
     terms: tuple = ()
+    reading_turn: int = 0
 
     def masks(self, labels, label=KEYWORD_RULE):
         from PyQt6.QtCore import QRectF
@@ -57,6 +69,7 @@ class Candidate:
             rule=label if literal else self.rule, rule_id=token(self.terms or (self.term,)),
             origin=self.source, action="targeted" if label == "全文查找" else "scan",
             status="suggested", review_hint=self.hint,
+            **({"reading_turn": self.reading_turn} if self.reading_turn else {}),
             conflict=literal and len({labels.get(t) or "" for t in self.terms}) > 1)
 
 
@@ -82,14 +95,22 @@ def ocr_rows(lines, clip, scale, bands=None):
             continue
         xs, ys = zip(*[(float(p[0])/scale+clip[0], float(p[1])/scale+clip[1]) for p in box])
         area = fitz.Rect(min(xs), min(ys), max(xs), max(ys))
-        if (not area.is_empty and abs(ys[1] - ys[0]) <= .35 * area.height
+        skew = getattr(bands, "skew", {}).get(i)
+        if (not area.is_empty and (skew or abs(ys[1] - ys[0]) <= .35 * area.height)
                 and area.width >= .38 * area.height):
             row = Row(text, area, area.height, index=i)
-            if bands and i in bands:
-                top, bottom = bands[i]
+            if skew:
+                row.skew = skew.display(scale, clip[1])
+            paired = getattr(bands, "paired", {})
+            if bands is not None and (i in bands or i in paired):
                 from .scan_lines import _box
                 x = [p[0] for p in box]
-                row.set_band(top / scale + clip[1], bottom / scale + clip[1], _box((min(x), top, max(x), bottom)))
+                for evidence in (bands.get(i), paired.get(i)):
+                    if evidence:
+                        top, bottom = evidence[:2]
+                        row.set_band(top / scale + clip[1], bottom / scale + clip[1],
+                                     _box((min(x), top, max(x), bottom)),
+                                     pair=evidence[2] if len(evidence) > 2 else None)
             yield row
 
 
@@ -106,7 +127,27 @@ def _dividers(page):
                 yield r.y1, r.x0, r.x1
 
 
-def _neighbors(rows, width, dividers, blocked):
+def _ragged_continuation(a, b, nearby, refs, size):
+    """A longer heading should not veto an otherwise aligned block of print.
+
+    This path is for explicit OCR keywords awaiting confirmation. It never
+    overrides a divider, an intervening row or an occupied right margin.
+    """
+    if (len(refs) < 2 or abs(a.rect.x0 - b.rect.x0) > .55 * size
+            or not _HAN.fullmatch(a.text.rstrip()[-1]) or not _HAN.fullmatch(b.text.lstrip()[0])):
+        return False
+    right = max(refs)
+    if (a.rect.width < max(7 * size, .72 * (right - b.rect.x0))
+            or right - a.rect.x1 > 4 * size
+            or not any(abs(edge - a.rect.x1) <= 1.35 * size for edge in refs)):
+        return False
+    # Do not skip a suffix or label to the right of the first line.
+    middle = (a.rect.y0 + a.rect.y1) / 2
+    return not any(r is not a and r is not b and r.rect.y0 <= middle <= r.rect.y1
+                   and r.rect.x0 < right and r.rect.x1 > a.rect.x1 for r in nearby)
+
+
+def _neighbors(rows, width, dividers, blocked, *, allow_ragged=False):
     """Use a bounded local neighborhood. Crowded overlays are ambiguous."""
     rows = sorted((r for r in rows if r.text.strip() and not r.rect.is_empty),
                   key=lambda r: r.rect.y0)
@@ -151,12 +192,14 @@ def _neighbors(rows, width, dividers, blocked):
                     abs(r.size-size) < size*.25 and r.rect.width >= 7*size]
             if refs:
                 if a.rect.x1 < max(refs)-size*1.35:
+                    if allow_ragged and _ragged_continuation(a, b, nearby, refs, size):
+                        yield a, b, True, True
                     continue
                 uncertain = False
             else:
                 # Two isolated lines have no reliable measure of column width.
                 uncertain = a.rect.width < .68*width
-            yield a, b, uncertain
+            yield a, b, uncertain, False
 
 
 _PHONE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
@@ -191,7 +234,7 @@ def retain_original_wraps(corrected, original):
     return result
 
 
-def image_dividers(image, clip, scale):
+def image_dividers(image, clip, scale, *, bands=None):
     """Long solid rules in a scan usually separate table cells or paragraphs."""
     import cv2
     import numpy as np
@@ -203,29 +246,114 @@ def image_dividers(image, clip, scale):
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(36, width//7), 1))
     lines = cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel)
     contours, _ = cv2.findContours(lines, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    return tuple((clip[1] + (y+h/2)/scale, clip[0]+x/scale, clip[0]+(x+w)/scale)
-                 for x, y, w, h in map(cv2.boundingRect, contours) if w >= h*6)
+    horizontal = tuple((clip[1] + (y+h/2)/scale, clip[0]+x/scale, clip[0]+(x+w)/scale)
+                       for x, y, w, h in map(cv2.boundingRect, contours) if w >= h*6)
+    # A vertical rule crossing the space between two lines is a local
+    # barrier. Apply it to both layouts, with the original image offset.
+    return horizontal + tuple((clip[1]+y/scale, clip[0]+x/scale, clip[0]+(x+1)/scale)
+                              for y, x in getattr(bands, "rulings", ()))
 
 
-def _wrap_pairs(rows, width, dividers, blocked):
+def _split_initials(layout, originals):
+    """Use an overlapping initial as left-margin evidence for a skewed row.
+
+    Only a verified clear gap can support a new pair. The caller retains
+    the original text and coordinates for both keyword fragments.
+    """
+    if not 4 <= len(layout) <= 64:
+        return
+    singles = [s for s in layout if _HAN.fullmatch(s.text)]
+    for line in layout:
+        skew = originals[line.index].skew
+        if not skew or skew.successor is None or len(line.text) < 6:
+            continue
+        x, y = line.rect.x0, line.rect.y0
+        pitch = line.rect.width / len(line.text)
+        leading = [s for s in singles if originals[s.index].skew
+                   and abs(s.rect.y0-y) <= .25*line.size
+                   and .48*pitch <= x-s.rect.x0 <= 1.3*pitch
+                   and x <= s.rect.x1 < x+.8*pitch]
+        if len(leading) != 1:
+            continue
+        area = fitz.Rect(leading[0].rect.x0, y, line.rect.x1, line.rect.y1)
+        adjusted = Row(line.text, area, line.size, index=line.index)
+        yield line.index, [adjusted if row is line else row for row in layout if row is not leading[0]]
+
+
+def _wrap_pairs(rows, width, dividers, blocked, *, allow_ragged=False):
     """Retry only missing pairs, retaining all neighbors as column and gap guards."""
     rows = list(rows)
+    skewed = rows if any(r.skew for r in rows) else ()
+    if skewed:
+        rows = [r for r in rows if not (r.skew and r.skew.steep)]
     retry = {row.index for row in rows if row.refined}
+    paired = any(row.compact for row in rows)
     seen = set()
-    for a, b, uncertain in _neighbors(rows, width, dividers, blocked):
-        if retry:
+    deferred = {}
+    for a, b, uncertain, ragged in _neighbors(rows, width, dividers, blocked, allow_ragged=allow_ragged):
+        if ragged:
+            deferred[a.index, b.index] = a, b
+            continue
+        if retry or paired or skewed:
             seen.add((a.index, b.index))
         yield a, b, uncertain, False
-    if not retry:
-        return
     tight = [row.refined or row for row in rows]
-    for a, b, uncertain in _neighbors(tight, width, dividers, blocked):
-        if a.index not in retry or b.index not in retry or (a.index, b.index) in seen:
+    for compact in (False, True):
+        if compact and not paired or not compact and not retry:
             continue
-        if (a.rect.width < 5 * a.size or b.rect.y0 <= a.rect.y1
-                or not _HAN.fullmatch(a.text.rstrip()[-1]) or not _HAN.fullmatch(b.text.lstrip()[0])):
-            continue
-        yield a, b, uncertain, True
+        layout = [row.compact or row.refined or row for row in rows] if compact else tight
+        for a, b, uncertain, ragged in _neighbors(layout, width, dividers, blocked, allow_ragged=allow_ragged):
+            if (a.index, b.index) in seen:
+                continue
+            if compact:
+                if a.pair is None or a.pair != b.pair:
+                    continue
+            elif a.index not in retry or b.index not in retry:
+                continue
+            if (a.rect.width < 5 * a.size or b.rect.y0 < a.rect.y1
+                    or (not compact and b.rect.y0 == a.rect.y1)
+                    or not _HAN.fullmatch(a.text.rstrip()[-1]) or not _HAN.fullmatch(b.text.lstrip()[0])):
+                continue
+            if ragged:
+                deferred[a.index, b.index] = a, b
+                continue
+            seen.add((a.index, b.index))
+            yield a, b, uncertain, True
+    if skewed:
+        # Compare the centres at a common x only for adjacency. Pass the original
+        # rows to the locator, including whole single-glyph continuation lines.
+        originals = {r.index: r for r in skewed}
+        layout = []
+        for row in skewed:
+            if row.skew:
+                area = fitz.Rect(row.rect.x0, row.skew.top, row.rect.x1, row.skew.bottom)
+                row = Row(row.text, area, area.height, index=row.index)
+            layout.append(row)
+        for above, below, uncertain, ragged in _neighbors(layout, width, dividers, None, allow_ragged=allow_ragged):
+            a, b = originals[above.index], originals[below.index]
+            if (not a.skew or not b.skew or a.skew.successor != b.skew.index
+                    or (a.index, b.index) in seen or (blocked and blocked(a, b))
+                    or not _HAN.fullmatch(a.text.rstrip()[-1]) or not _HAN.fullmatch(b.text.lstrip()[0])):
+                continue
+            if ragged:
+                deferred[a.index, b.index] = a, b
+                continue
+            seen.add((a.index, b.index))
+            yield a, b, uncertain, True
+        if allow_ragged:
+            for index, corrected in _split_initials(layout, originals):
+                for above, below, _, _ in _neighbors(corrected, width, dividers, None, allow_ragged=True):
+                    if above.index != index:
+                        continue
+                    a, b = originals[index], originals[below.index]
+                    if (not b.skew or a.skew.successor != b.skew.index or (blocked and blocked(a, b))
+                            or not _HAN.fullmatch(a.text.rstrip()[-1]) or not _HAN.fullmatch(b.text.lstrip()[0])):
+                        continue
+                    deferred.setdefault((a.index, b.index), (a, b))
+    # The original geometry and all stricter retries take priority.
+    for key, (a, b) in deferred.items():
+        if key not in seen:
+            yield a, b, True, True
 
 
 class WrapMatcher:
@@ -291,7 +419,8 @@ class WrapMatcher:
     def match(self, rows, width, bounds, locate, *, source, dividers=tuple, blocked=None):
         if not self.active:
             return
-        for a, b, uncertain, retry in _wrap_pairs(rows, width, dividers, blocked):
+        allow_ragged = source == "ocr" and bool(self.keywords)
+        for a, b, uncertain, retry in _wrap_pairs(rows, width, dividers, blocked, allow_ragged=allow_ragged):
             tail, head = a.text.rstrip(), b.text.lstrip()
             left, right = tail[-self.window:], head[:self.window]
             j = len(b.text) - len(head)
@@ -333,4 +462,4 @@ class WrapMatcher:
     def image(self, lines, clip, scale, locate, blocked=None, image=None, dividers=(), bands=None):
         return list(self.match(ocr_rows(lines, clip, scale, bands), clip[2]-clip[0], fitz.Rect(clip),
                                locate, source="ocr", blocked=blocked,
-                               dividers=lambda: image_dividers(image, clip, scale) if image is not None else dividers))
+                               dividers=lambda: image_dividers(image, clip, scale, bands=bands) if image is not None else dividers))

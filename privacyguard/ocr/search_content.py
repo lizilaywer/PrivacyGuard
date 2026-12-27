@@ -25,7 +25,7 @@ def _model_hash(path, size, modified):
 def model_signature():
     from .model_paths import local_model_params
     from importlib.metadata import version
-    values = [version("rapidocr"), version("onnxruntime"), "search-v6:scale2:raw-bgr"]
+    values = [version("rapidocr"), version("onnxruntime"), "search-v9:scale2:reading-direction"]
     for path in local_model_params().values():
         info = Path(path).stat()
         values.append(_model_hash(path, info.st_size, info.st_mtime_ns))
@@ -58,8 +58,8 @@ def cache_result(cache, page_index, record):
     if isinstance(record, dict) and record.get("regions"):
         record["_prior_bytes"] = sum(
             160 + len(text)*2 for region in record["regions"] if len(region) > 3
-            for text, _ in region[3]
-        )
+            for text, _ in (region[3] or ())
+        ) + sum(160 for region in record["regions"] if len(region) > 5)
     if size(record) > 8*1024*1024:
         return
     cache[page_index] = record
@@ -70,6 +70,8 @@ def cache_result(cache, page_index, record):
 
 def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None, issues=None, *, read_page=None):
     from .mixed_pdf import checked_image_clips
+    from .direction_retry import DirectionBudget, scan_views
+    budget = DirectionBudget()
 
     def incomplete(reason):
         if issues is None:
@@ -92,6 +94,65 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
     read = read_page or (lambda fn: fn(page))
     clips = read(clips_for)
     parts, spans, offset = [], [], 0
+
+    def append_frame(frame, image, results, x0, y0):
+        nonlocal offset
+        height, width = image.shape[:2]
+        def bounds_for(result):
+            xs, ys = zip(*result.box)
+            return ((min(xs)+x0)/2, (min(ys)+y0)/2,
+                    (max(xs)-min(xs))/2, (max(ys)-min(ys))/2)
+
+        if regions is not None and results:
+            from .scan_lines import recover_rows, row_bands
+            try:
+                if not frame.uncertain:
+                    results = recover_rows(image, results, engine, cancelled)
+            except InterruptedError:
+                raise
+            except Exception:
+                incomplete("密排文字补查未完成")
+            bands = row_bands(image, results)
+            from .line_wrap import image_dividers
+            origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
+            prior = tuple((r.text, bounds_for(r)) for r in getattr(results, "original", ())
+                          if r.confidence >= .5 and r.text)
+            rules = image_dividers(image, origin, 2, bands=bands) if max(len(results), len(prior)) > 1 else ()
+            region = (origin, rules)
+        for i, result in sorted(enumerate(results), key=lambda item: (
+                min(p[1] for p in item[1].box), min(p[0] for p in item[1].box))):
+            if result.confidence < .5 or not result.text:
+                continue
+            # Pixmap integer origin includes rounding at the clip boundary.
+            rect = bounds_for(result)
+            if regions is not None:
+                band = tuple((y0 + v)/2 for v in bands[i]) if i in bands else None
+                # Retain the original layout once per clip, never as extra text hits.
+                paired = getattr(bands, "paired", {}).get(i)
+                if paired:
+                    top, bottom, pair = paired
+                    paired = ((y0+top)/2, (y0+bottom)/2, pair)
+                skew = getattr(bands, "skew", {}).get(i)
+                if frame.turn:
+                    # Keep the optional prior rows iterable, even without a
+                    # recovery pass. Cache accounting must not suppress hits.
+                    regions.append((*region, band, prior, paired,
+                                    skew.display(2, y0/2) if skew else None, frame))
+                elif skew:
+                    regions.append((*region, band, prior, paired, skew.display(2, y0/2)))
+                elif paired:
+                    regions.append((*region, band, prior, paired))
+                else:
+                    regions.append((*region, band, prior) if prior else (*region, band))
+                prior = ()
+            if frame.turn:
+                x, y, w, h = rect
+                a, b, c, d = frame.to_page((x, y, x+w, y+h))
+                rect = a, b, c-a, d-b
+            parts.append(result.text)
+            spans.append((offset, offset+len(result.text), rect))
+            offset += len(result.text)+1
+
     for bounds in clips:
         if cancelled():
             raise InterruptedError()
@@ -108,37 +169,10 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
         if (not results and int(image.max()) - int(image.min()) < 8) or any(
                 r.confidence < .5 or "□" in r.text or "\ufffd" in r.text for r in results):
             incomplete("图片文字无法判读或置信度低")
-        def bounds_for(result):
-            xs, ys = zip(*result.box)
-            return ((min(xs)+x0)/2, (min(ys)+y0)/2,
-                    (max(xs)-min(xs))/2, (max(ys)-min(ys))/2)
-
-        if regions is not None and results:
-            from .scan_lines import recover_rows, row_bands
-            try:
-                results = recover_rows(image, results, engine, cancelled)
-            except InterruptedError:
-                raise
-            except Exception:
-                incomplete("密排文字补查未完成")
-            bands = row_bands(image, results)
-            from .line_wrap import image_dividers
-            origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
-            prior = tuple((r.text, bounds_for(r)) for r in getattr(results, "original", ())
-                          if r.confidence >= .5 and r.text)
-            region = (origin, image_dividers(image, origin, 2) if max(len(results), len(prior)) > 1 else ())
-        for i, result in sorted(enumerate(results), key=lambda item: (
-                min(p[1] for p in item[1].box), min(p[0] for p in item[1].box))):
-            if result.confidence < .5 or not result.text:
-                continue
-            # Pixmap integer origin includes rounding at the clip boundary.
-            rect = bounds_for(result)
-            if regions is not None:
-                band = tuple((y0 + v)/2 for v in bands[i]) if i in bands else None
-                # Retain the original layout once per clip, never as extra text hits.
-                regions.append((*region, band, prior) if prior else (*region, band))
-                prior = ()
-            parts.append(result.text)
-            spans.append((offset, offset+len(result.text), rect))
-            offset += len(result.text)+1
+        origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
+        for frame, rows in scan_views(image, results, origin, engine.recognize, budget, cancelled, incomplete,
+                                      classifier=getattr(engine, "classify_lines", None)):
+            if cancelled():
+                raise InterruptedError()
+            append_frame(frame, frame.image(image), rows, x0, y0)
     return "\n".join(parts), spans

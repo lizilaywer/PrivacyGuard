@@ -147,7 +147,8 @@ REQUIRED_CHECKS = frozenset({
     "isolated_regex_worker", "verified_word_and_pixel_pdf_exports",
     "sparse_pdf_export_and_broken_reference_guard", "reviewed_source_and_destination_guard",
     "position_scoped_financial_candidates", "literal_phrase_and_export_warning_choice",
-    "offline_ocr_real_inference", "scanned_keyword_wrap_confirmation", "version_resource",
+    "offline_ocr_real_inference", "scanned_keyword_wrap_confirmation", "sideways_scan_and_export",
+    "version_resource",
     "wrapped_pdf_review_undo_and_encrypted_export", "wrapped_word_table_and_soft_break_export",
     "pdf_preview_navigation", "scan_completion_and_export", "mainwindow_and_docx_open_close",
 })

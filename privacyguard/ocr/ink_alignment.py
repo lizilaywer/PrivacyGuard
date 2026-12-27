@@ -17,6 +17,7 @@ import unicodedata
 import cv2
 import numpy as np
 
+from .glyph_bounds import glyph_bounds
 from .scan_lines import MeasuredBox
 
 
@@ -354,12 +355,17 @@ def _locate(box, text, span, image):
     x_start = int(ax + cut_left)
     if band and height <= 15 and start and 0 <= cut_left < len(proj) and not proj[cut_left]:
         x_start += 0.5
-    return (
+    bounds = (
         max(0, x_start),
         max(y0 if band else 0, int(ay + yy.min() - 1)),
         min(image.shape[1], int(ax + cut_right)),
         min(y1 if band else image.shape[0], int(ay + yy.max() + 2)),
-    ), uncertain
+    )
+    if not stamped and not band and not ambiguous:
+        refined = glyph_bounds(image, bounds, text[start:end], protect_tips=True)
+        if refined is not None:
+            return refined, uncertain
+    return bounds, uncertain
 
 
 def ink_sub_rect(box, text, span, image, scale):

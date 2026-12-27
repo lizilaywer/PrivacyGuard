@@ -39,7 +39,8 @@ from privacyguard.utils.document_source import SourceRevision
 from privacyguard.utils.export_transaction import ExportValidationError
 from privacyguard.utils import pdf_workspace
 from privacyguard.utils.scan_state import (
-    accept_pdf_result, advance_generation, cancelled, document_busy, incomplete_message, sync_bookmarks,
+    accept_pdf_result, advance_generation, cancelled, direction_message, document_busy, incomplete_message,
+    sync_bookmarks,
 )
 from privacyguard.utils.literal_keywords import configured_keywords
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
@@ -621,8 +622,9 @@ class _RegionOCRWorker(QThread):
                 return
             results = engine.recognize(self._img) or []
 
-            from privacyguard.ocr.scan_lines import selection_text
-            self.finished_ok.emit(selection_text(results))
+            from privacyguard.ocr.scan_orientation import read_selection
+            text, self.reading_turn = read_selection(self._img, results, engine)
+            self.finished_ok.emit(text)
         except Exception as e:
             logger.error("[cp65] 区域 OCR 后台识别失败: %s: %s", type(e).__name__, e)
             self.failed.emit()
@@ -8973,7 +8975,7 @@ sudo dnf install antiword
                 self._region_ocr_worker = None
                 self._refresh_undo_redo_buttons()
                 self._clear_info_bar_message()
-                self._continue_manual_region_prompt(target, rect, text)
+                self._continue_manual_region_prompt(target, rect, text, getattr(worker, "reading_turn", 0))
 
             connect_current_worker(self, "_region_ocr_worker", worker, worker.finished_ok, complete)
             connect_current_worker(self, "_region_ocr_worker", worker, worker.failed, complete)
@@ -8982,7 +8984,7 @@ sudo dnf install antiword
             return
         self._continue_manual_region_prompt(target, rect, "")
 
-    def _continue_manual_region_prompt(self, target, rect, recognized):
+    def _continue_manual_region_prompt(self, target, rect, recognized, reading_turn=0):
         """cp65 后半段：识别完成后弹窗（可编辑/可全文遮罩/替换文本）。
 
         cp74: 点“取消”视为整个行为取消——不添加任何遮罩（旧逻辑会按纯遮罩添加）。
@@ -9018,7 +9020,10 @@ sudo dnf install antiword
                 self._start_targeted_mask_scan(terms, replace_text)
                 return
             QMessageBox.information(self, "提示", "识别文字为空，无法全文查找。已仅遮罩框选区域。")
-        entry["manual"].append(_make_hit(rect, replace_text))
+        hit = _make_hit(rect, replace_text)
+        if reading_turn:
+            hit["reading_turn"] = reading_turn
+        entry["manual"].append(hit)
         self.render_view()
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
@@ -9175,7 +9180,7 @@ sudo dnf install antiword
         if wrap_review.defer_scan_prompt(self):
             return
         from privacyguard.utils.review_decisions import scan_notice
-        notice = scan_notice(self.page_data)
+        notice = "\n".join(filter(None, (scan_notice(self.page_data), direction_message(self.page_data))))
         QMessageBox.information(
             self, "全文查找" if notice else "全文遮罩完成",
             f"已按完整文字在全文新增 {count} 处遮罩。\n"
@@ -9529,7 +9534,7 @@ sudo dnf install antiword
             QMessageBox.warning(self, "扫描未完整完成", message)
         elif not wrap_review.defer_scan_prompt(self):
             from privacyguard.utils.review_decisions import scan_notice
-            notice = scan_notice(self.page_data)
+            notice = "\n".join(filter(None, (scan_notice(self.page_data), direction_message(self.page_data))))
             QMessageBox.information(self, "扫描结果" if notice else "完成", notice or "智能扫描已完成！")
 
     def word_scan_finished(self, results):
@@ -9657,12 +9662,13 @@ sudo dnf install antiword
                 from privacyguard.utils.review_decisions import conflict_message, pending_message
                 export_masks = effective_pdf_export_masks(self.page_data)
                 candidates = pending_message(self.page_data)
-                pending = "\n\n".join(filter(None, (candidates, conflict_message(export_masks))))
+                direction_warning = direction_message(self.page_data, warn_only=True)
+                pending = "\n\n".join(filter(None, (candidates, conflict_message(export_masks), direction_warning)))
                 if scan_incomplete or pending:
                     warning = (wrap_review.coverage(self.page_data, scanned_pages, getattr(self, "_targeted_incomplete", False))
                                + "请核对其他敏感信息。" if scan_incomplete else "")
                     reply = QMessageBox.warning(
-                        self, "请核对导出范围" if scan_incomplete else ("有候选尚未确认" if candidates else "替换规则有重叠"),
+                        self, "请核对导出范围" if scan_incomplete or direction_warning else ("有候选尚未确认" if candidates else "替换规则有重叠"),
                         "\n\n".join(s for s in (warning, pending, "确定仍要保存吗？") if s),
                         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                         QMessageBox.StandardButton.No

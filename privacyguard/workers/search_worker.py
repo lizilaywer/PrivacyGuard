@@ -70,9 +70,9 @@ class DocSearchWorker(QThread):
                 bounds = (rect.x0, rect.y0, rect.width, rect.height) if rect is not None else None
                 results.append((before, value, after, bounds))
         image_clips = collect_embedded_image_clip_rects(page.get_text("dict"))
-        mixed = bool(text.strip())
-        scan = (bool(image_clips) if mixed else bool(cached or image_clips or page.get_drawings()))
-        return results, wraps, mixed, scan
+        scan = bool(image_clips or (not text.strip() and (cached or page.get_drawings())))
+        # Process separate scans independently even without a text layer.
+        return results, wraps, bool(image_clips), scan
 
     def run(self):
         from privacyguard.ocr.search_content import (bind_document_cache, bind_model_cache,
@@ -81,7 +81,8 @@ class DocSearchWorker(QThread):
         from privacyguard.utils.text_candidates import collect_search_hits
         from privacyguard.utils.literal_keywords import compile_keyword_patterns
         from privacyguard.ocr.line_wrap import WrapMatcher
-        from privacyguard.ocr.wrapped_search import cached_wraps, wrap_results
+        from privacyguard.ocr.wrapped_search import (cached_wraps, consume_same_position,
+                                                     search_bounds, wrap_results)
         doc = None
         total_hits = 0
         success = True
@@ -130,11 +131,12 @@ class DocSearchWorker(QThread):
                             else:
                                 cache_result(self.ocr_cache, i, cached)
                         text = cached.get("text", "") if isinstance(cached, dict) else str(cached)
-                        spans = cached.get("spans", []) if isinstance(cached, dict) else []
                         for index, before, value, after in collect_search_hits(text, self.keyword, self.normalize):
                             if "\n" in text[index:index+len(value)]:
                                 continue
-                            bounds = next((r for start, end, r in spans if start <= index < end), None)
+                            bounds = search_bounds(cached, index, value)
+                            if consume_same_position(hits, value, bounds):
+                                continue
                             self.hit_signal.emit(i, before, value, after, bounds)
                             total_hits += 1
                         wraps.extend(doc.call(lambda: cached_wraps(matcher, cached)))

@@ -27,6 +27,10 @@ class RedactionReviewPanel(QWidget):
         self.wrap_button = QPushButton("预览跨行位置")
         self.wrap_button.hide()
         layout.addWidget(self.wrap_button)
+        self.direction_button = QPushButton("查看识别方向")
+        self.direction_button.hide()
+        self.direction_button.setToolTip("逐页核对方向和橙框，可选择是否旋转导出的页面。")
+        layout.addWidget(self.direction_button)
         self.inspect_button = QPushButton("本页补查（可选）")
         self.inspect_button.setToolTip("补查本页小字、二维码及文字层中的银行账号和发票号码。选中候选并点确认才添加遮罩。")
         self.inspect_button.clicked.connect(self.inspect_requested)
@@ -72,11 +76,11 @@ class RedactionReviewPanel(QWidget):
         self.clear_preview()
         super().hideEvent(event)
 
-    def preview_parts(self, page, parts):
+    def preview_parts(self, page, parts, turn=0):
         self.clear_preview()
         from privacyguard.ui.review_preview import review_preview
         try:
-            preview = review_preview(page, parts, self.width()-36)
+            preview = review_preview(page, parts, self.width()-36, turn=turn)
         except (TypeError, ValueError, RuntimeError, MemoryError, ZeroDivisionError):
             return
         if preview is not None:

@@ -55,6 +55,8 @@ def collect_embedded_image_clip_rects(page_dict, min_width=24, min_height=24, mi
         # Keep tiny decorative icons out of the OCR queue.
         strip = (width >= max(3*min_width, 4*height) and 7 <= height < min_height
                  and block.get("height", 16) >= 8)
+        strip |= (height >= max(3*min_height, 4*width) and 7 <= width < min_width
+                  and block.get("width", 16) >= 8)
         if ((width < min_width or height < min_height) and not strip) or width * height < min_area:
             continue
 
@@ -162,6 +164,7 @@ def collect_image_block_ocr_hits(
     on_position_failure=None,
     keyword_details=False,
     supplement=None,
+    process_views=None,
 ):
     """对嵌入图片区域执行 OCR，并返回页面坐标系下的命中矩形。
 
@@ -207,53 +210,11 @@ def collect_image_block_ocr_hits(
             # v37.7.13 cp43: 失败覆盖块 matched_text 为空字符串
             hit_rects.append((fallback_rect, "", None))
 
-    for clip_rect in image_clip_rects or []:
-        # P2: 每个图片块 OCR 前检查取消（密集混合页 OCR 耗时，及时响应取消避免感知卡顿）
-        if is_cancelled_fn is not None and is_cancelled_fn():
-            break
-        try:
-            clip_img = render_clip(page, clip_rect, scan_scale)
-        except Exception as exc:
-            _cover_failed_block(clip_rect, f"裁剪失败 {type(exc).__name__}: {exc}")
-            continue
-
-        if isinstance(clip_img, tuple) and len(clip_img) == 2:
-            clip_img, clip_rect = clip_img
-        elif render_clip_fn is None:
-            # PyMuPDF rounds the device rectangle outwards. Anchor at the
-            # actual pixel origin, not the unclipped fractional block offset.
-            pixels = (fitz.Rect(clip_rect) * fitz.Matrix(scan_scale, scan_scale)).irect
-            clip_rect = tuple(v/scan_scale for v in pixels)
-        if clip_img is None or getattr(clip_img, "size", 0) == 0:
-            _cover_failed_block(clip_rect, "渲染结果为空")
-            continue
-
-        # v40.2.1: 空白渲染检测——损坏的 XObject 引用（如 "cannot find XObject 'n3'"）
-        # 会让 MuPDF 渲染出纯色图且不抛异常，OCR 无文本后静默 0 命中 → 潜在漏检。
-        # 灰度动态范围 < 8 的图不可能是正常文档扫描，按 O2 保守脱敏整块覆盖
-        # （受调用方 30% 页面面积上限约束，不会大面积误遮）。
-        try:
-            contrast = float(clip_img.max()) - float(clip_img.min())
-        except (ValueError, TypeError, AttributeError):
-            contrast = None
-        if contrast is not None and contrast < 8.0:
-            _cover_failed_block(clip_rect, "纯色或对比度过低")
-            continue
-
-        try:
-            scan_img = preprocess_fn(clip_img) if preprocess_fn else clip_img
-        except Exception as exc:
-            _cover_failed_block(clip_rect, f"预处理失败 {type(exc).__name__}: {exc}")
-            continue
-
-        try:
-            ocr_results = recognize_fn(scan_img)
-        except OCRInspectionError:
-            raise
-        except Exception as exc:
-            _cover_failed_block(clip_rect, f"OCR 失败 {type(exc).__name__}: {exc}")
-            continue
-
+    def collect_view(clip_rect, clip_img, scan_img, ocr_results, *, frame=None, supplement=supplement):
+        # All matching, including line breaks and width estimation, happens in
+        # one reading direction. Only the caller projects hits back to the PDF.
+        hit_rects = []
+        cache_origin = frame if frame is not None and frame.turn else clip_rect
         lines = [(box, text, chars) for box, text, chars in iter_ocr_records(ocr_results) if text]
         keyword_lines, keyword_image = lines, scan_img
         keyword_records = ocr_results
@@ -266,9 +227,9 @@ def collect_image_block_ocr_hits(
         # v40.2.3: 行缓存——供 worker 扫描收尾用人名集回填早期页（clip 原点
         # 一并存，补偿时局部 rect → 页面坐标换算用）
         if ocr_lines_sink is not None:
-            ocr_lines_sink.extend((clip_rect, box, text) for box, text, _chars in lines)
+            ocr_lines_sink.extend((cache_origin, box, text) for box, text, _chars in lines)
         if ocr_char_lines_sink is not None:
-            ocr_char_lines_sink.extend((clip_rect, box, text, chars) for box, text, chars in lines)
+            ocr_char_lines_sink.extend((cache_origin, box, text, chars) for box, text, chars in lines)
 
         # cp_person_name 第 1 遍：本块全部行收集称谓人名/机构名
         # v40.2.3: shared_person_names 为 worker 持有的跨页共享集合——本块
@@ -299,7 +260,7 @@ def collect_image_block_ocr_hits(
                         if name not in suppressed:
                             block_names.add(name)
             if block_names and shared_person_names is not None:
-                shared_person_names |= block_names
+                shared_person_names.update(block_names)
             if shared_person_names:
                 block_names = block_names | set(shared_person_names)
             if block_names:
@@ -362,5 +323,59 @@ def collect_image_block_ocr_hits(
                         hit_rects.append((page_rect, matched_text, rule_override))
                     elif on_position_failure:
                         on_position_failure()
+
+        return hit_rects
+
+    for clip_rect in image_clip_rects or []:
+        # P2: 每个图片块 OCR 前检查取消（密集混合页 OCR 耗时，及时响应取消避免感知卡顿）
+        if is_cancelled_fn is not None and is_cancelled_fn():
+            break
+        try:
+            clip_img = render_clip(page, clip_rect, scan_scale)
+        except Exception as exc:
+            _cover_failed_block(clip_rect, f"裁剪失败 {type(exc).__name__}: {exc}")
+            continue
+
+        if isinstance(clip_img, tuple) and len(clip_img) == 2:
+            clip_img, clip_rect = clip_img
+        elif render_clip_fn is None:
+            # PyMuPDF rounds the device rectangle outwards. Anchor at the
+            # actual pixel origin, not the unclipped fractional block offset.
+            pixels = (fitz.Rect(clip_rect) * fitz.Matrix(scan_scale, scan_scale)).irect
+            clip_rect = tuple(v/scan_scale for v in pixels)
+        if clip_img is None or getattr(clip_img, "size", 0) == 0:
+            _cover_failed_block(clip_rect, "渲染结果为空")
+            continue
+
+        # v40.2.1: 空白渲染检测——损坏的 XObject 引用（如 "cannot find XObject 'n3'"）
+        # 会让 MuPDF 渲染出纯色图且不抛异常，OCR 无文本后静默 0 命中 → 潜在漏检。
+        # 灰度动态范围 < 8 的图不可能是正常文档扫描，按 O2 保守脱敏整块覆盖
+        # （受调用方 30% 页面面积上限约束，不会大面积误遮）。
+        try:
+            contrast = float(clip_img.max()) - float(clip_img.min())
+        except (ValueError, TypeError, AttributeError):
+            contrast = None
+        if contrast is not None and contrast < 8.0:
+            _cover_failed_block(clip_rect, "纯色或对比度过低")
+            continue
+
+        try:
+            scan_img = preprocess_fn(clip_img) if preprocess_fn else clip_img
+        except Exception as exc:
+            _cover_failed_block(clip_rect, f"预处理失败 {type(exc).__name__}: {exc}")
+            continue
+
+        try:
+            ocr_results = recognize_fn(scan_img)
+        except OCRInspectionError:
+            raise
+        except Exception as exc:
+            _cover_failed_block(clip_rect, f"OCR 失败 {type(exc).__name__}: {exc}")
+            continue
+
+        if process_views is not None:
+            hit_rects.extend(process_views(clip_rect, clip_img, scan_img, ocr_results, collect_view))
+        else:
+            hit_rects.extend(collect_view(clip_rect, clip_img, scan_img, ocr_results))
 
     return hit_rects

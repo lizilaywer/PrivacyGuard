@@ -17,6 +17,7 @@ from privacyguard.report import summarize_page_data
 from privacyguard.utils.export_transaction import save_report_copy
 from privacyguard.utils.helpers_pdf import snapshot_page_data, restore_page_data
 from privacyguard.utils.pdf_hits import (
+    add_targeted,
     grouped_parts,
     effective_entry,
     hit_groups,
@@ -50,6 +51,27 @@ class GroupCollisions(unittest.TestCase):
 
     def decide(self, row, state):
         self.assertTrue(decide_pdf_group(self.entry, row, state, "page"))
+
+    def test_fractional_target_restored_then_rescanned_stays_one_label(self):
+        boxes = [QRectF(71.01234, 12.222217, 17.99178, 12.111113),
+                 QRectF(10.055556, 34.711113, 12.311118, 12.131313)]
+        hits = grouped_parts(boxes, "全", status="suggested", action="targeted", rule="全文查找")
+        apply_scan_groups(self.entry, hits, targeted=True)
+        for state in ("confirmed", "excluded", "restore"):
+            self.decide(self.rows()[0], state)
+        restored = [QRectF(rect_of(h)) for h in self.entry["manual"]]
+        for _ in range(3):
+            active = pdf_review_hits(self.entry, hits, "page", targeted=True)
+            self.assertTrue(all(h["status"] == "confirmed" for h in active))
+            self.assertEqual(add_targeted(self.entry, active), 0)
+            group, = hit_groups(effective_entry(self.entry)["manual"])
+            self.assertEqual([value(h, "replace_text") for h in group], ["全", ""])
+            for hit, raw, saved in zip(group, boxes, restored):
+                self.assertTrue(rect_of(hit).contains(raw))
+                self.assertTrue(rect_of(hit).contains(saved))
+        separate = [dict(h, rect=rect_of(h).translated(1, 0)) for h in hits]
+        add_targeted(self.entry, separate)
+        self.assertEqual(len(self.entry["manual"]), 4)
 
     def test_same_first_box_independent_decisions_are_order_independent(self):
         for reverse in (False, True):
