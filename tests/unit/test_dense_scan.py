@@ -240,6 +240,84 @@ class DenseLinesTest(unittest.TestCase):
                 self.assertEqual(sum(hit.get("status") == "suggested" for hit in results), 2)
                 self.assertEqual(sum(hit.get("replace_text") == "甲" for hit in results), 2)
 
+    def _wrapped_worker_case(self, words, *, phone=False, barrier=False):
+        """One-sided realignment must not remove a previously viable line pair."""
+        image, records = form(words, pitch=17)
+        for i, row in enumerate(records):
+            top = 10 + 17*i
+            right = 16 + 14*len(row.text)
+            row.box = [[14, top], [right, top], [right, top+16], [14, top+16]]
+        if barrier:
+            image[42, :] = 0
+        with fitz.open() as doc:
+            page = doc.new_page(width=image.shape[1]/2, height=image.shape[0]/2)
+            page.insert_image(page.rect, stream=cv2.imencode(".png", image)[1].tobytes())
+            buf = doc.tobytes()
+        self.engine.is_available.return_value = True
+        self.engine.recognize.return_value = records
+        self.engine.recognize_lines.side_effect = lambda crops: [("", .1)] * len(crops)
+        rules = [r"(?<!\d)(1[3-9]\d{9})(?!\d)"] if phone else []
+        scans = []
+        searches = []
+        with patch("privacyguard.ocr.rapidocr.RapidOCREngine", return_value=self.engine):
+            for targeted in (False, True):
+                worker = OCRWorker(
+                    "", rules, False, "", 2, 0, 0, pdf_bytes=buf,
+                    custom_keyword_rules=[] if phone and not targeted else [{"find": "提交", "replace": "甲"}],
+                    rule_name_pairs=[("全文查找", ".")] if targeted and not phone else [],
+                )
+                hits, failures = [], []
+                worker.page_result_signal.connect(lambda _, data: hits.extend(data))
+                worker.error_signal.connect(failures.append)
+                worker.page_issue_signal.connect(lambda _, messages: failures.extend(messages))
+                worker.run()
+                self.assertEqual(failures, [])
+                scans.append(hits)
+            cache = {}
+            self.engine.recognize.reset_mock()
+            for _ in range(2):
+                search = DocSearchWorker(buf, "提交", cache)
+                found = []
+                search.hit_signal.connect(lambda *args: found.append(args[-1]))
+                search.error_signal.connect(failures.append)
+                search.run()
+                self.assertEqual(failures, [])
+                searches.append(found)
+            self.assertEqual(self.engine.recognize.call_count, 1)
+            self.assertEqual(searches[0], searches[1])
+        return scans, searches[0]
+
+    def test_original_single_character_wrap_survives_one_sided_alignment(self):
+        scans, found = self._wrapped_worker_case([EXTRA, UPPER, "交", EXTRA])
+        for hits in scans:
+            self.assertEqual(len(hits), 2)
+            self.assertEqual({h["status"] for h in hits}, {"suggested"})
+            self.assertEqual(sum(h["replace_text"] == "甲" for h in hits), 1)
+            self.assertEqual(len({h["group"] for h in hits}), 1)
+        self.assertEqual([len(parts) for parts in found], [2])
+
+    def test_original_layout_cannot_bypass_divider(self):
+        scans, found = self._wrapped_worker_case([EXTRA, UPPER, "交", EXTRA], barrier=True)
+        self.assertEqual(scans, [[], []])
+        self.assertEqual(found, [])
+
+    def test_unrelated_keyword_does_not_remove_phone_proposal(self):
+        (preset, combined), _ = self._wrapped_worker_case(
+            ["联系电话如下138", "00000000", EXTRA], phone=True
+        )
+        self.assertEqual(len(preset), 2)
+        self.assertEqual({h["rule"] for h in preset}, {"手机号码"})
+        self.assertEqual(combined, preset)
+
+    def test_overlapping_layouts_keep_only_measured_location(self):
+        scans, found = self._wrapped_worker_case([UPPER, LOWER, EXTRA])
+        for hits in scans:
+            self.assertEqual(len(hits), 2)
+            self.assertEqual(sum(h["replace_text"] == "甲" for h in hits), 1)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][0][3], 6)
+        self.assertEqual(found[0][1][3], 6)
+
     def test_recognizer_uses_existing_instance_without_switching_detector(self):
         engine = RapidOCREngine()
         raw = Mock(use_det=True, use_cls=True)

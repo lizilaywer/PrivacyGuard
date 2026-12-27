@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新：2026-12-26 ｜ 基线：v40.4.0
+最后更新：2026-12-27 ｜ 基线：v40.4.1
 
 ---
 
@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 116 个 .py / 24,650 行（as of v40.4.0）
+privacyguard/                    # 119 个 .py / 25,511 行（as of v40.4.1）
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
@@ -180,10 +180,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.4.0）
+## 当前版本信息（as of v40.4.1）
 
-- **版本**：v40.4.0（`version.txt` 为唯一来源）
+- **版本**：v40.4.1（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：10,061 行
-- **`privacyguard/`**：116 个 Python 文件 / 24,650 行
-- **测试**：`tests/unit` 1,035 项（86 个 `test_*.py`），其中一项会调用 31 项桌面集成测试。`tests/legacy` 不参与 discover。
+- **`main.py`**：10,065 行
+- **`privacyguard/`**：119 个 Python 文件 / 25,511 行
+- **测试**：`tests/unit` 1,076 项（90 个 `test_*.py`），其中一项会调用 31 项桌面集成测试。`tests/legacy` 不参与 discover。

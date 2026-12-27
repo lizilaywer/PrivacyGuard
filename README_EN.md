@@ -9,10 +9,10 @@
 Built by a practicing lawyer in China, with AI assistance, for everyday document workflows.
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v40.4.0-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)
+[![Version](https://img.shields.io/badge/release-v40.4.1-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
+[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -22,13 +22,23 @@ Sharing case materials, preparing training documents, and using AI assistance of
 
 ## See it in action
 
-### Review a name split across two PDF lines
+### v40.4.1 · Review a word split across two scanned lines
 
-In **v40.4.0**, enter `顾予宁|某甲` as a custom keyword and run the scan. In the review panel, inspect both highlighted fragments, then confirm once to mask both and print a single replacement. The similar name 顾予安 stays untouched. This Windows screenshot uses fictional content.
+The Chinese word 提交 (“submit”) appears five times in this fictional document. Three occurrences fit on one line. For the other two, 提 ends one line and 交 starts the next. Enter `提交` as a custom keyword or select one complete occurrence and search the whole PDF.
+
+![Three matches are masked. Two review cards show the end and beginning of adjacent lines.](assets/showcase/wrap-confirm-v40.4.1.png)
+
+Check the orange outlines, then select **同时遮住这 2 处** to mask both pairs. With `提交|甲`, each occurrence gets one replacement. Choose **逐条复核** to decide separately. You can reopen the preview from the review panel. Only the matches shown on the cards are confirmed together.
+
+[Illustrated update notes in Chinese](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-1)
+
+### Check a name in context
+
+Enter `顾予宁|某甲` as a custom keyword and run the scan. Choose individual review, inspect the highlighted fragments, then confirm once to mask both and print a single replacement. The similar name 顾予安 stays untouched. This Windows screenshot uses fictional content.
 
 ![Wrapped name and its two review regions in a fictional hearing record](assets/showcase/wrapped-review-v40.4.png)
 
-Pending PDF matches remain unmasked until confirmed. Inspect columns, tables and page breaks manually. [Test scope and remaining limitations, in Chinese](docs/current/REMEDIATION_RESULTS_20261226.md).
+Pending PDF matches remain unmasked until confirmed. Inspect columns, tables and page breaks manually. [Test scope and remaining limitations, in Chinese](docs/current/STATUS.md).
 
 The following screenshots show v40.2.5 running from source on Windows with entirely fictional documents. On-screen masks are editing previews; export and inspect the resulting file before sharing.
 
@@ -42,6 +52,7 @@ The following screenshots show v40.2.5 running from source on Windows with entir
 
 ## Features
 
+- **Wrapped keywords** can be previewed in pairs or reviewed individually. Pending matches stay visible in the exported PDF.
 - **PDF redaction:** text-layer matching, scanned-page OCR, mixed-page image blocks, custom keywords, manual masks, colors, undo/redo, and export reports.
 - **Rules:** phone numbers, identifiers, email addresses, bank cards, and other patterns; selected identifiers receive checksum validation. Chinese title-anchored name rules are optional and disabled by default. Seal/signature-fingerprint candidate detection needs review.
 - **PDF organization:** page grids, rotation, insertion/deletion, vertical extraction/cropping, bookmarks and bookmark-title replacement.
@@ -51,14 +62,14 @@ The following screenshots show v40.2.5 running from source on Windows with entir
 
 ## Get started
 
-**[v40.4.0 release notes](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)** · [Installation guide in Chinese](https://lizilaywer.github.io/privacyguard-site/download.html) · [Full changelog](CHANGELOG.md)
+**[v40.4.1 release notes](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1)** · [Installation guide in Chinese](https://lizilaywer.github.io/privacyguard-site/download.html) · [Full changelog](CHANGELOG.md)
 
 | Platform | Portable download | Checksum | Launch |
 |---|---|---|---|
-| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-v40.4.0-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
-| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.0/PrivacyGuard-40.4.0-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
+| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-v40.4.1-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-v40.4.1-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
+| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-40.4.1-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-40.4.1-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
 
-Keep the previous installation in a separate folder. Python is bundled. To roll back, use the v40.3.7 [Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) or [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) release. Older builds lack the latest review and export fixes. **The historical v40.2.3 Windows artifact must not be distributed.**
+Python is bundled. Extract each release to a separate folder. To roll back, keep the originals, export your reviewed work and download [v40.4.0 for Windows or macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0). That version uses individual review for wrapped matches. Earlier v40.3.7 builds for [Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) and [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) are also available. **The historical v40.2.3 Windows artifact must not be distributed.**
 
 ### Run from source (64-bit Python 3.11)
 
@@ -114,7 +125,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-Each platform ran **1,035 regression tests** for v40.4.0. Windows passed 1,032 with 3 skips. macOS passed 1,033 with 2 skips. We also reran 31 desktop integration tests and 17 built-in self-checks. These suites overlap and do not measure detection accuracy.
+The v40.4.1 offline self-test adds an image-only PDF with a word split across two lines. It checks the pending and confirmed states, both mask positions and a single replacement. These checks cover specific examples and cannot predict accuracy on other documents. [Test notes in Chinese](docs/current/STATUS.md) · [CI runs](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
 
 Contributions to Word XML coverage, PDF sanitization, platform testing, docs, and synthetic fixtures are welcome. Please never attach private documents or passwords to public issues. Read [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 

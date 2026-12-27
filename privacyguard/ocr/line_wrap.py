@@ -177,6 +177,20 @@ def distinct_candidates(candidates):
         yield item
 
 
+def retain_original_wraps(corrected, original):
+    """Within one image, prefer measured locations for the same physical break."""
+    result = list(corrected)
+    for item in original:
+        if not any(
+            item.rule == other.rule and item.term == other.term and all(
+                (a & b).get_area() >= .4 * min(a.get_area(), b.get_area())
+                for a, b in zip(item.parts, other.parts)
+            ) for other in corrected
+        ):
+            result.append(item)
+    return result
+
+
 def image_dividers(image, clip, scale):
     """Long solid rules in a scan usually separate table cells or paragraphs."""
     import cv2

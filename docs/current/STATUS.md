@@ -1,5 +1,12 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## v40.4.1 · 扫描件跨行识别与预览确认 · 2026-12-27
+
+- 输入完整的关键词。扫描结束后看橙框，确认同一个词的两段，或逐条复核。确认前尚未遮罩，导出提示会说明剩余项。一次最多确认两处预览。复核栏可再次打开预览。
+- 修复行框调整后漏掉原有跨行关键词或手机号的问题。检索缓存和遮罩流程都保留原行对证据，优先采用更准确的定位。同图块内补查，保持跨页、跨图块、表格线和分栏限制。严重模糊、缺字、倾斜、表格和特殊版式仍需人工核对。
+- Windows 本地回归 1,076 项，1,073 通过，3 项跳过。原件副本、撤销、重做、草稿恢复、查找缓存和三种导出均已复核。原生构建以 [CI 记录](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 为准。
+- [v40.4.1 下载与校验](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) · [旧版 v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) · [官网图文记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-1)。Windows x64、macOS 14+ Apple Silicon。Mac 使用临时签名，未公证。
+
 ## 跨行关键词的预览和确认 · 2026-12-27 · Windows 测试版
 
 - 基于 v40.4.0 的后续修复。在密排扫描页上，另用当前图块的笔画范围检查高置信度短行，支持下一行只有一个汉字的完整关键词。原引擎、模型与默认设置不变。适用于同图块、相邻的横排中文。模糊、错字、跨栏和缺字仍应人工复核。

@@ -2,11 +2,16 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
-## 未发布 · Windows 跨行确认测试版
+## [v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) - 2026-12-27 · 扫描件跨行识别与预览确认
 
-- 改善密排中文扫描件的短行识别。查找完整词时补查相邻行，保留原有离线 OCR 引擎。
-- 框选查全文和自定义关键词都能预览跨行位置。核对橙框后，可一起遮住当前展示的一至两处，或继续逐条复核。每处写一次替换词。
-- 区分已遮住、待确认和智能扫描的范围。未确认的部分仍然不会遮住，导出前有提示。
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-v40.4.1-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.1/PrivacyGuard-40.4.1-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-1) · [回退到 v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)
+
+- **识别**　改善密排中文扫描件中相邻两行挤在一起、下一行只剩一个字时的关键词匹配。全文搜索和脱敏都可以补查这类短行，补查时保留首轮识别到的跨行关键词和手机号。沿用原有离线 OCR 引擎与模型。
+- **复核**　框选查全文和自定义关键词可直接预览跨行位置。核对橙框后，能一起遮住当前显示的一至两处，也能逐条判断。每处遮住两段，只写一次替换词。关闭窗口后可在复核栏点“预览跨行位置”。
+- **导出**　区分“仅遮当前框”和“查找并遮罩全文”。单独查找关键词后，导出提示会说明智能扫描的覆盖范围。未确认的候选仍不遮罩，请先核对剩余项目。
+- **便携包**　新增纯图片 PDF 跨行确认自检。Windows ZIP 排除第三方编译缓存、本机安装来源记录和部分依赖的测试文件。
+
+[操作示例](user-guides/用户使用手册.md#wrap) · [验证记录与使用边界](docs/current/STATUS.md) · [全部改动](https://github.com/lizilaywer/PrivacyGuard/compare/v40.4.0...v40.4.1)
 
 ## [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) - 2026-12-26 · 跨行复核、整词替换和导出检查
 

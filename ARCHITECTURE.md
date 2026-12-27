@@ -5,8 +5,8 @@
 > [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-候选基线为 v40.4.0，2026-12-26 核对。
-`main.py` 10,061 行，`privacyguard/` 116 个 Python 文件，共 24,650 行。
+架构基线为 v40.4.1，2026-12-27 核对。
+`main.py` 10,065 行，`privacyguard/` 119 个 Python 文件，共 25,511 行。
 
 ---
 
@@ -16,7 +16,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（10,061 行，as of v40.4.0）      │
+│  main.py — MainWindow 协调器（10,065 行，as of v40.4.1）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（116 文件 / 24,650 行）             │
+│  privacyguard/ — 共享模块包（119 文件 / 25,511 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -59,7 +59,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ### 2.1 表现层 — `main.py`
 
-`main.py` 顶层有五个类（as of v40.4.0）：
+`main.py` 顶层有五个类（as of v40.4.1）：
 
 | 类 | 职责 |
 |---|---|
@@ -92,7 +92,7 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 |---|---|---|---|
 | `PageViewMixin` | 762 | MainWindow | PDF 页面视图、网格、旋转/插页/删页、缩放 |
 | `WordPreviewMixin` | 835 | MainWindow | Word 双栏预览、高亮、增量刷新 |
-| `ReviewMixin` | 390 | MainWindow | 复核栏、按位置复核、草稿、页内补查 |
+| `ReviewMixin` | 396 | MainWindow | 复核栏、按位置复核、草稿、页内补查 |
 | `ExtractMixin` | 547 | MainWindow | 纵向区域提取、侧栏、回炉打开 |
 | `BookmarkMixin` | 341 | MainWindow | 书签面板、书签脱敏、导出写回 |
 | `PdfNavigationMixin` | 283 | MainWindow | 翻页、捏合/滚轮、页边翻页 |
@@ -101,7 +101,7 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 | `SettingsLayoutMixin` | 767 | SettingsDialog | 设置对话框布局密度与响应式 |
 | `TemplateActionsMixin` | 110 | WordReplaceRulesDialog | 规则模板导入/导出 |
 
-行数以 v40.4.0 的 Python 源码为准。
+行数以 v40.4.1 的 Python 源码为准。
 
 ### 2.3 共享模块层 — `privacyguard/`
 
@@ -175,7 +175,7 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 | `pdf_preview.py` / `review_preview.py` / `word_bridge.py` | 逻辑尺寸与像素预算、局部放大、选区验证和预览桥 |
 | `widgets.py` | `SinglePageCanvas`（QLabel + QPainter 叠加遮罩）、`PdfPreviewScrollArea`、`_ScreenColorPickerOverlay` |
 | `wrap_review.py` | 核对当前任务的完整跨行词组、页内容及原件版本。仅提交实际预览的组，共用一个撤销步骤 |
-| `dialogs/`（v40.4.0 后续测试分支，14 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview |
+| `dialogs/`（v40.4.1，14 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`（独立 QWidget，信号解耦） |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |
@@ -258,6 +258,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
   支持定位、确认/排除、撤销，决策持久化到草稿。
 - 低置信内容（账票字段、本页补查）只作为候选，不自动遮罩。
 - 同栏断行按一个候选、两个或多个实际矩形处理。未确认不进入有效遮罩，确认后联动撤销和排除，覆盖所有分段，替换写一次。
+- `wrap_review.py` 只把本次扫描中属于同一规则、替换相同且无冲突的完整关键词组送到预览。每次展示一至两组。确认时先校验原件、文档代次、页面和标记，再整批提交并记一次撤销。其他候选仍留在复核栏。
 
 ### 4.9 正则安全
 
@@ -319,7 +320,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 86 个 test_*.py，1,035 项（v40.4.0），参与 discover
+├── unit/          # 90 个 test_*.py，1,076 项（v40.4.1），参与 discover
 ├── integration/   # 3 文件，桌面集成 31 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```
@@ -329,7 +330,7 @@ tests/
 - CI：Windows + macOS 矩阵，Python 3.11，ruff + compileall + unittest +
   版本一致性。
 - `tests/unit/test_pdf_navigation.py` 从默认回归中以子进程运行导航集成套件，汇总时计为一项。
-- `--self-test` 含真实窗口扫描、旋转插页、跨行确认撤销、加密写出和 Word 软换行等 17 项。普通 CI 同时跑自检，便携构建另验成品。
+- `--self-test` 含真实窗口扫描、旋转插页、扫描件跨行确认、撤销、加密写出和 Word 软换行等 18 项。普通 CI 同时跑自检，便携构建另验成品。
 - `scripts/evaluate_ocr_geometry.py` 与 `scripts/evaluate_ocr_overprint.py` 用合成页分别核对目标和邻字，不把 OCR 命中数当作像素覆盖率。
 
 ---
@@ -349,13 +350,13 @@ tests/
 
 ---
 
-## 9. v40.4.0 的边界
+## 9. v40.4.1 的边界
 
 - 默认保留版式时，文档属性或裁边外内容仍可能存在，交付前核对隐藏信息。清理模式只处理支持的部件。
 - 同栏相邻行、同源图块才考虑拼接。分栏、表格、旋转排版和扫描模糊可能漏检。校验位失败的疑似号码不能假设已遮。
 - OCR 不增加模型。红印、密排和笔画相接时可能盖到旁字。Word 图片需另行处理。
 - 主窗口只编排工作台，部分保存流程和长页渲染仍占用界面线程。源码仍约一万行。主题、依赖升级和更长期的工程任务见[改进清单](docs/current/IMPROVEMENT_PLAN_20261212.md)。
-- 变更已有对应回归。验收范围见[整改结果](docs/current/REMEDIATION_RESULTS_20261226.md)，历史缺陷可对照[原始审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
+- 变更已有对应回归。验收范围见[当前状态](docs/current/STATUS.md)，历史缺陷可对照[原始审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
 ---
 
@@ -370,6 +371,7 @@ tests/
 | v40.2.8 / v40.3.0 | 2026-11 | 导出校验 + 原子发布；净化/纯图策略；复核栏与候选；模板与逐文件计划 |
 | v40.3.7 | 2026-12 | 跨平台手势、扫描清理、许可署名强化（版本号不变） |
 | v40.4.0 | 2026-12 | 跨行复核、遮罩并集、页面编辑事务、预览映射、线程与成品验证 |
+| v40.4.1 | 2026-12 | 扫描件短行补查、跨行预览确认、便携包清理与扫描页自检 |
 | 文档治理 | 2026-12-12 | 本文件重写；新增协作规程、交接文件、改进评估计划 |
 
 ---

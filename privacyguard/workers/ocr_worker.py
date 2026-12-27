@@ -1214,9 +1214,9 @@ class OCRWorker(QThread):
                         pass  # 大面积不能直接整块盖住，保留该页的其他命中。
                 return None
 
-            def inspect_lines(lines, clip, img, *, bands=None):
-                def locate(row, start, end):
-                    box, text, chars = lines[row.index]
+            def inspect_lines(lines, clip, img, *, bands=None, prior=None):
+                def locate(row, start, end, records=lines):
+                    box, text, chars = records[row.index]
                     if row.ink_box:
                         box, chars = row.ink_box, []
                     whole = start == 0 and end == len(text)
@@ -1236,9 +1236,20 @@ class OCRWorker(QThread):
                     return area & fitz.Rect(clip)
                 wrap.suppressed.clear()
                 from privacyguard.ocr.line_wrap import image_dividers
-                separators = image_dividers(img, clip, SCAN_SCALE) if len(lines) > 1 else ()
-                candidates.extend(doc.call(
-                    lambda: wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators, bands=bands)))
+                pairable = max(len(lines), len(prior or ())) > 1
+                separators = image_dividers(img, clip, SCAN_SCALE) if pairable else ()
+
+                def collect():
+                    measured = wrap.image(lines, clip, SCAN_SCALE, locate, dividers=separators, bands=bands)
+                    if not prior:
+                        return measured
+                    from privacyguard.ocr.line_wrap import retain_original_wraps
+                    original = wrap.image(prior, clip, SCAN_SCALE,
+                                          lambda row, start, end: locate(row, start, end, prior),
+                                          dividers=separators)
+                    return retain_original_wraps(measured, original)
+
+                candidates.extend(doc.call(collect))
                 return wrap.suppressed
 
             if not image_clip_rects:

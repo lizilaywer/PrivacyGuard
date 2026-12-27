@@ -238,6 +238,14 @@ def _covers_fragments(results, near, row, text, score, patterns):
     return True
 
 
+class RecoveredRows(list):
+    """Retain first-pass geometry for wraps that shrinking a single row can hide."""
+
+    def __init__(self, rows, original):
+        super().__init__(rows)
+        self.original = original
+
+
 def recover_rows(image, results, engine, cancelled, *, enhanced=False, patterns=()):
     """Align covered rows and batch only missing ones. Never join separate clips."""
     recognize = getattr(engine, "recognize_lines", None)
@@ -273,6 +281,7 @@ def recover_rows(image, results, engine, cancelled, *, enhanced=False, patterns=
     if len(pending) > 64 or sum((b - x) * (v - y) for (x, y, b, v), _ in pending) > 1_500_000:
         raise ValueError("dense row budget exceeded")
     extra = []
+    missing = []
     for start in range(0, len(pending), 6):
         if cancelled():
             raise InterruptedError()
@@ -307,6 +316,11 @@ def recover_rows(image, results, engine, cancelled, *, enhanced=False, patterns=
             for i, _, _ in near:
                 aligned[i] = None
             extra.append(OCRResult(text, _box(row), [], score, "rapidocr"))
+            if not near:
+                # A newly discovered intervening line must veto both layouts.
+                missing.append(extra[-1])
     if not extra and all(a is b for a, b in zip(aligned, results)):
         return results
-    return [r for r in aligned if r is not None] + extra
+    corrected = [r for r in aligned if r is not None] + extra
+    return RecoveredRows(corrected, list(results) + missing) if any(
+        a is not b for a, b in zip(aligned, results)) else corrected

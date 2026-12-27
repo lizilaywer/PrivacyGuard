@@ -1,6 +1,6 @@
 # PrivacyGuard Windows 打包指南
 
-2026-12-26 更新，适用于 **v40.4.0 正式版**。版本由根目录 `version.txt` 决定。
+2026-12-27 更新，适用于 **v40.4.1 正式版**。版本由根目录 `version.txt` 决定。
 
 ## 一键构建便携版
 
@@ -23,9 +23,9 @@ packaging\windows\scripts\build_complete.bat
 
 ```text
 dist/windows-portable/PrivacyGuard/PrivacyGuard.exe
-releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.zip
-releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.zip.sha256
-releases/windows/PrivacyGuard-v40.4.0-Windows-Portable.validation.json
+releases/windows/PrivacyGuard-v40.4.1-Windows-Portable.zip
+releases/windows/PrivacyGuard-v40.4.1-Windows-Portable.zip.sha256
+releases/windows/PrivacyGuard-v40.4.1-Windows-Portable.validation.json
 ```
 
 必须把整个 ZIP 分发给用户，不可单独分发 EXE。解压后运行 `PrivacyGuard.exe`

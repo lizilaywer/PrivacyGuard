@@ -279,7 +279,12 @@ def collect_image_block_ocr_hits(
             if supplement is not None:
                 from .scan_lines import row_bands
                 bands = row_bands(clip_img, [r for r in keyword_records if getattr(r, "text", "")])
-                suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image, bands=bands)
+                original = getattr(keyword_records, "original", ())
+                if original:
+                    prior = [r for r in iter_ocr_records(original) if r[1]]
+                    suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image, bands=bands, prior=prior)
+                else:
+                    suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image, bands=bands)
             else:
                 suppressed = inspect_lines(keyword_lines, clip_rect, keyword_image)
         block_name_patterns = []
