@@ -114,11 +114,11 @@ Then route by task type, on demand:
 ### Main architecture
 
 v37.8.11 重构后（2026-08-01），main.py 从 16,702 行降至 9,271 行（-44%）；
-v40.x 新功能接入后回升至 10,065 行（as of v40.4.1，仍为 UI 构建/协调逻辑）。
+v40.x 新功能接入后回升至 10,068 行（as of v40.4.1，仍为 UI 构建/协调逻辑）。
 当前架构分层：
 
 ```
-main.py (10,065 行；as of v40.4.1)
+main.py (10,068 行；as of v40.4.1)
 ├── SimpleConfig — 运行时配置（模块级，含 _CONFIG_BACKFILL_KEYS）
 ├── MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin,
 │              CropMixin, ExtractMixin, BookmarkMixin, PdfNavigationMixin, QMainWindow)
@@ -248,7 +248,7 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 
 ## Main Files
 
-- `main.py` - active application runtime (10,065 lines, as of v40.4.1; MainWindow + thin wrappers)
+- `main.py` - active application runtime (10,068 lines, as of v40.4.1; MainWindow + thin wrappers)
 - `theme.py` - UI theme definitions
 - `version.txt` - single version source
 - `config.json.template` - repo config template (runtime `config.json` is git-ignored)

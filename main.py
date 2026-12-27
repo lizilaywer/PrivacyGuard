@@ -9856,6 +9856,9 @@ sudo dnf install antiword
                             progress.deleteLater()
                         self._pdf_export_running = False
                         self._refresh_undo_redo_buttons()
+                        # A review timer tick during export disables the panel until the next tick.
+                        if self.review_dock.isVisible():
+                            self.refresh_review()
         # Word 保存
         elif self.word_doc:
             revision = self._source_revision

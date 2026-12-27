@@ -6,6 +6,7 @@
 
 """Run the navigation integration suite with its own QApplication."""
 
+import os
 import subprocess
 import sys
 import unittest
@@ -14,6 +15,11 @@ import unittest
 class TestPdfNavigation(unittest.TestCase):
     def test_qt_preview_navigation_in_isolated_process(self):
         # Give Chromium its own application lifetime in addition to a nonempty argv[0].
+        # Offscreen CI has no reliable GPU surface for Qt WebEngine. Match the
+        # standalone integration and portable smoke environment in this child only.
+        env = os.environ.copy()
+        if env.get("QT_QPA_PLATFORM") == "offscreen":
+            env.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
         result = subprocess.run([sys.executable, "-m", "unittest", "tests.integration.test_pdf_navigation_gui"],
-                                capture_output=True, text=True, errors="replace", timeout=90)
+                                env=env, capture_output=True, text=True, errors="replace", timeout=90)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

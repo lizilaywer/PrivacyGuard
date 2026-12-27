@@ -725,6 +725,21 @@ class PreviewInputTests(unittest.TestCase):
         panel.action_buttons["locate"].click()
         self.assertEqual(len(canvas.flash_rect), 2)
         self.assertFalse(w.page_data[0]["manual"])
+
+        # Deliver the same refresh the timer can send during the export's modal dialog.
+        partial = out.with_name("partial.pdf")
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(partial), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "exec", side_effect=w.refresh_review) as completed,
+              patch.object(QMessageBox, "warning", return_value=QMessageBox.StandardButton.Yes) as warn):
+            w.btn_save.click()
+            self.assertIn("尚未确认", warn.call_args.args[2])
+            completed.assert_called_once()
+        with fitz.open(partial) as saved:
+            self.assertNotIn("某甲", saved[0].get_text())
+            self.assertIn("宁", saved[0].get_text())
+        self.assertTrue(panel.wrap_button.isVisible())
+        self.assertTrue(tree.isEnabled())
+        self.assertTrue(panel.action_buttons["confirmed"].isEnabled())
         panel.action_buttons["confirmed"].click()
         self.assertEqual(len(w.page_data[0]["manual"]), 2)
         self.assertTrue(w.btn_save.isEnabled())

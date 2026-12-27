@@ -184,6 +184,6 @@ releases/windows/
 
 - **版本**：v40.4.1（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：10,065 行
+- **`main.py`**：10,068 行
 - **`privacyguard/`**：119 个 Python 文件 / 25,511 行
 - **测试**：`tests/unit` 1,076 项（90 个 `test_*.py`），其中一项会调用 31 项桌面集成测试。`tests/legacy` 不参与 discover。
