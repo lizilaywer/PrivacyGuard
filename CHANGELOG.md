@@ -2,6 +2,13 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## 未发布 · 打开 PDF 时提示水印
+
+- 第一页显示后，在本机抽查最多 6 页。发现疑似水印时在顶部询问，点“是”检查全文并处理，点“暂不处理”即可继续阅读。手动入口仍可查全文。
+- 改进卷宗斜排文字、浅色平铺水印、共用图层及独立水印批注的处理。修复彩色标题误报、误删同组正文及竖排表头、修改共享对象影响其他页的风险。
+- 确认后编辑工作副本，核对正文、图形和页面再切换。可以取消、撤销和重做。保留已有遮罩并提示复核，原文件不自动保存。
+- 不额外启动 OCR。无法可靠分离的图形及印入扫描底图的水印会保留。[试用说明](user-guides/用户使用手册.md#watermark)
+
 ## [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) - 2026-12-27 · 横放、倒置的扫描页也能直接查找和脱敏
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-v40.4.2-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-40.4.2-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-2) · [回退到 v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1)

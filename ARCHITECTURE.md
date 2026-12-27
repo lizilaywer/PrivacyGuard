@@ -129,7 +129,8 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 | 配置/路径 | `config.py`、`config_recovery.py`、`app_paths.py`、`image_import.py`、`document_source.py`、`document_import.py` | 配置工具（`ConfigManager` 非活动路径）、冻结路径、文档来源 |
 | 日志/异常 | `logger.py`、`exceptions.py`、`worker_lifecycle.py` | 统一日志、异常层级、Worker 生命周期 |
 | 安全 | `security.py`、`temp_manager.py`、`guarded_regex.py`、`regex_service.py`、`html_sanitize.py`、`license_notice.py` | 路径校验、临时文件、正则子进程超时、HTML 消毒、许可常量 |
-| PDF | `helpers_pdf.py`、`pdf_inventory.py`、`pdf_sanitize.py`、`pdf_structure.py`、`pdf_regions.py`、`pdf_navigation.py`、`watermark.py` | 命中/几何/加密、隐藏部件清点、三档导出策略、引用遍历、区域提取、导航、水印 |
+| PDF | `helpers_pdf.py`、`pdf_inventory.py`、`pdf_sanitize.py`、`pdf_structure.py`、`pdf_regions.py`、`pdf_navigation.py` | 命中/几何/加密、隐藏部件清点、三档导出策略、引用遍历、区域提取、导航 |
+| PDF 水印（v40.4.2 后试用） | `watermark.py`、`watermark_stream.py`、`watermark_edit.py` | cp40 只读抽查、按 PDF 指令定位文字、复制共享资源并复核未选正文和图形。通过 `PageEdit.commit` 的重开校验才替换工作台文档 |
 | Word | `helpers_word_rules.py`、`helpers_word_doc.py`、`helpers_word_preview.py`、`word_parts.py`、`word_crypto.py`、`doc_converter.py` | 规则匹配、docx 读写、预览、XML 部件覆盖、解密、格式转换 |
 | 扫描和编辑 | `scan_state.py`、`pdf_owner.py`、`pdf_workspace.py`、`pdf_page_edit.py` | 页终态、线程归属、工作台状态、页面编辑事务 |
 | 复核与写出 | `pdf_hits.py`、`text_ranges.py`、`pdf_bounds.py`、`pdf_redaction.py`、`pdf_text_integrity.py` | 保护范围合并、组内写字、裁边、邻字检查 |
@@ -178,6 +179,7 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 | `pdf_preview.py` / `review_preview.py` / `word_bridge.py` | 逻辑尺寸与像素预算、局部放大、选区验证和预览桥 |
 | `widgets.py` | `SinglePageCanvas`（QLabel + QPainter 叠加遮罩）、`PdfPreviewScrollArea`、`_ScreenColorPickerOverlay` |
 | `wrap_review.py` | 核对当前任务的完整跨行词组、页内容及原件版本。仅提交实际预览的组，共用一个撤销步骤 |
+| `watermark_review.py`、`panels/watermark_prompt.py`、`dialogs/watermark_progress.py` | 首屏完成后由 Qt 定时器分次抽查，顶部询问。确认后检查全文、允许取消，成功后共用一次撤销。详见[水印复验](docs/current/WATERMARK_AUDIT_20261228.md) |
 | `direction_review.py` / `dialogs/direction_review_dialog.py` | 只渲染当前预览。用户明确选定旋转后才通过 `PageEdit` 改动工作副本，批量操作只采用方向明确的整页建议 |
 | `dialogs/`（as of v40.4.2，15 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`（独立 QWidget，信号解耦） |

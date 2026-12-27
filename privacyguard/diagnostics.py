@@ -364,6 +364,70 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
         _verify_wrapped_exports(window, root, run_scan, checks)
 
 
+def _verify_watermark_open(window, root):
+    """Exercise the lazy prompt, progress and editing modules in the frozen app."""
+    import fitz
+    from PyQt6.QtCore import QEventLoop, QTimer
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    from privacyguard.session_store import SessionStore
+
+    source, output = root / "watermark.pdf", root / "watermark-checked.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_text((47, 95), "KEEP")
+        page.insert_text((55, 315), "COLUMN", rotate=90)
+        origin = fitz.Point(128, 421)
+        page.insert_text(origin, "DRAFT", fontsize=54, color=(.7, .7, .7),
+                         morph=(origin, fitz.Matrix(45)))
+        doc.save(source, deflate=True)
+    before = source.read_bytes()
+
+    def continue_after_review(parent, title, *args, **kwargs):
+        if parent is not window or title != "请核对导出范围":
+            raise AssertionError("Unexpected watermark export warning")
+        return QMessageBox.StandardButton.Yes
+
+    with (patch.object(window, "_session_store", SessionStore(root / "watermark-session")),
+          patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as ask,
+          patch.object(QMessageBox, "information", return_value=QMessageBox.StandardButton.Ok)):
+        window._handle_dropped_files([str(source)])
+        loop = QEventLoop()
+        poll, limit = QTimer(loop), QTimer(loop)
+
+        def ready():
+            prompt = getattr(window, "_watermark_probe", None)
+            if prompt is None or prompt.banner is not None:
+                loop.quit()
+
+        poll.timeout.connect(ready)
+        limit.timeout.connect(loop.quit)
+        poll.start(20)
+        limit.start(3000)
+        loop.exec()
+        poll.stop()
+        limit.stop()
+        probe = getattr(window, "_watermark_probe", None)
+        if (not probe or not probe.banner or not probe.banner.isVisible()
+                or window._pdf_modified or "DRAFT" not in window.doc[0].get_text()):
+            raise AssertionError("Missing read-only watermark prompt")
+        probe.banner.accept.click()
+        if ask.called or not window._pdf_modified or "DRAFT" in window.doc[0].get_text():
+            raise AssertionError("Watermark confirmation failed")
+        window.undo()
+        if "DRAFT" not in window.doc[0].get_text():
+            raise AssertionError("Watermark undo failed")
+        window.redo()
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")),
+              patch.object(QMessageBox, "warning", side_effect=continue_after_review),
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+            window.save_pdf()
+        with fitz.open(output) as result:
+            body = result[0].get_text()
+            if ("DRAFT" in body or "KEEP" not in body or "COLUMN" not in body
+                    or result.is_repaired or source.read_bytes() != before):
+                raise AssertionError("Watermark export changed other content")
+
+
 def _verify_word_image(window, *, page_timeout_ms=20000, image_timeout_ms=6000):
     """Give the first WebEngine process its own startup budget, then verify the actual image."""
     from time import monotonic
@@ -616,6 +680,8 @@ def run_self_test(window_factory=None, report_path=None):
                             _verify_scan_completion(window, root, path, img, checks)
                             checks["pdf_preview_navigation"] = True
                             checks["scan_completion_and_export"] = True
+                            _verify_watermark_open(window, root)
+                            checks["watermark_prompt_undo_and_export"] = True
                         finally:
                             window.close()
                             app.processEvents()

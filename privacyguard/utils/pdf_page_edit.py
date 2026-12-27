@@ -134,7 +134,7 @@ class PageEdit:
                         from .pdf_hits import reading_turn
                         hits[i]["reading_turn"] = (reading_turn(item) + delta) % 360
 
-    def commit(self, *, insert_at=None, count=0, deleted=(), remap=False):
+    def commit(self, *, insert_at=None, count=0, deleted=(), remap=False, verify=None, prune=False):
         """Validate the full result before replacing any live document state."""
         w = self.window
         if w.doc is not self.original or getattr(w, "_document_generation", 0) != self.generation or self.doc is None:
@@ -163,13 +163,19 @@ class PageEdit:
         toc = None
         if remap or insert_at is not None or deleted:
             toc = pdf_workspace.remap_bookmarks(w, document=self.doc, insert_at=insert_at, count=count, deleted=deleted)
-        data = self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
+        # A private replacement stream may leave an unreachable original.
+        options = {"garbage": 1} if prune else {}
+        data = self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP, **options)
         if not data:
             raise ValueError("无法保存编辑后的页面副本")
         # Use exactly the verified bytes which will seed undo and draft recovery.
         self.doc.close()
         self.doc = None
         self.doc = self._open_copy(data, total)
+        if verify is not None:
+            verify(self.doc)
+            if w.doc is not self.original or getattr(w, "_document_generation", 0) != self.generation:
+                raise ValueError("校验期间文档已更换")
         if toc is not None:
             previous = w.bookmark_panel.collect_toc()
             try:

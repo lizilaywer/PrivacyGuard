@@ -46,15 +46,13 @@ from privacyguard.utils.literal_keywords import configured_keywords
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
 from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的默认值来源
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
-from privacyguard.ui import wrap_review
+from privacyguard.ui import watermark_review, wrap_review
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
 from privacyguard.workers.ocr_worker import OCRWorker as _ModularOCRWorker
 from privacyguard.utils.doc_converter import convert_doc_to_docx as _shared_convert_doc_to_docx
 from privacyguard.report import build_redact_report  # cp87: 脱敏报告纯函数
 from privacyguard.session_store import SessionStore  # cp88: 会话草稿存储
-from privacyguard.utils.watermark import (  # v40.1.4: 水印纯函数（自 MainWindow 迁出）
-    detect_watermark_spans, remove_watermark_from_stream)
 
 from docx.opc.exceptions import PackageNotFoundError
 from zipfile import BadZipFile  # cp113: 加密 docx（OLE2 容器）被 python-docx 当 ZIP 解析时抛此
@@ -913,7 +911,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def closeEvent(self, event):
         """保存窗口状态并清理临时文件"""
-        if getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False):
+        if (getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False)
+                or getattr(self, "_watermark_running", False)):
             event.ignore()
             return
         if not getattr(self, "_closing", False) and not self._confirm_discard_extraction():
@@ -1210,7 +1209,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def _handle_dropped_files(self, file_paths):
         """Validate and dispatch inputs from the picker or drag-and-drop."""
-        if not file_paths or getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False):
+        if (not file_paths or getattr(self, "_watermark_running", False)
+                or getattr(self, "_pdf_export_running", False) or getattr(self, "_word_export_running", False)):
             return
         kinds = [self.detect_file_type(path) for path in file_paths]
         if any(kind not in {"pdf", "doc", "docx", "image"} for kind in kinds):
@@ -1295,6 +1295,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self._flush_session_draft()
         self._draft_unresolved = False
         self._draft_pdf_bytes_pending = False
+        watermark_review.dismiss(self)
         self._reset_pdf_navigation()
         advance_generation(self)
         self._scan_issues = {}
@@ -1553,6 +1554,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             return
         self._exit_cleaned = True
         self._closing = True
+        watermark_review.dismiss(self)
         self._reset_pdf_navigation()
         self._grid_refresh_timer.stop()
         self._grid_hq_timer.stop()
@@ -1679,7 +1681,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 仅 PDF 模式显示；narrow 不再收纳（见 _refresh_toolbar_overflow_menu）。
         self.btn_remove_watermark = self.create_btn(
             "去水印", self.remove_case_file_watermark, style="secondary",
-            tooltip="去除电子卷宗律师证号水印"
+            tooltip="检查全文并去除可分离的卷宗文字水印和水印批注。可撤销，不修改原件。"
         )
         self.btn_remove_watermark.hide()
         self.toolbar_word_layout.addWidget(self.btn_remove_watermark)
@@ -7335,110 +7337,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self._handle_dropped_files(paths)
 
     def remove_case_file_watermark(self):
-        """v37.7.11 cp40: 去除电子卷宗 PDF 中的律师证号+姓名水印。
-
-        采用 PDF 内容流编辑方式（非遮罩覆盖）：
-          1. 校验已打开 PDF
-          2. 扫描所有页识别水印 span（rawdict 评分制，用于统计确认）
-          3. 弹确认对话框显示数量与示例文本
-          4. 逐页读取内容流，删除含旋转矩阵 0.70711 -0.70711 0.70711 0.70711 的
-             q...Q 绘制指令块（水印用旋转 45° 矩阵 + NotoSansCJK 字体，
-             正文用其他字体/不旋转，删除水印块不影响正文）
-          5. 标记 self._pdf_modified=True，刷新预览，启用导出按钮
-          6. 不自动保存：用户需手动点「导出」写盘
-
-        优势：真正从内容流删除水印绘制指令，不留白色块，不影响与水印重叠的正文。
-        """
-        if not self.doc or (hasattr(self.doc, "is_closed") and self.doc.is_closed):
-            QMessageBox.information(self, "提示", "请先打开 PDF 文件")
-            return
-        if document_busy(self) or not self._ensure_edit_permission():
-            return
-        if self.doc_type != 'pdf':
-            QMessageBox.information(self, "提示", "去水印功能仅支持 PDF 文件")
-            return
-
-        # 扫描所有页（用于确认对话框统计）
-        all_watermarks = []
-        try:
-            for page_num in range(self.doc.page_count):
-                page = self.doc[page_num]
-                wms = detect_watermark_spans(page)
-                for wm in wms:
-                    wm["page_num"] = page_num
-                all_watermarks.extend(wms)
-        except Exception as e:
-            QMessageBox.critical(self, "扫描失败", f"扫描水印时出错：{e}")
-            return
-
-        if not all_watermarks:
-            QMessageBox.information(
-                self, "未发现水印",
-                "未在当前 PDF 中识别到卷宗水印。\n\n"
-                "本功能针对文字层水印（律师证号+姓名斜排），"
-                "扫描件图片水印不适用。"
-            )
-            return
-
-        # 确认对话框
-        sample = all_watermarks[0].get("text", "")
-        affected_pages = sorted({wm["page_num"] for wm in all_watermarks})
-        reply = QMessageBox.question(
-            self, "确认去除水印",
-            f"共识别到 {len(all_watermarks)} 处卷宗水印"
-            f"（跨 {len(affected_pages)} 页，共 {self.doc.page_count} 页）。\n"
-            f"示例水印文本：{sample!r}\n\n"
-            f"点击「是」将从内容流删除水印绘制指令（非遮罩，不留白块，不影响正文），可在当前会话撤销。是否继续？",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No
-        )
-        if reply != QMessageBox.StandardButton.Yes:
-            return
-
-        # 逐页编辑内容流删除水印
-        try:
-            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-            from privacyguard.utils.pdf_page_edit import PageEdit
-            with PageEdit(self) as edit:
-                total_removed = sum(remove_watermark_from_stream(edit.doc, page) for page in edit.doc)
-                if total_removed:
-                    edit.checked.difference_update(affected_pages)
-                    edit.commit()
-                    self._search_ocr_cache.clear()
-                    self._capture_undo_state(structural=True, prepared=edit.serialized)
-            QApplication.restoreOverrideCursor()
-        except Exception as e:
-            QApplication.restoreOverrideCursor()
-            QMessageBox.critical(self, "去除失败", f"去除水印时出错：{e}")
-            return
-
-        # 刷新预览 + 启用导出
-        try:
-            # cp69: 页面视图下缩略缓存持有去水印前的旧渲染，
-            # 需失效缓存并强制重渲染可见页（render_view 在该模式下仅刷遮罩层）
-            if getattr(self, "page_view_mode", False):
-                self._invalidate_grid_cache()
-                self._refresh_visible_grid_thumbs()
-            else:
-                self.render_view()
-        except Exception:
-            pass
-        if hasattr(self, "btn_save"):
-            self.btn_save.setEnabled(True)
-        if total_removed == 0:
-            QMessageBox.warning(
-                self, "未能去除",
-                f"识别到 {len(all_watermarks)} 处水印，但未能定位其绘制指令，本次未修改文档。\n\n"
-                f"此类水印可能以图片或特殊编码绘制，当前版本暂不支持去除。\n"
-                f"文档内容未受影响。"
-            )
-            return
-        QMessageBox.information(
-            self, "完成",
-            f"已从内容流删除 {total_removed} 个水印绘制块"
-            f"（原识别 {len(all_watermarks)} 处疑似水印）。\n\n"
-            "请复核正文和剩余水印，再点击「导出」保存修改后的 PDF。"
-        )
+        """v37.7.11 cp40 / v40.1.4: 手动检查全文，与打开后的水印提示共用同一流程。"""
+        watermark_review.remove(self)
 
     def _authenticate_pdf_on_open(self, fname, state, candidate):
         """cp113: 打开加密 PDF 时弹密码框验证，按动作设置导出加密状态。
@@ -7543,7 +7443,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.word_preview_replaced.hide()
         self._sync_ui_mode()
 
-        # v37.7.11 cp40: PDF 打开成功后显示去水印按钮（仅文字 PDF 含律师证号水印，扫描件无）
+        # v37.7.11 cp40: 混合 PDF 也可能含独立文字水印或水印批注，保留手动全文入口。
         if hasattr(self, "btn_remove_watermark"):
             self.btn_remove_watermark.show()
 
@@ -7556,6 +7456,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self._undo_stack.append(self._build_undo_snapshot(structural=True))
             self._refresh_undo_redo_buttons()
             wrap_review.offer(self)
+        else:
+            watermark_review.schedule(self)
 
     def _decrypt_word_for_open(self, fname):
         """cp113: 弹密码框解密加密 docx，返回 (load_path, password, action)。
@@ -8317,6 +8219,7 @@ sudo dnf install antiword
         """
         if self._restoring_snapshot or self.doc is None:
             return
+        watermark_review.dismiss(self)
         if structural:
             advance_generation(self)
             ReviewMixin.invalidate_pdf_positions(self)
@@ -8421,6 +8324,7 @@ sudo dnf install antiword
                                 "页面副本缺失、已损坏或与遮罩不匹配。没有套用旧遮罩，原有记录已保留。")
             return False
         advance_generation(self)
+        watermark_review.dismiss(self)
         self._restoring_snapshot = True
         try:
             previous = self.doc
@@ -8576,6 +8480,7 @@ sudo dnf install antiword
 
     def _refresh_undo_redo_buttons(self):
         if document_busy(self):
+            watermark_review.dismiss(self)
             for name in ("btn_undo", "btn_redo", "btn_reset"):
                 if hasattr(self, name):
                     getattr(self, name).setEnabled(False)
@@ -9243,6 +9148,7 @@ sudo dnf install antiword
 
     def start_ocr(self):
         """智能扫描 - 支持 PDF 和 Word（v37.0.5: 增强错误处理）"""
+        watermark_review.dismiss(self)
         # 线程安全检查：防止重复启动
         if document_busy(self):
             QMessageBox.warning(self, "提示", "正在处理中，请稍候...")

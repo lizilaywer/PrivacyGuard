@@ -1,5 +1,13 @@
 # PrivacyGuard 脱敏卫士 - 开发日志
 
+## 2026-12-28 · cp40 打开 PDF 询问去水印（Windows，本地试用，版本号未变）
+
+- 首屏后限量抽查，发现疑似水印时只问一次。用户同意后在工作副本核对并去除，手动按钮仍先给出全文件数量。保留编辑权限、原件变化、取消、撤销、重做和导出复核。未增加依赖和模型。
+- 修复旧逻辑误报彩色标题、误删竖排表头和同组正文的问题。共享内容流和嵌套 Form 按需复制。按 PDF 绘字指令定位，核对非目标文字、图形、批注及重开结果。受影响页重新进入待复核范围。普通批注沿用原脱敏导出规则。
+- 关键文件包括 `privacyguard/utils/watermark*.py`、`privacyguard/ui/watermark_review.py`、`privacyguard/utils/pdf_page_edit.py`、`main.py`、`privacyguard/diagnostics.py` 以及水印单元与窗口测试。更新构建检查和[图文手册](../../user-guides/用户使用手册.md#watermark)。
+- as of v40.4.2 水印试用分支，开发目录和独立构建副本各运行 `python -m unittest discover -s tests/unit -t .`，Ran 1,186，1,183 通过，3 跳过（缺两份专用样本、Windows 符号链接权限）。14 项窗口回归按一个子进程计入，cp1252 相关检查 83 项通过。源码离线自检 20 项通过。Ruff、编译及版权头通过。详见[水印复验](WATERMARK_AUDIT_20261228.md)。
+- 本机 `codex/watermark-open-check`，以 `442523d` 为回退点。Windows x64 试用程序和 ZIP 解压后各通过 20 项自检，校验、许可和样本隔离检查通过。未在 macOS 实机验证，未合并或发布。原件、测试输出、配置、日志和包不进仓库。
+
 ## 2026-12-27 · v40.4.2 方向识别、跨行定位和导出复查
 
 - 合入两个 Windows 试用阶段的代码。独立变换扫描件像素与 PDF 旋转标记，分别重开保留版式、净化和纯图成品。纯图会把当前显示方向写入像素，核验以重开的可见页面为准，另查隐藏内容保护。

@@ -1,5 +1,14 @@
 # 交接现场
 
+## 2026-12-28 · 水印提示本地试用
+
+- 本地 `codex/watermark-open-check` 基于正式版 `442523d`。以该分支最新提交为准。版本仍是 v40.4.2，未推送、未合并、未发布。不要把独立的本机旧 `main` 合进来。
+- 先读[水印排查与复验](WATERMARK_AUDIT_20261228.md)和[开发日志首条](DEV_LOG.md)。入口在 `watermark_review.schedule`，用户同意后才经 `PageEdit` 修改副本。水印提示和草稿、跨行、方向复核不可互相抢占。不要把阴性抽查当成全文安全结论。
+- Windows 开发目录和干净副本复验通过，原生程序及 ZIP 解压后分别自检通过。新增两端便携自检 `watermark_prompt_undo_and_export`，macOS 实机未复验。手册截图是虚构样本。原件、临时文件、ZIP 和校验文件不提交。
+- 独立试用目录为 `releases/candidates/watermark-preview/`。回退用 [v40.4.2 正式包](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) 和原件。发布时按[检查表](RELEASE_CHECKLIST.md)重新走双端验证。
+
+## v40.4.2 发布交接留档
+
 - 2026-12-27 · v40.4.2 发布线 `codex/release-40-4-2`，本地从 `491dd20` 继续。公开提交以 v40.4.1 为基线，合并定位和方向两次本机试用增量。交付以 [GitHub 正式标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) 对应提交和同批附件为准。不要把独立的本机旧 `main` 合回这条线。
 - 先读[本轮验证](RELEASE_AUDIT_20261227_V4042.md)。方向预览显示原文，跨行橙框确认后才遮。方向只影响阅读和遮罩坐标，用户选择转正才修改工作副本。检查成品须重开并对照原图笔画、相邻字和替换次数。有隐藏文字的复杂源文件仍受导出保护。
 - 程序入口、固定依赖与模型不变。真实样本、测试输出、配置和备份不进仓库。旧 Windows 试用包仅作差异比较。官网 `lizilaywer/privacyguard-site` 的首页、下载页、更新记录按 [发布检查表](RELEASE_CHECKLIST.md) 同步。

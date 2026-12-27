@@ -13,6 +13,7 @@ def document_busy(window):
     return (any(getattr(window, name, None) is not None
                 for name in ("active_worker", "_search_worker", "_region_ocr_worker"))
             or bool(getattr(window, "_pdf_export_running", False))
+            or bool(getattr(window, "_watermark_running", False))
             or bool(getattr(window, "_word_export_running", False)))
 
 
