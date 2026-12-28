@@ -84,7 +84,7 @@ class WordChecks:
         self.limited = False
         self.deep = deep
 
-    def check(self, singles, image, scale, recognize, cancelled, *, adjusted=False):
+    def check(self, singles, image, scale, recognize, cancelled, *, adjusted=False, neighbors=()):
         if not singles:
             return []
         from privacyguard.utils.literal_keywords import KEYWORD_RULE
@@ -134,12 +134,27 @@ class WordChecks:
                     continue
                 box = singles[index][0]
                 unit = min(box.height(), box.width() / _units(term))
+                # A line-end word may touch the first part of another wrapped
+                # match. Fitting into that part would merge two labels on
+                # export. A different match always owns its own space.
+                adjacent = [rect for j, (rect, _, _) in enumerate(singles) if j != index]
+                adjacent.extend(neighbors)
+
+                def invades(area):
+                    return any(area.intersects(other) and
+                               area.intersected(other).width() > box.intersected(other).width()+1e-6
+                               for other in adjacent)
+
                 for delta in shifts:
                     if not self.left or (delta and len(term) < 2):
                         break
                     rect = box.translated(unit*delta, 0.)
+                    if delta and invades(rect):
+                        continue
                     if not adjusted:
-                        rect = _fit_edges(image, rect, term, scale, self.deep)
+                        fit = _fit_edges(image, rect, term, scale, self.deep)
+                        if not invades(fit):
+                            rect = fit
                     x, y, r, b = (v*scale for v in rect.getCoords())
                     x, y = math.floor(x), math.floor(y)
                     r, b = math.ceil(r), math.ceil(b)

@@ -5,7 +5,7 @@
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PyQt6.QtCore import QRectF
@@ -84,3 +84,14 @@ class LocalWords(unittest.TestCase):
         self.assertEqual(verify.check([self.single], self.image, 2, reader,
                                       lambda: False, adjusted=True), [])
         reader.assert_called_once()
+
+    def test_word_before_wrap_cannot_take_part_of_the_next_label(self):
+        neighbor = QRectF(60, 16, 10, 10)
+        expanded = QRectF(40, 16, 22, 10)
+        reader = Mock(return_value=[("材料", .99)])
+        with patch("privacyguard.ocr.watermark_verify._fit_edges", return_value=expanded):
+            result = WordChecks(True).check([self.single], self.image, 2, reader,
+                                            lambda: False, neighbors=[neighbor])
+        self.assertEqual(result[0][0], self.box)
+        self.assertEqual(reader.call_args.args[0][0].shape[1], 46)
+        self.assertFalse(result[0][0].intersects(neighbor))

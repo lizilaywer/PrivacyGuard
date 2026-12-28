@@ -59,12 +59,12 @@ class InterferencePage:
             self.remaining -= view.used
             self.limited |= view.limited
             if view.rows and not worker.isInterruptionRequested():
-                def verify(singles):
+                def verify(singles, neighbors):
                     adjusted = any(isinstance(v, (int, float)) and v for v in (
                         worker.off_x, worker.off_w, worker.box_adjust_ratio))
                     return self.checks.check(singles, view.image, worker.scan_scale,
                                              engine.recognize_lines, worker.isInterruptionRequested,
-                                             adjusted=adjusted)
+                                             adjusted=adjusted, neighbors=neighbors)
 
                 found = _matches(worker, owner, view, frame, page_bounds, self.deep, verify=verify)
                 self.limited |= self.checks.limited
@@ -146,7 +146,11 @@ def _matches(worker, owner, view, frame, page_bounds, deep, *, verify=None):
             conflict=literal and len({worker.keyword_replace_map.get(t, "") for t in terms}) > 1,
             **({"reading_turn": frame.turn} if frame.turn else {})))
 
-    for rect, matched, rule in (verify(singles) if verify else singles):
+    if verify and singles:
+        neighbors = [QRectF(part.x0, part.y0, part.width, part.height)
+                     for pair in pairs for part in pair.parts]
+        singles = verify(singles, neighbors)
+    for rect, matched, rule in singles:
         literal = rule == KEYWORD_RULE
         emit([project(rect.getCoords())],
              worker.keyword_label if literal else rule or worker._classify_rule(matched),
