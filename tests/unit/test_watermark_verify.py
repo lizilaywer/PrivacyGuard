@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import numpy as np
 from PyQt6.QtCore import QRectF
 
-from privacyguard.ocr.watermark_verify import WordChecks
+from privacyguard.ocr.watermark_verify import WordChecks, _fit_edges
 from privacyguard.utils.literal_keywords import KEYWORD_RULE
 
 
@@ -58,3 +58,29 @@ class LocalWords(unittest.TestCase):
         reader.assert_not_called()
         with self.assertRaises(ValueError):
             checker.check([self.single], self.image, 2, reader, lambda: False)
+
+    def test_uniform_word_snaps_both_edges_before_local_read(self):
+        for term, step, offsets in (("提交材料", 28, (6, 17)), ("5000", 14, (-8, 9))):
+            image = np.full((64, 330, 3), 255, np.uint8)
+            for j in range(8):
+                x = 36+step*j
+                image[13:35, x+3:x+step-3] = 55
+                image[10:38:5, x+4:x+step-4] = 255
+            left, right = 36+step*2, 36+step*6
+            a, b = offsets
+            box = QRectF(left+a, 11, 4*step+b-a, 25)
+            fitted = _fit_edges(image, box, term, 1, True)
+            self.assertEqual(fitted.getCoords(), (left, 11, right, 36))
+            reader = Mock(return_value=[(term, .99)])
+            found = WordChecks(True).check([(box, (term,), KEYWORD_RULE)], image, 1, reader, lambda: False)
+            self.assertEqual(found[0][0], fitted)
+            self.assertEqual(reader.call_args.args[0][0].shape[1], right-left+6)
+            self.assertEqual(_fit_edges(image, box, "2025年", 1, True), box)
+            self.assertEqual(_fit_edges(image, box, "A123", 1, True), box)
+
+    def test_no_reposition_if_explicit_mask_adjustment_is_active(self):
+        reader = Mock(return_value=[("甲", .99)])
+        verify = WordChecks(True)
+        self.assertEqual(verify.check([self.single], self.image, 2, reader,
+                                      lambda: False, adjusted=True), [])
+        reader.assert_called_once()

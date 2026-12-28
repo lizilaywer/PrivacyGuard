@@ -60,8 +60,11 @@ class InterferencePage:
             self.limited |= view.limited
             if view.rows and not worker.isInterruptionRequested():
                 def verify(singles):
+                    adjusted = any(isinstance(v, (int, float)) and v for v in (
+                        worker.off_x, worker.off_w, worker.box_adjust_ratio))
                     return self.checks.check(singles, view.image, worker.scan_scale,
-                                             engine.recognize_lines, worker.isInterruptionRequested)
+                                             engine.recognize_lines, worker.isInterruptionRequested,
+                                             adjusted=adjusted)
 
                 found = _matches(worker, owner, view, frame, page_bounds, self.deep, verify=verify)
                 self.limited |= self.checks.limited
