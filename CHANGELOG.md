@@ -2,12 +2,18 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
-## 未发布 · 打开 PDF 时提示水印
+## [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) - 2026-12-28 · 打开 PDF 先提示，确认后再去水印
 
-- 第一页显示后，在本机抽查最多 6 页。发现疑似水印时在顶部询问，点“是”检查全文并处理，点“暂不处理”即可继续阅读。手动入口仍可查全文。
-- 改进卷宗斜排文字、浅色平铺水印、共用图层及独立水印批注的处理。修复彩色标题误报、误删同组正文及竖排表头、修改共享对象影响其他页的风险。
-- 确认后编辑工作副本，核对正文、图形和页面再切换。可以取消、撤销和重做。保留已有遮罩并提示复核，原文件不自动保存。
-- 不额外启动 OCR。无法可靠分离的图形及印入扫描底图的水印会保留。[试用说明](user-guides/用户使用手册.md#watermark)
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-v40.4.3-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-40.4.3-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-3) · [回退到 v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)
+
+- 第一页显示后，在本机抽查最多 6 页，不调用 OCR。发现疑似水印时，点“是，去水印”检查全文，也可以继续阅读或稍后手动检查。
+- 可以处理常见斜排文字、部分浅色平铺水印和独立水印批注。改进了对银行账号、表头、封面标题和印章的保护。
+- 只修改工作副本。先核对其余文字与图形，再重新打开验证。处理中可取消，完成后可撤销或重做。
+- 没有提示也可能有水印。印进扫描底图的内容会保留。请复核正文、印章与遮罩，敏感信息仍需单独脱敏。
+
+**cp40**　水印检测、指令定位、工作副本编辑和界面提示各自独立。修复共用资源或同组绘制指令可能连带修改正文的问题。超大页面和多次复用的图层交给手动检查。两端便携版自检新增提示、去除、撤销与导出验证，OCR 引擎、模型和依赖不变。
+
+[操作实图](user-guides/用户使用手册.md#watermark) · [测试范围与使用边界](docs/current/RELEASE_AUDIT_20261228_V4043.md) · [全部改动](https://github.com/lizilaywer/PrivacyGuard/compare/v40.4.2...v40.4.3)
 
 ## [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) - 2026-12-27 · 横放、倒置的扫描页也能直接查找和脱敏
 

@@ -169,8 +169,6 @@ def _apply(window, session, pages, progress, manual):
             if not session.current(window):
                 raise InterruptedError
             page = edit.doc[index]
-            if inspect_page(page, manual=manual) != marks:
-                raise ValueError("水印位置已变化")
             removed = remove_page_marks(edit.doc, page, marks, manual=manual)
             if removed < marks.count:
                 skipped.append(index + 1)

@@ -27,15 +27,24 @@ __all__ = ["detect_watermark_spans", "parse_qq_blocks", "parse_bt_et_segments", 
 
 # A single desktop event handles one page. These are extra guards for expensive pages.
 PROBE_BUDGET_MS = 32
-_MAX_STREAM_BYTES = 48 * 1024
+_MAX_STREAM_BYTES = 24 * 1024
 _MAX_CONTENTS = 192
+_MAX_PROBE_ANNOTATIONS = 64
 _TEXT_FLAGS = fitz.TEXT_PRESERVE_LIGATURES | fitz.TEXT_PRESERVE_WHITESPACE | fitz.TEXT_IGNORE_ACTUALTEXT
-_NUMBER = r"[0-9]{15,20}"
-_NAME = r"[\u3400-\u9fff·]{2,8}"
+# A long number next to a field name is common in financial/legal tables.
+# Require a short name and a 17-digit number unless explicitly labelled.
+_NAME = r"[\u3400-\u9fff]{2,4}"
 _LAWYER = re.compile(
-    rf"(?:(?:律师)?(?:执业)?证(?:书)?号[：:]?)?(?:{_NUMBER}[-_·/]*{_NAME}|{_NAME}[-_·/]*{_NUMBER})"
+    rf"(?:[0-9]{{17}}[-_·/]*{_NAME}|{_NAME}[-_·/]*[0-9]{{17}})"
+    rf"|(?:律师执业|律师|执业)证(?:书)?号:?[0-9]{{15,20}}[-_·/]*{_NAME}(?:律师)?"
     rf"|(?:律师)?[0-9]{{8,20}}[-_·/]*{_NAME}律师"
 )
+_FIELD = re.compile(
+    r"银行|账号|帐号|账户|帐户|编号|合同|统一|代码|号码|卡号|单号|案号|文号|流水|金额|"
+    r"交易|开户|身份|证件|税号|票号|日期|电话|手机|联系|证号|单据|收款|付款|签字|签名|"
+    r"姓名|客户|地址|公章|盖章|申请|经办|签发|工作单位|所属单位|用人单位"
+)
+_ORGANIZATION = re.compile(r"[\u3400-\u9fffA-Z]{2,28}(?:公司|律师事务所|法院|机构|单位)")
 _WORDS = frozenset((
     "水印", "测试水印", "样本", "样张", "草稿", "机密", "秘密", "绝密", "保密", "内部",
     "内部文件", "内部使用", "内部资料", "内部专用", "严禁外传", "禁止外传", "禁止复印",
@@ -64,6 +73,32 @@ def sample_pages(total):
     return tuple(dict.fromkeys((0, 1, total // 2, total - 1, total // 4, 3 * total // 4)))
 
 
+def _fits_form_budget(forms, streams):
+    """Bound repeated and nested placements as well as the unique stream bytes.
+
+    A small page can paint a Form hundreds of times. For the quick probe use
+    the costliest child for each possible Do. Overestimation just skips a page.
+    """
+    children = defaultdict(set)
+    for ref, _, parent, *_ in forms:
+        children[parent].add(ref)
+    costs = {}
+
+    def cost(ref, path):
+        if ref in path:
+            return _MAX_STREAM_BYTES + 1
+        if ref not in costs:
+            data = streams[ref]
+            total = len(data)
+            if children[ref]:
+                largest = max(cost(child, path | {ref}) for child in children[ref])
+                total += data.count(b"Do") * max(512, largest)
+            costs[ref] = total
+        return costs[ref]
+
+    return cost(0, set()) <= _MAX_STREAM_BYTES
+
+
 def _cheap_page(page):
     refs = page.get_contents()
     if not refs or len(refs) > _MAX_CONTENTS:
@@ -77,7 +112,8 @@ def _cheap_page(page):
         return False
     doc = page.parent
     size = 0
-    for ref in [*refs, *dict.fromkeys(form[0] for form in forms)]:
+    streams = defaultdict(bytearray)
+    for index, ref in enumerate([*refs, *dict.fromkeys(form[0] for form in forms)]):
         kind, length = doc.xref_get_key(ref, "Length")
         if kind != "int" or not length.isdecimal():
             return False
@@ -88,18 +124,26 @@ def _cheap_page(page):
         # thousands of glyphs. Limit expansion before handing the page to MuPDF.
         kind, filters = doc.xref_get_key(ref, "Filter")
         if kind == "null":
-            size += int(length)
+            if not forms:
+                size += int(length)
+                continue
+            data = doc.xref_stream_raw(ref)
         elif filters in ("/FlateDecode", "[/FlateDecode]", "/Fl", "[/Fl]"):
             try:
                 reader = zlib.decompressobj()
-                size += len(reader.decompress(doc.xref_stream_raw(ref), remaining + 1))
-                if not reader.eof or size > _MAX_STREAM_BYTES:
+                data = reader.decompress(doc.xref_stream_raw(ref), remaining + 1)
+                if not reader.eof:
                     return False
             except zlib.error:
                 return False
         else:
             return False
-    return True
+        size += len(data)
+        if size > _MAX_STREAM_BYTES:
+            return False
+        if forms:
+            streams[0 if index < len(refs) else ref].extend(data)
+    return not forms or _fits_form_budget(forms, streams)
 
 
 def page_lines(page, *, detailed=False):
@@ -153,10 +197,15 @@ def _light(span):
     return span.get("alpha", 255) <= 135 or (min(rgb) >= 145 and max(rgb) < 250)
 
 
-def _stamp_ink(span):
-    """Do not mistake solid colored seal text or white captions for a background."""
+def _stamp_ink(span, *, wide_label):
+    """Protect seal ink, including translucent red, and white captions."""
     rgb = _rgb(span)
-    return span.get("alpha", 255) > 170 and (max(rgb) - min(rgb) > 55 or min(rgb) >= 250)
+    if min(rgb) >= 250:
+        return True
+    if max(rgb) - min(rgb) <= 55:
+        return False
+    # A very pale, page-spanning blue notice is also common in e-documents.
+    return not (wide_label and rgb[2] > rgb[0] and span.get("alpha", 255) <= 90)
 
 
 def _tiled(points, rect):
@@ -171,10 +220,11 @@ def classify(lines, rect, *, manual=False, rotation=0):
     """Map exact line indices to a reason. Digits, color and font alone prove nothing."""
     found, repeats = {}, defaultdict(dict)
     anchors, edges = defaultdict(set), []
+    styles, ordinary = {}, set()
     for i, line in enumerate(lines):
         dx, dy = line["dir"]
         # Never confuse a 90° caption or slight page skew with a diagonal stamp.
-        diagonal = min(abs(dx), abs(dy)) >= .20
+        diagonal = min(abs(dx), abs(dy)) >= .34
         horizontal = abs(dy) < .02 or (rotation % 180 == 90 and abs(dx) < .02)
         box = fitz.Rect(line["bbox"])
         if not box.intersects(rect):
@@ -183,7 +233,7 @@ def classify(lines, rect, *, manual=False, rotation=0):
         if not spans or min(s["size"] for s in spans) < 10:
             continue
         size = max(s["size"] for s in spans)
-        if not math.isfinite(size) or (not diagonal and size < 30):
+        if not math.isfinite(size) or size < 14 or (not diagonal and size < 30):
             continue
         text = _key("".join(map(_span_text, spans)))
         if not text or len(text) > 80 or "\ufffd" in text:
@@ -193,27 +243,32 @@ def classify(lines, rect, *, manual=False, rotation=0):
         distance = max(abs(mid.x / rect.width - .5), abs(mid.y / rect.height - .5))
         style = (round(dx, 2), round(dy, 2), round(size, 1),
                  spans[0].get("color"), spans[0].get("alpha"), spans[0].get("font"))
-        if any(_stamp_ink(s) for s in spans):
+        field = _FIELD.search(re.sub(r"^(?:律师执业|律师|执业)证(?:书)?号:?", "", text))
+        label = text in _WORDS or re.fullmatch(r"仅供.{2,20}(?:使用|查阅|阅卷|参考)", text)
+        wide = bool(label and diagonal and len(text) >= 5 and size >= 40
+                    and max(box.width, box.height) >= min(rect.width, rect.height) * .5)
+        if any(_stamp_ink(s, wide_label=wide) for s in spans):
             continue
-        if diagonal and _LAWYER.fullmatch(text):
+        styles[i] = style
+        if diagonal and size >= 16 and not field and _LAWYER.fullmatch(text):
             found[i] = "credential"
             anchors[style].add(text)
-        elif text in _WORDS or re.fullmatch(r"仅供.{2,20}(?:使用|查阅|阅卷|参考)", text):
-            # Opaque words also occur in charts and seals. Only consider them
-            # if large, diagonal and in the main body of the page.
-            if ((diagonal and (light or (size >= 30 and distance <= 1/3))) or
-                    (horizontal and distance <= .22 and light and size >= 30)):
-                found[i] = "label"
-        elif diagonal and manual and text == "WM" and size >= 22:
+        elif label and not field and (
+                (diagonal and size >= 24 and distance <= 1/3 and (light or size >= 30))
+                or (horizontal and distance <= .22 and size >= 30 and
+                    all(s.get("alpha", 255) <= 135 for s in spans))):
+            found[i] = "label"
+        elif (diagonal and manual and text == "WM" and size >= 22 and distance <= .25
+              and size >= min(rect.width, rect.height) * .075):
             # Ambiguous abbreviations require the manual cp40 action.
             found[i] = "label"
-        elif diagonal:
-            if (len(text) >= 3 and
-                    (box.x0 <= 3 or box.y0 <= 3 or box.x1 >= rect.width-3 or box.y1 >= rect.height-3)):
-                edges.append((i, style, text))
-            if (light and size >= 14 and len(text) >= 4 and not text.isdecimal()
-                    and not any(ch in text for ch in "。；，！？")):
-                repeats[style, text].setdefault((round(mid.x), round(mid.y)), []).append(i)
+        elif (diagonal and size >= 16 and re.search(r"[0-9]{6}", text) and
+              (box.x0 <= 3 or box.y0 <= 3 or box.x1 >= rect.width-3 or box.y1 >= rect.height-3)):
+            edges.append((i, style, text))
+        elif diagonal and light and not field and (label or _ORGANIZATION.fullmatch(text)):
+            repeats[style, text].setdefault((round(mid.x), round(mid.y)), []).append(i)
+        else:
+            ordinary.add(style)
     for i, style, text in edges:
         if any(key.startswith(text) or key.endswith(text) for key in anchors.get(style, ())):
             found[i] = "credential"
@@ -222,7 +277,9 @@ def classify(lines, rect, *, manual=False, rotation=0):
             for indices in points.values():
                 for i in indices:
                     found.setdefault(i, "tiled")
-    return found
+    # A matching label among ordinary captions of the same font, size, angle
+    # and ink can be a table heading. Keep the whole ambiguous style intact.
+    return {i: kind for i, kind in found.items() if styles[i] not in ordinary}
 
 
 def detect_watermark_spans(page, *, manual=True):
@@ -239,11 +296,14 @@ def detect_watermark_spans(page, *, manual=True):
     return result
 
 
-def annotation_refs(page):
+def annotation_refs(page, *, quick=False):
     """Only explicit, visible /Watermark annotations. Never treat a stamp as one."""
     doc = page.parent
     result = []
-    for ref, kind, *_ in page.annot_xrefs():
+    refs = page.annot_xrefs()
+    if quick and len(refs) > _MAX_PROBE_ANNOTATIONS:
+        return ()
+    for ref, kind, *_ in refs:
         if kind != fitz.PDF_ANNOT_WATERMARK:
             continue
         key, flags = doc.xref_get_key(ref, "F")
@@ -261,7 +321,7 @@ def annotation_refs(page):
 
 
 def inspect_page(page, *, quick=False, manual=False):
-    annotations = annotation_refs(page)
+    annotations = annotation_refs(page, quick=quick)
     if quick and (annotations or not _cheap_page(page)):
         return PageMarks(annotation_refs=annotations)
     marks = detect_watermark_spans(page, manual=manual)

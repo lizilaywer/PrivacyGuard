@@ -17,7 +17,7 @@ import re
 
 import fitz
 
-from .watermark import annotation_refs, classify, page_lines
+from .watermark import annotation_refs, classify, inspect_page, page_lines
 from .watermark_stream import UnsupportedStream, invoked_forms, text_sites
 
 _MAX_BYTES = 8 * 1024 * 1024
@@ -269,6 +269,8 @@ def _remove_annotations(doc, page, refs):
 
 def remove_page_marks(doc, page, marks, *, manual=False):
     """A mixed or unsupported page is reported, never silently marked complete."""
+    if page.parent is not doc or inspect_page(page, manual=manual) != marks:
+        raise ValueError("水印位置已变化")
     count = 0
     if marks.text_count and remove_text_marks(doc, page, manual=manual):
         count += marks.text_count

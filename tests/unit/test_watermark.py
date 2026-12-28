@@ -86,6 +86,72 @@ class WatermarkTests(unittest.TestCase):
             self.assertFalse(inspect_page(p, quick=True).count)
             self.assertFalse(inspect_page(target, quick=True).count)
 
+    def test_probe_limits_repeated_placements_not_just_unique_form_bytes(self):
+        with fitz.open() as source:
+            other = source.new_page()
+            other.insert_text((50, 80), ("Ordinary numerical column 0000000000\n" * 24), fontsize=10)
+            put(other, size=46)
+            self.p.show_pdf_page(self.p.rect, source, 0)
+        self.assertEqual(inspect_page(self.p, quick=True).count, 1)
+        ref = self.p.get_contents()[0]
+        content = self.doc.xref_stream(ref)
+        with patch("privacyguard.utils.watermark.page_lines", side_effect=AssertionError):
+            for compress in (0, 1):
+                self.doc.update_stream(ref, content * 120, compress=compress)
+                self.assertFalse(inspect_page(self.p, quick=True).count)
+        self.doc.update_stream(ref, content)
+        self.assertEqual(inspect_page(self.p, quick=True).count, 1)
+
+    def test_dense_text_or_many_annotations_leave_the_expensive_check_to_manual(self):
+        p = self.p
+        self.p.insert_text((20, 60), "Init")
+        self.doc.update_stream(p.get_contents()[0],
+                               b"BT /helv 16 Tf 40 805 Td " + b"(ordinary table row) Tj 0 -14 Td " * 950 + b" ET")
+        put(p, size=60)
+        with patch("privacyguard.utils.watermark.page_lines", side_effect=AssertionError):
+            self.assertFalse(inspect_page(p, quick=True).count)
+        self.assertEqual(inspect_page(p).count, 1)
+        page = self.doc.new_page()
+        for i in range(35):
+            page.add_text_annot((60, 60 + i * 12), "note")
+        ref = explicit(page)
+        with patch.object(fitz.Page, "load_annot", side_effect=AssertionError):
+            self.assertFalse(inspect_page(page, quick=True).count)
+        self.assertEqual(inspect_page(page).annotation_refs, (ref,))
+
+    def test_gray_fields_and_abbreviations_survive_alongside_a_real_watermark(self):
+        for text, angle, size in (
+                ("银行账号00000000000000000", 15, 14), ("00000000000000000号合同", 45, 24),
+                ("统一信用代码000000000000000", 34, 21), ("00000000000000000案号", 40, 24),
+                ("COPY", 28, 14), ("CONFIDENTIAL", 15, 16), ("机密", 45, 17),
+                ("草稿", 15, 14), ("仅供申请人使用", 35, 26), ("WM", 42, 25),
+                ("内部资料", 0, 42)):
+            with self.subTest(text=text, angle=angle):
+                p = self.doc.new_page()
+                put(p, text, x=160, y=391, size=size, angle=angle, tone=.62)
+                self.assertFalse(inspect_page(p, quick=True).count)
+                self.assertFalse(inspect_page(p, manual=True).count)
+                control = p.get_pixmap().samples
+                put(p, "DRAFT", x=220, y=650, size=60)
+                self.assertEqual(inspect_page(p, quick=True).count, 1)
+                self.assertEqual(remove_watermark_from_stream(self.doc, p), 1)
+                self.assertEqual(p.get_pixmap().samples, control)
+
+    def test_repetition_in_a_table_and_matching_chart_style_are_not_consent(self):
+        p = self.p
+        for i in range(3):
+            put(p, "签字日期", x=60 + i*139, y=155 + i*209, size=16, angle=25)
+            put(p, "工作单位", x=60 + i*139, y=215 + i*209, size=18, angle=25)
+        put(p, "COPY", x=192, y=384, size=32, angle=42)
+        put(p, "ORIGINAL", x=260, y=448, size=32, angle=42)
+        self.assertFalse(inspect_page(p, quick=True).count)
+        control = p.get_pixmap().samples
+        put(p, "DRAFT", x=202, y=601, size=64, angle=42)
+        marks = inspect_page(p)
+        self.assertEqual(marks.text_count, 1)
+        self.assertEqual(remove_page_marks(self.doc, p, marks), 1)
+        self.assertEqual(p.get_pixmap().samples, control)
+
     def test_deep_but_small_stream_list_with_doubled_credentials(self):
         p = self.p
         for row in range(46):
@@ -146,6 +212,37 @@ class WatermarkTests(unittest.TestCase):
         self.assertEqual(remove_watermark_from_stream(self.doc, p), 1)
         self.assertEqual(p.get_pixmap().samples, control)
 
+    def test_translucent_seal_and_pale_cover_title_are_preserved_at_all_rotations(self):
+        p = self.p
+        put(p, "内部资料", x=206, y=367, size=48, angle=0, tone=.83)
+        p.insert_text((245, 485), "机密", fontsize=35, fontname="china-s", color=(.85, .02, .02),
+                      fill_opacity=.38, morph=(fitz.Point(245, 485), fitz.Matrix(29)))
+        p.draw_oval((220, 394, 360, 534), color=(.85, .02, .02), width=4)
+        for angle in (0, 90, 180, 270):
+            p.set_rotation(angle)
+            with self.subTest(angle=angle), fitz.open(stream=self.doc.tobytes()) as doc:
+                page = doc[0]
+                self.assertFalse(inspect_page(page, quick=True).count)
+                self.assertFalse(inspect_page(page, manual=True).count)
+                control = page.get_pixmap().samples
+                put(page, size=54, x=215, y=555, alpha=.4)
+                self.assertEqual(remove_watermark_from_stream(doc, page), 1)
+                self.assertEqual(page.get_pixmap().samples, control)
+
+    def test_large_pale_blue_diagonal_notice_is_distinct_from_small_colored_seals(self):
+        p = self.p
+        for x, color in ((118, (.18, .38, .68)), (307, (.84, .08, .02))):
+            p.insert_text((x, 350), "机密", fontsize=45, fontname="china-s", color=color,
+                          fill_opacity=.20, morph=(fitz.Point(x, 350), fitz.Matrix(43)))
+        self.assertFalse(inspect_page(p, quick=True).count)
+        control = p.get_pixmap().samples
+        p.insert_text((88, 612), "仅供内部使用", fontsize=95, fontname="china-s",
+                      color=(.18, .38, .68), fill_opacity=.20,
+                      morph=(fitz.Point(88, 612), fitz.Matrix(43)))
+        self.assertEqual(inspect_page(p, quick=True).count, 1)
+        self.assertEqual(remove_watermark_from_stream(self.doc, p), 1)
+        self.assertEqual(p.get_pixmap().samples, control)
+
     def test_approval_evidence_does_not_accept_swapped_text_or_position(self):
         put(self.p)
         approved = inspect_page(self.p)
@@ -157,6 +254,12 @@ class WatermarkTests(unittest.TestCase):
             different = inspect_page(other)
             self.assertEqual(different.count, approved.count)
             self.assertNotEqual(different, approved)
+            before = other.read_contents()
+            with self.assertRaises(ValueError):
+                remove_page_marks(self.doc, other, approved)
+            with self.assertRaises(ValueError):
+                remove_page_marks(self.doc, other, inspect_page(other, quick=True))
+            self.assertEqual(before, other.read_contents())
 
     def test_positive_does_not_grant_removal_of_other_graphics_or_text(self):
         p = self.p

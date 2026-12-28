@@ -1,5 +1,12 @@
 # 交接现场
 
+## 2026-12-28 · v40.4.3 发布交接
+
+- 源自 v40.4.2 的 `442523d` 和水印试用 `870169e`，发布线 `codex/release-40-4-3`。以 [v40.4.3 正式标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) 对应提交、两个 ZIP 及校验文件为准。远端 main 走快进，勿把独立的本机旧 main 合入。
+- 阅读[本次验证与边界](RELEASE_AUDIT_20261228_V4043.md)。自动提示只抽查，确认才处理全文。过密内容、扫描底图、正文与水印无法分离等情况需要人工检查。工作副本可撤销，导出前重新检查正文、印章和原遮罩。
+- Windows 验收见[开发记录](DEV_LOG.md)。两端原生包、解压自检与签名以同一提交的 [CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 为准。按[清单](RELEASE_CHECKLIST.md)核对四项附件，发布后同步官网。仅用虚构展示素材，用户原件及本地配置留在库外。
+- 回退用 [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) 独立解压，从原件开始。旧版只支持手动去水印。以下为历史记录。
+
 ## 2026-12-28 · 水印提示本地试用
 
 - 本地 `codex/watermark-open-check` 基于正式版 `442523d`。以该分支最新提交为准。版本仍是 v40.4.2，未推送、未合并、未发布。不要把独立的本机旧 `main` 合进来。

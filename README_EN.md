@@ -9,10 +9,10 @@
 Built by a practicing lawyer in China, with AI assistance, for everyday document workflows.
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v40.4.2-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)
+[![Version](https://img.shields.io/badge/release-v40.4.3-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
+[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -22,7 +22,17 @@ Sharing case materials, preparing training documents, and using AI assistance of
 
 ## See it in action
 
-### v40.4.2 · Find text on a sideways or upside-down scan
+### v40.4.3 · Check for watermarks as you open a PDF
+
+The first page appears before the app samples up to six pages locally. If it spots a likely watermark, choose **Yes** to check the whole file or keep reading. You can also start a full check from the toolbar.
+
+| A prompt above the first page | The same page after removal |
+| --- | --- |
+| ![Fictional meeting minutes with a diagonal notice and a prompt](assets/showcase/watermark-open-v40.4.3.png) | ![The notice is gone and the three paragraphs remain](assets/showcase/watermark-result-v40.4.3.png) |
+
+Removal changes a working copy and can be undone. The quick check uses no OCR and can miss pages. Marks baked into a scan stay in the image. Review text, stamps and masks before export. [Test notes in Chinese](docs/current/RELEASE_AUDIT_20261228_V4043.md)
+
+### Find text on a sideways or upside-down scan
 
 Enter the full keyword and start a scan. In this example, the second page is sideways. The two green outlines mark the same two matches in both views. **The review window shows the original words** so you can check exactly what each mask covers.
 
@@ -62,6 +72,7 @@ The following screenshots show v40.2.5 running from source on Windows with entir
 
 ## Features
 
+- **PDF watermark removal** checks for separate text and watermark annotations. You can cancel, undo and redo the change.
 - **Scan orientation** uses the existing local OCR models to read upright, sideways and inverted text. You can review page direction and undo rotations.
 - **Wrapped keywords** can be previewed in pairs or reviewed individually. Pending matches stay visible in the exported PDF.
 - **PDF redaction:** text-layer matching, scanned-page OCR, mixed-page image blocks, custom keywords, manual masks, colors, undo/redo, and export reports.
@@ -73,14 +84,14 @@ The following screenshots show v40.2.5 running from source on Windows with entir
 
 ## Get started
 
-**[v40.4.2 release notes](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)** · [Installation guide in Chinese](https://lizilaywer.github.io/privacyguard-site/download.html) · [Full changelog](CHANGELOG.md)
+**[v40.4.3 release notes](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)** · [Installation guide in Chinese](https://lizilaywer.github.io/privacyguard-site/download.html) · [Full changelog](CHANGELOG.md)
 
 | Platform | Portable download | Checksum | Launch |
 |---|---|---|---|
-| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-v40.4.2-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-v40.4.2-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
-| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-40.4.2-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.2/PrivacyGuard-40.4.2-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
+| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-v40.4.3-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-v40.4.3-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
+| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-40.4.3-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-40.4.3-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
 
-Python is bundled. Extract each release to a separate folder. To roll back, keep the originals, export your reviewed work and download [v40.4.1 for Windows or macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1). [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) remains available as well. Earlier v40.3.7 builds for [Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) and [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) are also available. **The historical v40.2.3 Windows artifact must not be distributed.**
+Python is bundled. Extract each release to a separate folder. To roll back, keep the originals, export your reviewed work and download [v40.4.2 for Windows or macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2). [v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) and [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) remain available as well. Earlier v40.3.7 builds for [Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) and [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) are also available. **The historical v40.2.3 Windows artifact must not be distributed.**
 
 ### Run from source (64-bit Python 3.11)
 
@@ -136,7 +147,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-The v40.4.2 offline self-test adds four scan orientations and checks mask placement in the exported PDF. It also checks the pending and confirmed states of a wrapped word, both mask positions and a single replacement. These checks cover specific examples and cannot predict accuracy on other documents. [Test notes in Chinese](docs/current/STATUS.md) · [CI runs](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
+The v40.4.3 offline self-test checks the watermark prompt, removal, undo and export. It continues to check all four scan orientations and the final mask positions. It also checks the pending and confirmed states of a wrapped word, both mask positions and a single replacement. These checks cover specific examples and cannot predict accuracy on other documents. [Test notes in Chinese](docs/current/STATUS.md) · [CI runs](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
 
 Contributions to Word XML coverage, PDF sanitization, platform testing, docs, and synthetic fixtures are welcome. Please never attach private documents or passwords to public issues. Read [CONTRIBUTING](CONTRIBUTING.md) and [SECURITY](SECURITY.md).
 

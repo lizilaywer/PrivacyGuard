@@ -1,5 +1,11 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-28 · v40.4.3 打开 PDF 后询问去水印
+
+- 首屏后抽查最多 6 页。确认后全文检查，核对未选文字、图形和重开后的页面。只处理工作副本，允许取消、撤销和重做。没有提示也可以从工具栏或“更多”手动检查。
+- Windows 回归 1,192 项，1,189 通过、3 跳过。英文控制台 89 项、固定依赖自检 20 项通过。合成对照 36 页、真实底稿叠加 18 个页面样例、导出对照通过 48 项。保留隐藏文字保护。详见[本次复验](RELEASE_AUDIT_20261228_V4043.md)。
+- 引擎、模型与依赖不变。复杂图层、已印进底图的水印和形似正文的标记可能保留。发布状态见[双端构建](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)与[正式下载](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)，[上个正式版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)可回退。
+
 ## 2026-12-28 · v40.4.2 后水印试用，未发布
 
 - 正式版仍为 [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)。本机分支 `codex/watermark-open-check`。打开 PDF 显示首屏后抽查最多 6 页，疑似水印在标题旁询问，确认后检查全文、编辑副本。保留手动入口。未增加 OCR 调用、模型或依赖。

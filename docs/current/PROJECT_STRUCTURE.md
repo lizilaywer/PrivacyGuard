@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新 2026-12-28 ｜ 正式基线 v40.4.2 ｜ 含本地[水印试用增量](WATERMARK_AUDIT_20261228.md)
+最后更新 2026-12-28 ｜ 正式基线 v40.4.3 ｜ [水印复验](RELEASE_AUDIT_20261228_V4043.md)
 
 ---
 
@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 130 个 .py / 28,516 行（as of v40.4.2）
+privacyguard/                    # 135 个 .py / 29,455 行（as of v40.4.3）
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
@@ -70,7 +70,7 @@ privacyguard/                    # 130 个 .py / 28,516 行（as of v40.4.2）
 │   │   ├── watermark_progress.py # 可取消的检查和复验进度
 │   │   ├── direction_review_dialog.py # 逐页看方向、选择是否转正
 │   │   └── wrap_review_dialog.py # 预览两个行段后确认，或转到逐条复核
-│   ├── panels/                  # Extract / Bookmark / RedactionReview
+│   ├── panels/                  # Extract / Bookmark / RedactionReview / WatermarkPrompt
 │   │   └── watermark_prompt.py  # 文档标题旁的水印提示
 │   └── mixins/                  # 10 个 Mixin（8 个用于 MainWindow）
 ├── utils/
@@ -189,12 +189,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.4.2）
+## 当前版本信息（as of v40.4.3）
 
-本地水印试用增量（as of v40.4.2 水印试用分支）为 `main.py` 9,980 行、`privacyguard/` 135 个 Python 文件共 29,395 行、`tests/unit` 100 个测试文件共 1,186 项。其中水印窗口 14 项在子进程内运行，外层按一项计入。以下保留已发布版本基线。
-
-- **版本**：v40.4.2（`version.txt` 为唯一来源）
+- **版本**：v40.4.3（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：10,074 行
-- **`privacyguard/`**：130 个 Python 文件 / 28,516 行
-- **测试**：`tests/unit` 1,163 项（99 个 `test_*.py`），其中一项会调用 33 项桌面集成测试。`tests/legacy` 不参与 discover。
+- **`main.py`**：9,980 行
+- **`privacyguard/`**：135 个 Python 文件 / 29,455 行
+- **测试**：`tests/unit` 1,192 项（100 个 `test_*.py`），导航 33 项和水印 14 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
