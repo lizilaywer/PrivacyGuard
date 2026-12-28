@@ -1,5 +1,11 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-28 · v40.4.4 扫描件抗水印补查
+
+- 全文扫描和搜索按需补读，单页可加查，原图核对后才遮。修正重复查找时沿用旧替换内容及排除后直接生效的问题。保留原 OCR 引擎、打开流程和导出保护。
+- Windows 1,252 项，3 项环境相关跳过。21 项离线自检。40 页合成扫描图复测首轮位置均与 v40.4.3 一致。注意[覆盖范围及局限](RELEASE_AUDIT_20261228_V4044.md)，不要用中心命中率推断笔画遮净率。
+- [正式下载](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) · [双端构建](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) · [上个版本](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)
+
 ## 2026-12-28 · 抗水印识别 P0 本地试用，正式版仍为 v40.4.3
 
 扫描或搜索时对疑似受干扰的图片限量补读。可在「脱敏复核」选择「本页抗水印补查」。仅确认的新增位置会遮罩。保留扫描底图、打开速度保护和原有可分离水印的处理流程。详见[试用记录](OCR_WATERMARK_P0_20261228.md)。

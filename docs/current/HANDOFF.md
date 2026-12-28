@@ -1,5 +1,11 @@
 # 交接现场
 
+## 2026-12-28 · v40.4.4 抗水印识别
+
+- 发布分支 `codex/release-40-4-4` 源自 v40.4.3 的 `79bba30` 与本地试用 `3f6e30c`。以 [v40.4.4 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)对应提交及四个附件为准。远端 main 仅快进，本机旧 main 保持独立。
+- 先读[本轮复验](RELEASE_AUDIT_20261228_V4044.md)。仅在识别时补读。排除后恢复也要核对原图，不能跳过待确认。已确认的手工标记与新一轮待确认范围分开。横放加印、孤字行、遮实的笔画仍需人工检查。
+- 两端原生构建和解压自检见[同提交 CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)。发布后核对[官网](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-4)。回退请独立解压 [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)，从原件开始。真实材料和试用压缩包不入库。以下为历史交接。
+
 ## 2026-12-28 · P0 抗水印识别测试分支
 
 - 当前为 `codex/watermark-ocr-p0`，基于 `79bba30`。只交付独立的 Windows 试用 ZIP。未推送、未改标签、未替换正式附件。回退用原版 v40.4.3。先读[试用记录](OCR_WATERMARK_P0_20261228.md)。

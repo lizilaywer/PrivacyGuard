@@ -2,11 +2,16 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
-## 未发布 · Windows 抗水印识别测试版
+## [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) - 2026-12-28 · 扫描件抗水印补查与原图确认
 
-- 扫描和全文搜索时，按需补读受水印干扰的行。打开文件时不启动 OCR。
-- 在「脱敏复核」里点「本页抗水印补查」，可按设置或上次框选全文查找的词再次检查扫描图。点选补读项查看原图橙框，确认后才会遮罩。
-- 保留原图、原有识别结果和旧版便携包。深色水印或重叠笔画仍需人工复核。
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.4/PrivacyGuard-v40.4.4-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.4/PrivacyGuard-40.4.4-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-4) · [回退到 v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)
+
+- 照常扫描或全文搜索。遇到可能受水印干扰的文字，软件会在本机限量补读，打开 PDF 时不启动 OCR。
+- 有漏读时，点“脱敏复核 → 本页抗水印补查”。对照原图橙框确认后才会遮罩。跨行词分段核对，替换文字只写一次。
+- 对同一关键词重查时，待确认的补读项会跟随本次替换内容。恢复已排除的补读项后，仍须核对原图再确认。
+- 补查保留扫描底图。深色水印、重叠笔画和同名文字仍可能漏读或误读。请手工补框并重开导出文件核对。
+
+[图文操作](user-guides/用户使用手册.md#reread) · [样本对照和验证边界](docs/current/RELEASE_AUDIT_20261228_V4044.md) · [代码变更](https://github.com/lizilaywer/PrivacyGuard/compare/v40.4.3...v40.4.4)
 
 ## [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) - 2026-12-28 · 打开 PDF 先提示，确认后再去水印
 

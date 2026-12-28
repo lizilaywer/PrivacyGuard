@@ -1,5 +1,10 @@
 # Agent Context — 背景与历史（从 AGENTS.md 外移）
 
+## v40.4.4 · 扫描件抗水印识别（2026-12-28）
+
+- 仅 OCR 时走 `watermark_read`，按页预算尝试新行。搜索只定位。候选由 `watermark_candidates` 与 `watermark_verify` 核对原图和邻接关系，`watermark_proposals` 去重。同关键词单词令牌、同动作的待确认项随替换更新。
+- `ui/watermark_ocr.py` 使用任务、文档和页面校验。确认前保留在 `_pending`，恢复已排除项后再次复核。请回归撤销、恢复、跨行两段标签及导出。[本轮复验](RELEASE_AUDIT_20261228_V4044.md)
+
 ## v40.4.3 · cp40 水印抽查与工作副本（2026-12-28）
 
 - `watermark_review.schedule` 在首屏、认证和草稿决策之后才安排检查。不启动 OCR，不从扫描图上擦像素。首轮延迟约 80 ms，按页让出事件循环，软预算 32 ms，最多取 6 页。文档身份、编辑代次或源文件变化会中止处理。

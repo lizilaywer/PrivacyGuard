@@ -49,6 +49,7 @@ def _hit_choice(group):
     hit = group[0]
     return {"geometry": geometry(hit), "parts": [geometry(h) for h in group],
             **({"origin": "watermark"} if value(hit, "origin") == "watermark" else {}),
+            **({"kind": value(hit, "kind")} if value(hit, "origin") == "watermark" and value(hit, "kind") else {}),
             **({"reading_turn": reading_turn(hit)} if reading_turn(hit) else {}),
             "action": value(hit, "action"), "review_hint": value(hit, "review_hint"),
             "replace_text": next((value(h, "replace_text") for h in group if value(h, "replace_text")), ""),
@@ -83,7 +84,7 @@ def pdf_review_hits(entry, hits, fingerprint, *, targeted=False):
     return result
 
 
-def apply_scan_groups(entry, hits, page=None, *, targeted=False, incomplete=False):
+def apply_scan_groups(entry, hits, page=None, *, targeted=False, incomplete=False, keyword_replacements=None):
     """Keep proposals out of canvas masks and of the export path."""
     from .pdf_hits import add_targeted, group_key, value
     from .watermark_proposals import is_proposal, append_proposals, novel_groups
@@ -112,8 +113,9 @@ def apply_scan_groups(entry, hits, page=None, *, targeted=False, incomplete=Fals
         prior = [h for h in keep if is_proposal(h)]
         other = [h for h in entry["_pending"] if not is_proposal(h)]
         entry["_pending"] = other + novel_groups(entry["ocr"] + entry["manual"] + other, prior)
-    if supplemental:
-        append_proposals(entry, supplemental, fingerprint)
+    if supplemental or (keyword_replacements and entry.get("_pending")):
+        append_proposals(entry, supplemental, fingerprint, keyword_replacements=keyword_replacements,
+                         targeted=targeted)
     return count
 
 
@@ -196,9 +198,21 @@ def decide_pdf_group(entry, row, state, fingerprint):
         label = prior.get("replace_text", "")
         params = {k: prior[k] for k in ("rule", "rule_id", "action", "origin", "review_hint", "conflict",
                                         "reading_turn") if prior.get(k)}
+        if prior.get("origin") == "watermark":
+            # Exclusion did not require a preview. Restore the whole proposal,
+            # never bypass its normal original-page preview and confirmation.
+            from .watermark_proposals import novel_groups
+            restored = grouped_parts(boxes, label, prior.get("group"), status="suggested",
+                                     kind=prior.get("kind", "quick"), **params)
+            existing = [h for key in ("ocr", "manual", "_pending") for h in entry.get(key, ())]
+            if not novel_groups(existing, restored):
+                return False
+            entry.setdefault("_pending", []).extend(restored)
+            decisions.remove(prior)
+            return True
         if len(boxes) > 1 or prior.get("group"):
             restored = grouped_parts(boxes, label, prior.get("group"), status="confirmed", **params)
-            explicit = prior.get("action") == "targeted" or prior.get("origin") == "watermark"
+            explicit = prior.get("action") == "targeted"
             entry["manual" if explicit else "ocr"].extend(restored)
             prior["state"] = "confirmed"
             return True
@@ -267,6 +281,7 @@ def pdf_review_rows(page, entry):
             stale = d.get("stale", False)
             yield {"page": page, "source": "status" if stale else "ocr", "geometry": d["geometry"],
                    "choice_key": _choice_key(d),
+                   **({"watermark": True} if d.get("origin") == "watermark" else {}),
                    **({"reading_turn": reading_turn(d)} if reading_turn(d) else {}),
                    "parts": d.get("parts", [d["geometry"]]), "state": "stale" if stale else "excluded",
                    "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")}

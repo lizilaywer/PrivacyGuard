@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新 2026-12-28 ｜ 正式基线 v40.4.3 ｜ [水印复验](RELEASE_AUDIT_20261228_V4043.md)
+最后更新 2026-12-28 ｜ 正式基线 v40.4.4 ｜ [抗水印复验](RELEASE_AUDIT_20261228_V4044.md)
 
 ---
 
@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 135 个 .py / 29,455 行（as of v40.4.3）
+privacyguard/                    # 141 个 .py / 30,779 行（as of v40.4.4）
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
@@ -48,6 +48,7 @@ privacyguard/                    # 135 个 .py / 29,455 行（as of v40.4.3）
 │   ├── text_pdf.py              # 文本型 PDF 命中 + 校验位
 │   ├── line_wrap.py / wrapped_search.py / ink_alignment.py / scan_lines.py
 │   ├── scan_orientation.py / direction_retry.py  # 扫描方向、坐标回映和有条件复读
+│   ├── watermark_read.py / watermark_verify.py / watermark_candidates.py / search_watermark.py
 │   ├── print_reference.py                       # 整词跨行时核对未增强的图像
 │   ├── glyph_bounds.py / scan_detail.py          # 按原始扫描网格核对笔画
 │   ├── mixed_pdf.py             # 混合 PDF
@@ -64,6 +65,7 @@ privacyguard/                    # 135 个 .py / 29,455 行（as of v40.4.3）
 │   ├── office_style.py          # 补充弹窗共享样式
 │   ├── word_preview_resources.py# Word 私有资源与加载状态核对
 │   ├── wrap_review.py           # 跨行候选的筛选、预览与成组确认
+│   ├── watermark_ocr.py         # 单页补查和任务保护
 │   ├── watermark_review.py      # 打开后抽查，人工确认后检查全文和编辑工作副本
 │   ├── direction_review.py      # 方向预览和页面旋转事务
 │   ├── dialogs/                 # 设置、导出、复核等窗口
@@ -91,6 +93,7 @@ privacyguard/                    # 135 个 .py / 29,455 行（as of v40.4.3）
 │   ├── config.py / app_paths.py / security.py / temp_manager.py
 │   ├── logger.py / exceptions.py / worker_lifecycle.py
 │   ├── doc_converter.py / document_import.py / document_source.py
+│   ├── watermark_proposals.py   # 补读位置去重与替换内容更新
 │   ├── watermark.py / watermark_stream.py / watermark_edit.py
 │   ├── toolbar_geometry.py / license_notice.py
 │   └── __init__.py
@@ -189,10 +192,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.4.3）
+## 当前版本信息（as of v40.4.4）
 
-- **版本**：v40.4.3（`version.txt` 为唯一来源）
+- **版本**：v40.4.4（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：9,980 行
-- **`privacyguard/`**：135 个 Python 文件 / 29,455 行
-- **测试**：`tests/unit` 1,192 项（100 个 `test_*.py`），导航 33 项和水印 14 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
+- **`main.py`**：9,989 行
+- **`privacyguard/`**：141 个 Python 文件 / 30,779 行
+- **测试**：`tests/unit` 1,252 项（106 个 `test_*.py`），导航 33 项和水印 14 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。

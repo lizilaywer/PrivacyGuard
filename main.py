@@ -9043,7 +9043,9 @@ sudo dnf install antiword
         page = self.doc[page_num] if entry.get("_review") else None
         hits = deduplicate_rects(rects)
         wrap_review.remember_batch(self, page_num, hits)
-        count = apply_scan_groups(entry, hits, page, targeted=True)
+        count = apply_scan_groups(entry, hits, page, targeted=True,
+                                  keyword_replacements=getattr(getattr(self, "active_worker", None),
+                                                               "keyword_replace_map", None))
         self._targeted_hit_count += count
         if count and hasattr(self, "btn_save"):
             self.btn_save.setEnabled(True)
@@ -9371,6 +9373,8 @@ sudo dnf install antiword
             page = self.doc[page_num] if entry.get("_review") else None
             wrap_review.remember_batch(self, page_num, deduped)
             apply_scan_groups(entry, deduped, page,
+                              keyword_replacements=getattr(getattr(self, "active_worker", None),
+                                                           "keyword_replace_map", None),
                               incomplete=page_num in getattr(self, "_scan_issues", {}))
             if deduped and hasattr(self, "btn_save"):
                 self.btn_save.setEnabled(True)

@@ -9,7 +9,7 @@ import unittest
 from PyQt6.QtCore import QRectF
 
 from privacyguard.utils.helpers_pdf import restore_page_data, snapshot_page_data, effective_pdf_export_masks
-from privacyguard.utils.pdf_hits import grouped_parts, hit_groups
+from privacyguard.utils.pdf_hits import grouped_parts, hit_groups, token
 from privacyguard.utils.review_decisions import apply_scan_groups, decide_pdf_group, pdf_review_rows
 from privacyguard.utils.watermark_proposals import append_proposals, novel_groups
 
@@ -94,3 +94,95 @@ class Proposals(unittest.TestCase):
         self.assertEqual(entry["ocr"], [self.primary])
         self.assertIs(entry["ocr"][0], self.primary)
         self.assertEqual(entry["_pending"][0]["rect"].x(), 105)
+
+    def test_latest_pending_replacement_after_draft_and_rescan(self):
+        for targeted, deep in ((True, False), (True, True), (False, True)):
+            for multi in (True, False):
+                for replacement in ("乙", ""):
+                    with self.subTest(targeted=targeted, deep=deep, multi=multi, replacement=replacement):
+                        entry = {"manual": [], "ocr": []}
+                        old = proposal(90, targeted=targeted, multi=multi)
+                        for hit in old:
+                            hit["kind"] = "deep" if deep else "quick"
+                        apply_scan_groups(entry, old, targeted=targeted)
+                        entry = restore_page_data(snapshot_page_data({0: entry}))[0]
+                        previous = next(pdf_review_rows(0, entry))
+                        newer = [dict(h, group="wm-new", kind="quick",
+                                      replace_text=replacement if h["replace_text"] else "") for h in old]
+                        apply_scan_groups(entry, newer, targeted=targeted)
+                        self.assertEqual(entry["_pending"], newer)
+                        self.assertEqual(entry["manual"] + entry["ocr"], [])
+                        self.assertFalse(decide_pdf_group(entry, previous, "confirmed", "a"))
+                        row = next(pdf_review_rows(0, entry))
+                        self.assertNotEqual(previous["choice_key"], row["choice_key"])
+                        self.assertTrue(decide_pdf_group(entry, row, "confirmed", "a"))
+                        exported = effective_pdf_export_masks({0: entry})[0]["manual"]
+                        self.assertEqual(len(exported), len(old))
+                        self.assertEqual([h["replace_text"] for h in exported if h["replace_text"]],
+                                         [replacement] if replacement else [])
+
+    def test_previous_deep_read_absent_from_current_pass(self):
+        for targeted in (True, False):
+            old = [dict(h, kind="deep", rule_id=token(("材料",)), rule="全文查找" if targeted else "自定义关键词")
+                   for h in proposal(90, targeted=targeted, multi=True)]
+            entry = {"manual": [], "ocr": [], "_pending": old.copy()}
+            for scope, term in ((not targeted, "材料"), (targeted, "另一词")):
+                self.assertEqual(append_proposals(entry, [], "a", keyword_replacements={term: "乙"},
+                                                  targeted=scope), 0)
+                self.assertEqual(entry["_pending"], old)
+            apply_scan_groups(entry, [], targeted=targeted, keyword_replacements={"材料": "乙"})
+            self.assertEqual([h["replace_text"] for h in entry["_pending"]], ["乙", ""])
+            self.assertEqual(append_proposals(entry, [], "a", keyword_replacements={"材料": ""},
+                                              targeted=targeted), 1)
+            self.assertEqual([h["replace_text"] for h in entry["_pending"]], ["", ""])
+            self.assertEqual(entry["manual"] + entry["ocr"], [])
+
+    def test_page_refresh_respects_existing_decisions_and_distinct_rules(self):
+        old = proposal(90, targeted=True)
+        newer = [dict(old[0], group="wm-new", replace_text="乙")]
+        for changes in ({"action": "scan"}, {"rule_id": "other"}, {"reading_turn": 90},
+                        {"rect": QRectF(92, 8, 40, 20)}):
+            entry = {"manual": [], "ocr": [], "_pending": old.copy()}
+            self.assertEqual(append_proposals(entry, [dict(newer[0], **changes)], "a"), 0)
+            self.assertEqual(entry["_pending"], old)
+        entry = {"manual": [], "ocr": [], "_pending": newer.copy()}
+        self.assertTrue(decide_pdf_group(entry, next(pdf_review_rows(0, entry)), "excluded", "a"))
+        self.assertEqual(append_proposals(entry, old, "a"), 1)
+        self.assertEqual(append_proposals(entry, newer, "a"), 0)
+        self.assertEqual(entry["_pending"], old)
+        self.assertEqual(append_proposals(entry, newer, "b"), 1)
+        self.assertEqual(append_proposals(entry, newer, "b"), 0)
+        row = next(r for r in pdf_review_rows(0, entry) if r["source"] == "_pending")
+        self.assertTrue(decide_pdf_group(entry, row, "confirmed", "b"))
+        self.assertEqual(append_proposals(entry, old, "b"), 0)
+        self.assertEqual(entry["manual"][0]["replace_text"], "乙")
+        self.assertEqual(entry["_pending"], [])
+
+    def test_restored_reread_needs_preview_again(self):
+        for targeted in (True, False):
+            entry = {"manual": [], "ocr": []}
+            original = [dict(h, kind="deep") for h in proposal(90, targeted=targeted, multi=True)]
+            self.assertEqual(append_proposals(entry, original, "a"), 1)
+            self.assertTrue(decide_pdf_group(entry, next(pdf_review_rows(0, entry)), "excluded", "a"))
+            entry = restore_page_data(snapshot_page_data({0: entry}))[0]
+            excluded = next(pdf_review_rows(0, entry))
+            self.assertTrue(excluded["watermark"])
+            self.assertFalse(decide_pdf_group(entry, excluded, "restore", "b"))
+            self.assertTrue(decide_pdf_group(entry, excluded, "restore", "a"))
+            self.assertEqual(entry["_pending"], original)
+            pending = next(pdf_review_rows(0, entry))
+            self.assertTrue(pending["watermark"])
+            self.assertEqual(pending["source"], "_pending")
+            self.assertEqual(entry["manual"] + entry["ocr"] + entry["_review"], [])
+            self.assertTrue(decide_pdf_group(entry, pending, "excluded", "a"))
+            entry["manual"].extend(h["rect"] for h in original)
+            self.assertFalse(decide_pdf_group(entry, excluded, "restore", "a"))
+            self.assertEqual(entry["_pending"], [])
+
+    def test_restore_ordinary_ocr_still_applies_immediately(self):
+        row = next(pdf_review_rows(0, self.entry))
+        self.assertTrue(decide_pdf_group(self.entry, row, "excluded", "a"))
+        row = next(pdf_review_rows(0, self.entry))
+        self.assertTrue(decide_pdf_group(self.entry, row, "restore", "a"))
+        self.assertEqual(len(self.entry["ocr"]), 1)
+        self.assertFalse(self.entry.get("_pending"))

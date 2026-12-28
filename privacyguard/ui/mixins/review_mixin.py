@@ -271,12 +271,17 @@ class ReviewMixin:
                 return
             from privacyguard.utils.review_decisions import decide_pdf_group
             if not decide_pdf_group(entry, row, state, fingerprint):
+                if state == "restore" and row.get("watermark"):
+                    self._set_info_bar_message("未恢复，请检查此处已有的标记或重新补查。")
                 return
             if hasattr(self, "btn_save"):
                 self.btn_save.setEnabled(True)
             self._capture_undo_state()
             self.render_view()
-            if row["source"] == "_pending":
+            if state == "restore" and row.get("watermark"):
+                self.show_pending_review()
+                self._set_info_bar_message("已恢复到待确认。请核对原图橙框，确认后才遮罩。")
+            elif row["source"] == "_pending":
                 self._set_info_bar_message(wrap_review.status_text(self.page_data))
         elif self.word_doc is not None:
             entry = self.word_data.get(row.get("key"))

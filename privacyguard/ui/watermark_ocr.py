@@ -110,12 +110,13 @@ def start(window, factory, names):
         if meta.get("failed") or page not in staged or meta.get("completed") != [page] or meta.get("issues"):
             return "本页补查未完成，未采用新位置。请核对原页。"
         used, limited = worker.interference_pages.get(page, (0, False))
-        count = append_proposals(entry, staged[page], fingerprint)
+        count = append_proposals(entry, staged[page], fingerprint, targeted=bool(terms),
+                                 keyword_replacements=getattr(worker, "keyword_replace_map", None))
         if count:
             window._capture_undo_state()
             window.btn_save.setEnabled(True)
             window.show_pending_review()
-            message = f"新增 {count} 处待确认，点击查看原文。"
+            message = f"新增或更新 {count} 处待确认，点击查看原文。"
         elif not used:
             message = "未找到可补读的扫描行，请核对原图。"
         else:

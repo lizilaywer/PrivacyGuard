@@ -237,6 +237,19 @@ def _verify_watermark_read(window, root, run_scan):
             if (pending_count(window.page_data) != 2 or entry["ocr"] or entry["manual"]
                     or window._ocr_processed_pages):
                 raise AssertionError("Expected exactly two inert positions from the page reread")
+        first = next(pdf_review_rows(0, entry))
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            window.review_decide(first, "excluded")
+        excluded = next(r for r in pdf_review_rows(0, entry) if r["state"] == "excluded")
+        window.review_panel.filter.setCurrentIndex(3)
+        window.review_decide(excluded, "restore")
+        if (pending_count(window.page_data) != 2 or entry["manual"] or entry["ocr"]
+                or window.review_panel.filter.currentIndex() != 4):
+            raise AssertionError("Restoring an excluded reread must prompt for review again")
+        restored = next(r for r in pdf_review_rows(0, entry) if r["choice_key"] == first["choice_key"])
+        window.review_decide(restored, "confirmed")
+        if pending_count(window.page_data) != 2 or entry["manual"] or entry["ocr"]:
+            raise AssertionError("A restored mask bypassed the original-page preview")
         rows = list(pdf_review_rows(0, entry))
         for row in rows:
             if not row.get("watermark"):

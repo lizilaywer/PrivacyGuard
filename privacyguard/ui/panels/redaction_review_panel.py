@@ -139,6 +139,8 @@ class RedactionReviewPanel(QWidget):
         self.action_buttons["locate"].setEnabled(bool(row))
         self.action_buttons["confirmed"].setEnabled(source in ("ocr", "candidate", "_pending") and state == "pending")
         self.action_buttons["excluded"].setEnabled(source in ("ocr", "candidate", "_pending") and state != "excluded")
+        self.action_buttons["restore"].setText("恢复到待确认" if row.get("watermark") and state == "excluded"
+                                               else "恢复遮罩")
         self.action_buttons["restore"].setEnabled(source == "ocr" and state == "excluded")
 
     def _filter(self):

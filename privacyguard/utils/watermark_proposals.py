@@ -8,7 +8,7 @@
 
 import math
 
-from .pdf_hits import hit_groups, rect_of, value
+from .pdf_hits import grouped_parts, hit_groups, reading_turn, rect_of, token, value
 
 
 def is_proposal(hit):
@@ -101,14 +101,50 @@ def novel_groups(existing, incoming):
     return result
 
 
-def append_proposals(entry, hits, fingerprint):
-    """Append only after the calling UI has verified the same document and page."""
-    from .review_decisions import _choice_key, _hit_choice
-    existing = [hit for key in ("ocr", "manual", "_pending") for hit in entry.get(key, ())]
-    fresh = novel_groups(existing, hits)
+def append_proposals(entry, hits, fingerprint, *, keyword_replacements=None, targeted=False):
+    """Return the number of pending groups added or updated on a verified page."""
+    from .literal_keywords import KEYWORD_RULE
+    from .review_decisions import _choice_key, _hit_choice, geometry
+    pending = entry.get("_pending", [])
+    existing = [hit for key in ("ocr", "manual") for hit in entry.get(key, ())]
     excluded = {_choice_key(d) for d in entry.get("_review", ())
                 if d.get("state") == "excluded" and d.get("fingerprint") == fingerprint}
-    groups = [g for g in hit_groups(fresh) if _choice_key(_hit_choice(g)) not in excluded]
+
+    # A second lookup can change just the replacement (including clearing it).
+    # Only supersede an unconfirmed reread for the same rule and every part
+    # of the same occurrence. The looser overlap test is for deduplication only.
+    def occurrence(group):
+        return (tuple(value(group[0], k) for k in ("action", "rule", "rule_id")), reading_turn(group[0]),
+                tuple(tuple(geometry(h)) for h in group))
+
+    fresh = novel_groups(existing + [h for h in pending if not is_proposal(h)], hits)
+    candidates = [g for g in hit_groups(fresh) if _choice_key(_hit_choice(g)) not in excluded]
+    revised = {}
+    if pending and (candidates or keyword_replacements):
+        latest = {occurrence(g): g for g in candidates}
+        labels = None
+        for old in hit_groups(pending):
+            if not _valid(old):
+                continue
+            group = latest.get(occurrence(old))
+            first = old[0]
+            # A short automatic pass may miss a row found by a previous deep
+            # read. Bind only single literal terms from this exact operation.
+            if (not group and keyword_replacements and not value(first, "conflict")
+                    and value(first, "action") == ("targeted" if targeted else "scan")
+                    and value(first, "rule") == ("全文查找" if targeted else KEYWORD_RULE)):
+                if labels is None:
+                    labels = {token((term,)): text or "" for term, text in keyword_replacements.items()}
+                label = labels.get(first["rule_id"])
+                if label is not None and label != _hit_choice(old)["replace_text"]:
+                    group = grouped_parts(old, label, first["group"], reading_turn=reading_turn(first))
+            if (group and _hit_choice(old)["replace_text"] != _hit_choice(group)["replace_text"]
+                    and _choice_key(_hit_choice(group)) not in excluded):
+                revised.update((id(a), b) for a, b in zip(old, group))
+    if revised:
+        pending[:] = [revised.get(id(h), h) for h in pending]
+    groups = hit_groups(novel_groups(pending, [h for g in candidates for h in g])) if pending else candidates
     if groups:
         entry.setdefault("_pending", []).extend(h for g in groups for h in g)
-    return len(groups)
+    # A changed replacement also needs a new undo snapshot on page supplements.
+    return len(groups) + len(hit_groups(revised.values()))
