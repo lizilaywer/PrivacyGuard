@@ -31,12 +31,15 @@ class RedactionReviewPanel(QWidget):
         self.direction_button.hide()
         self.direction_button.setToolTip("逐页核对方向和橙框，可选择是否旋转导出的页面。")
         layout.addWidget(self.direction_button)
-        self.inspect_button = QPushButton("本页补查（可选）")
+        self.watermark_button = QPushButton("本页抗水印补查")
+        self.watermark_button.hide()
+        layout.addWidget(self.watermark_button)
+        self.inspect_button = QPushButton("本页小字、二维码等补查")
         self.inspect_button.setToolTip("补查本页小字、二维码及文字层中的银行账号和发票号码。选中候选并点确认才添加遮罩。")
         self.inspect_button.clicked.connect(self.inspect_requested)
         layout.addWidget(self.inspect_button)
         self.filter = QComboBox()
-        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "跨行待确认", "图片框核对"])
+        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "待确认（含跨行和补读）", "图片框核对"])
         self.filter.currentIndexChanged.connect(self._filter)
         layout.addWidget(self.filter)
         self.tree = QTreeWidget()
@@ -64,11 +67,12 @@ class RedactionReviewPanel(QWidget):
             row.addWidget(button, index//2, index%2)
             self.action_buttons[action] = button
         layout.addLayout(row)
-        note = QLabel("点击跨行候选查看橙框内的原文。其他项目双击定位。可用 Ctrl+Z 撤销操作。")
+        note = QLabel("单击待确认项查看原文和橙框，确认后才遮罩。其他项目双击定位。Ctrl+Z 可撤销。")
         note.setWordWrap(True)
         layout.addWidget(note)
 
     def clear_preview(self, *_):
+        self.preview_key = None
         self.detail.clear()
         self.detail.hide()
 
@@ -76,14 +80,15 @@ class RedactionReviewPanel(QWidget):
         self.clear_preview()
         super().hideEvent(event)
 
-    def preview_parts(self, page, parts, turn=0):
+    def preview_parts(self, page, parts, turn=0, *, key=None):
         self.clear_preview()
         from privacyguard.ui.review_preview import review_preview
         try:
-            preview = review_preview(page, parts, self.width()-36, turn=turn)
+            preview = review_preview(page, parts, self.width()-36, turn=turn, require_all=bool(key))
         except (TypeError, ValueError, RuntimeError, MemoryError, ZeroDivisionError):
             return
         if preview is not None:
+            self.preview_key = key
             self.detail.setPixmap(preview)
             self.detail.show()
 

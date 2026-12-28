@@ -83,6 +83,7 @@ class DocSearchWorker(QThread):
         from privacyguard.ocr.line_wrap import WrapMatcher
         from privacyguard.ocr.wrapped_search import (cached_wraps, consume_same_position,
                                                      search_bounds, wrap_results)
+        from privacyguard.ocr.search_watermark import SearchSupplements, supplementary_hits
         doc = None
         total_hits = 0
         success = True
@@ -109,6 +110,7 @@ class DocSearchWorker(QThread):
                 for before, value, after, bounds in hits:
                     self.hit_signal.emit(i, before, value, after, bounds)
                     total_hits += 1
+                extras, seen = (), []
                 if scan:
                     try:
                         if not model_bound:
@@ -122,19 +124,31 @@ class DocSearchWorker(QThread):
                             if not engine.is_available():
                                 raise RuntimeError("OCR unavailable")
                             regions, issues = [], []
+                            supplements = SearchSupplements()
                             ocr_text, spans = ocr_search_regions(
                                 None, engine, mixed, self.isInterruptionRequested, regions, issues,
-                                read_page=lambda fn: doc.page(i, fn))
+                                read_page=lambda fn: doc.page(i, fn), supplements=supplements)
+                            if self.isInterruptionRequested():
+                                raise InterruptedError()
                             cached = {"text": ocr_text, "spans": spans, "mixed": mixed, "regions": regions}
+                            if supplements.records:
+                                cached["supplements"] = supplements.records
                             if issues:
                                 incomplete_pages.append(i+1)
                             else:
                                 cache_result(self.ocr_cache, i, cached)
                         text = cached.get("text", "") if isinstance(cached, dict) else str(cached)
+                        if isinstance(cached, dict) and cached.get("supplements"):
+                            extras = cached["supplements"]
+                            # consume_same_position removes matched text-layer entries.
+                            seen = [(bounds,) for _, _, _, bounds in hits if bounds]
                         for index, before, value, after in collect_search_hits(text, self.keyword, self.normalize):
                             if "\n" in text[index:index+len(value)]:
                                 continue
                             bounds = search_bounds(cached, index, value)
+                            if extras and bounds:
+                                # Keep both positions even if the text layer wins.
+                                seen.append((bounds,))
                             if consume_same_position(hits, value, bounds):
                                 continue
                             self.hit_signal.emit(i, before, value, after, bounds)
@@ -147,6 +161,23 @@ class DocSearchWorker(QThread):
                 if wraps:
                     for before, value, after, bounds in doc.call(lambda: list(wrap_results(wraps))):
                         self.hit_signal.emit(i, before, value, after, bounds)
+                        total_hits += 1
+                        if extras:
+                            seen.append(bounds)
+                if extras and not self.isInterruptionRequested():
+                    try:
+                        additions = supplementary_hits(
+                            extras, matcher, self.keyword, self.normalize, seen, self.isInterruptionRequested, doc)
+                    except InterruptedError:
+                        raise
+                    except Exception:
+                        if i+1 not in incomplete_pages:
+                            incomplete_pages.append(i+1)
+                        continue
+                    for hit in additions:
+                        if self.isInterruptionRequested():
+                            break
+                        self.hit_signal.emit(i, *hit)
                         total_hits += 1
         except InterruptedError:
             pass

@@ -203,6 +203,72 @@ def _verify_scan_directions(window, root, run_scan):
                 raise AssertionError("Oriented output touched a neighbouring line")
 
 
+def _verify_watermark_read(window, root, run_scan):
+    """Exercise the actual button, original-page preview, undo and frozen OCR."""
+    import fitz
+    import numpy as np
+    from PyQt6.QtWidgets import QFileDialog, QMessageBox
+    from privacyguard.utils.review_decisions import pdf_review_rows, pending_count
+
+    source, output = root / "scan-overlay.pdf", root / "scan-overlay-out.pdf"
+    with fitz.open() as original, fitz.open() as scan:
+        page = original.new_page(width=330, height=140)
+        for i, line in enumerate(("请先核对申请材料是否齐全", "办事人员应当仔细审核",
+                                  "请将材料按时交到服务窗口", "第二页保留原始方向")):
+            page.insert_text((18, 32+29*i), line, fontname="china-s", fontsize=17)
+        anchor = fitz.Point(86, 118)
+        page.insert_text(anchor, "SAMPLE", fontsize=46, morph=(anchor, fitz.Matrix(31)),
+                         color=(.6, .6, .6), fill_opacity=.28)
+        dst = scan.new_page(width=330, height=140)
+        dst.insert_image(dst.rect, pixmap=page.get_pixmap(matrix=fitz.Matrix(2, 2)))
+        scan.save(source)
+    original_bytes = source.read_bytes()
+    window._handle_dropped_files([str(source)])
+    window.scan_level = 2
+    previous = window.active_rules, window.custom_keyword_rules
+    try:
+        window.active_rules = []
+        window.custom_keyword_rules = [{"enabled": True, "find": "材料", "replace": ""}]
+        window.review_dock.show()
+        window.refresh_review()
+        for i in range(2):
+            run_scan("Watermark reread", window.review_panel.watermark_button.click)
+            entry = window.page_data[0]
+            if (pending_count(window.page_data) != 2 or entry["ocr"] or entry["manual"]
+                    or window._ocr_processed_pages):
+                raise AssertionError("Expected exactly two inert positions from the page reread")
+        rows = list(pdf_review_rows(0, entry))
+        for row in rows:
+            if not row.get("watermark"):
+                raise AssertionError("Missing reread position")
+            window.review_locate(row)
+            window.review_decide(row, "confirmed")
+        window.undo()
+        if pending_count(window.page_data) != 1:
+            raise AssertionError("Reread undo lost the pending position")
+        window.redo()
+        if pending_count(window.page_data) or len(window.page_data[0]["manual"]) != 2:
+            raise AssertionError("Reread redo lost a confirmed position")
+        def check_scope(_parent, title, _text, *_args):
+            if title != "请核对导出范围":
+                raise AssertionError("Unexpected reread export warning")
+            return QMessageBox.StandardButton.Yes
+
+        with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "PDF Files (*.pdf)")),
+              patch.object(QMessageBox, "warning", side_effect=check_scope) as warning,
+              patch.object(QMessageBox, "exec", return_value=QMessageBox.StandardButton.Ok)):
+            window.save_pdf()
+            warning.assert_called_once()
+        with fitz.open(output) as saved:
+            pix = saved[0].get_pixmap(matrix=fitz.Matrix(2, 2), colorspace=fitz.csGRAY)
+            pixels = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width)
+            if (source.read_bytes() != original_bytes or any(
+                    pixels[y*2-8:y*2+8, x*2-23:x*2+23].max() > 12 for x, y in ((137, 26), (69, 84)))):
+                raise AssertionError("Confirmed reread changed the source or missed a target")
+    finally:
+        window.active_rules, window.custom_keyword_rules = previous
+
+
 def _verify_wrapped_exports(window, root, run_scan, checks):
     """Exercise real UI commands in both source and frozen programs."""
     import secrets
@@ -356,6 +422,8 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
         checks["scanned_keyword_wrap_confirmation"] = True
         _verify_scan_directions(window, root, run_scan)
         checks["sideways_scan_and_export"] = True
+        _verify_watermark_read(window, root, run_scan)
+        checks["watermark_reread_preview_and_export"] = True
 
         window._handle_dropped_files([str(word_path)])
         run_scan("Word scan", window.btn_scan.click)

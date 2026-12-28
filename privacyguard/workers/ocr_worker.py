@@ -107,13 +107,16 @@ class OCRWorker(QThread):
                  signature_detection_enabled: bool = False,
                  rule_name_pairs: list = None,
                  pdf_open_password: str = "",
-                 parent=None, pdf_bytes=None):
+                 parent=None, pdf_bytes=None, *, deep_page=None):
         # v40.1.4 修复：补 parent 形参——main.py 兼容包装器自 cp132 起向 super()
         # 传 parent=，此前模块层无此形参导致智能扫描/全文遮罩构造即 TypeError
         #（用户真机框选全文遮罩触发暴露的潜伏 Bug）。
         super().__init__(parent)
         self.pdf_path = pdf_path
         self.pdf_bytes = pdf_bytes
+        # A page supplement has its own output channel in the review panel.
+        # Never use it as the result of a normal full-document scan.
+        self.deep_page = deep_page
         # cp114: 加密 PDF 重读认证密码（与导出加密设置解耦，由 MainWindow._pdf_auth_password 传入）
         self.pdf_open_password = pdf_open_password or ""
         # cp57: None 防御，避免 config 损坏时崩溃
@@ -1095,6 +1098,8 @@ class OCRWorker(QThread):
                 logger.warning("[OCR] 第 %d 页 %s %s", i + 1, name, type(error).__name__)
 
     def _scan_page(self, doc, i):
+        from privacyguard.ocr.watermark_candidates import InterferencePage
+        auxiliary = InterferencePage(self.deep_page is not None)
         SCAN_SCALE = self.scan_scale
         rects, literal_hits = [], []
         all_patterns = self.rules
@@ -1140,7 +1145,7 @@ class OCRWorker(QThread):
                     rotated_clips.append((disp.x0, disp.y0, disp.x1, disp.y1))
                 image_clip_rects = rotated_clips
 
-            if page_text.strip():
+            if page_text.strip() and not auxiliary.deep:
                 raw = (page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
                        if self.keyword_patterns or wrap.active else None)
                 for area, terms in collect_pdf_keyword_hits(page, self.keyword_patterns, raw=raw, details=True):
@@ -1335,6 +1340,9 @@ class OCRWorker(QThread):
                     if not frame.uncertain or len(groups) == 1 or len(rows) >= 2:
                         self._progress.direction(i, frame, whole=whole)
                     raw = frame.image(pixels)
+                    if auxiliary.deep:
+                        auxiliary.read(self, doc, ocr_engine, frame, raw, rows, page_bounds)
+                        continue
                     scan = raw if pixels is enhanced else (
                         self.preprocess_image(raw) if frame.turn else enhanced)
                     first_candidate = len(candidates)
@@ -1371,6 +1379,8 @@ class OCRWorker(QThread):
                         if frame.uncertain:
                             self._progress.direction(i, frame)
                         mapped.append((rect, terms, rule))
+                    if len(groups) == 1 or whole:
+                        auxiliary.read(self, doc, ocr_engine, frame, raw, rows, page_bounds)
                 return mapped
 
             if not image_clip_rects:
@@ -1458,6 +1468,10 @@ class OCRWorker(QThread):
                 except Exception as error:
                     self._progress.issue(i, "图片检查未完成")
                     logger.warning("[OCR] 第 %d 页图片检查 %s", i + 1, type(error).__name__)
+        if auxiliary.triggered or auxiliary.deep:
+            self.interference_pages[i] = (auxiliary.used, auxiliary.limited)
+        if auxiliary.deep:
+            return auxiliary.finish([])
         self._detect_marks(doc, rects, i)
         from privacyguard.ocr.line_wrap import distinct_candidates
         for candidate in (doc.call(lambda: list(distinct_candidates(candidates))) if candidates else []):
@@ -1466,7 +1480,8 @@ class OCRWorker(QThread):
                 self._pn_wrapped.add(candidate.term)
             literal_hits.extend(candidate.masks(self.keyword_replace_map, self.keyword_label))
         rects = literal_hits + rects
-        return dedup_page_rects(rects) if len(rects) > 1 else rects
+        initial = dedup_page_rects(rects) if len(rects) > 1 else rects
+        return auxiliary.finish(initial)
 
     def run(self):
         """v37.0.6: 资源清理后发送终态。v36.4: 逐页发信号，不共享界面列表。"""
@@ -1475,6 +1490,7 @@ class OCRWorker(QThread):
         self._engine = None
         self._engine_checked = False
         self._progress = ScanProgress()
+        self.interference_pages = {}
         stopped = False
         self._pn_shared = set()
         self._pn_wrapped = set()
@@ -1497,10 +1513,13 @@ class OCRWorker(QThread):
                     logger.error("[OCR ERROR] %s", error_msg)
                     raise OCREngineUnavailableError(error_msg)
             total = len(doc)
-
-            self._progress.total = total
+            if self.deep_page is not None and (
+                    type(self.deep_page) is not int or not 0 <= self.deep_page < total):
+                raise ValueError("Invalid supplement page")
+            pages = range(total) if self.deep_page is None else (self.deep_page,)
+            self._progress.total = len(pages)
             last_emit_time = 0
-            for i in range(total):
+            for i in pages:
                 if self.isInterruptionRequested():
                     stopped = True
                     break
@@ -1523,12 +1542,12 @@ class OCRWorker(QThread):
                     break
                 now = time.monotonic()
                 if now - last_emit_time > PROGRESS_UPDATE_INTERVAL or i == total - 1:
-                    self.progress_signal.emit(int((i + 1) / total * 100))
+                    self.progress_signal.emit(100 if self.deep_page is not None else int((i + 1) / total * 100))
                     last_emit_time = now
                 if (i + 1) % 10 == 0 and i + 1 < total:
                     doc.call(gc.collect)
 
-            if not stopped and not self.isInterruptionRequested():
+            if self.deep_page is None and not stopped and not self.isInterruptionRequested():
                 try:
                     self._pn_backfill(doc)
                 except Exception:
@@ -1568,13 +1587,17 @@ class OCRWorker(QThread):
         names = sorted(self._pn_shared | proposals)
         exact = [(n, _re.compile(_re.escape(n))) for n in names]
         total = len(doc)
-        for pno, first in self._pn_first_rects.items():
+        from privacyguard.utils.watermark_proposals import is_proposal, novel_groups
+        for pno, initial in self._pn_first_rects.items():
             # v40.2.3: 回填期间也响应取消（大文档回填最长可达十几秒，
             # 不检查则取消按钮在此期间失效）
             if self.isInterruptionRequested():
                 return
             if not (0 <= pno < total):
                 continue
+            # An unconfirmed reread must never suppress a real first-pass
+            # name hit, including at the very end of a multipage scan.
+            first = [h for h in initial if not is_proposal(h)]
             extra = []
 
             def add_name(rect, name, turn=0):
@@ -1638,4 +1661,6 @@ class OCRWorker(QThread):
                         else:
                             add_name(local.translated(*clip_rect[:2]), n)
             if extra:
-                self.page_result_signal.emit(pno, list(first) + extra)
+                merged = first + extra
+                optional = [h for h in initial if is_proposal(h)]
+                self.page_result_signal.emit(pno, merged + novel_groups(merged, optional))

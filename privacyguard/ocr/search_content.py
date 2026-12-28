@@ -25,7 +25,7 @@ def _model_hash(path, size, modified):
 def model_signature():
     from .model_paths import local_model_params
     from importlib.metadata import version
-    values = [version("rapidocr"), version("onnxruntime"), "search-v9:scale2:reading-direction"]
+    values = [version("rapidocr"), version("onnxruntime"), "search-v10:scale2:watermark"]
     for path in local_model_params().values():
         info = Path(path).stat()
         values.append(_model_hash(path, info.st_size, info.st_mtime_ns))
@@ -53,7 +53,8 @@ def cache_result(cache, page_index, record):
         if not isinstance(value, dict):
             return len(str(value))*2
         return (len(value.get("text", ""))*2 + len(value.get("spans", []))*160
-                + value.get("_prior_bytes", 0))
+                + value.get("_prior_bytes", 0)
+                + sum(size(extra) for extra in value.get("supplements", ())))
     # Estimated text/coordinate budget, not a whole-process memory guarantee.
     if isinstance(record, dict) and record.get("regions"):
         record["_prior_bytes"] = sum(
@@ -68,7 +69,8 @@ def cache_result(cache, page_index, record):
         del cache[oldest]
 
 
-def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None, issues=None, *, read_page=None):
+def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regions=None, issues=None,
+                       *, read_page=None, supplements=None):
     from .mixed_pdf import checked_image_clips
     from .direction_retry import DirectionBudget, scan_views
     budget = DirectionBudget()
@@ -98,6 +100,7 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
     def append_frame(frame, image, results, x0, y0):
         nonlocal offset
         height, width = image.shape[:2]
+        rules = None
         def bounds_for(result):
             xs, ys = zip(*result.box)
             return ((min(xs)+x0)/2, (min(ys)+y0)/2,
@@ -117,8 +120,9 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
             origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
             prior = tuple((r.text, bounds_for(r)) for r in getattr(results, "original", ())
                           if r.confidence >= .5 and r.text)
-            rules = image_dividers(image, origin, 2, bands=bands) if max(len(results), len(prior)) > 1 else ()
-            region = (origin, rules)
+            if max(len(results), len(prior)) > 1:
+                rules = image_dividers(image, origin, 2, bands=bands)
+            region = (origin, rules or ())
         for i, result in sorted(enumerate(results), key=lambda item: (
                 min(p[1] for p in item[1].box), min(p[0] for p in item[1].box))):
             if result.confidence < .5 or not result.text:
@@ -152,6 +156,8 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
             parts.append(result.text)
             spans.append((offset, offset+len(result.text), rect))
             offset += len(result.text)+1
+        # Reuse existing table barriers for auxiliary reads when available.
+        return rules
 
     for bounds in clips:
         if cancelled():
@@ -170,9 +176,18 @@ def ocr_search_regions(page, engine, mixed=False, cancelled=lambda: False, regio
                 r.confidence < .5 or "□" in r.text or "\ufffd" in r.text for r in results):
             incomplete("图片文字无法判读或置信度低")
         origin = (x0/2, y0/2, (x0+width)/2, (y0+height)/2)
-        for frame, rows in scan_views(image, results, origin, engine.recognize, budget, cancelled, incomplete,
-                                      classifier=getattr(engine, "classify_lines", None)):
+        views = scan_views(image, results, origin, engine.recognize, budget, cancelled, incomplete,
+                           classifier=getattr(engine, "classify_lines", None))
+        for frame, rows in views:
             if cancelled():
                 raise InterruptedError()
-            append_frame(frame, frame.image(image), rows, x0, y0)
+            upright = frame.image(image)
+            dividers = append_frame(frame, upright, rows, x0, y0)
+            if supplements is not None and len(views) == 1:
+                try:
+                    supplements.read(upright, frame, rows, engine, cancelled, dividers)
+                except InterruptedError:
+                    raise
+                except Exception:
+                    incomplete("水印干扰补查未完成，已保留首轮识别")
     return "\n".join(parts), spans

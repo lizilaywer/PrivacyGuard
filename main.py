@@ -46,7 +46,7 @@ from privacyguard.utils.literal_keywords import configured_keywords
 from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_close_for_workers
 from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的默认值来源
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
-from privacyguard.ui import watermark_review, wrap_review
+from privacyguard.ui import watermark_ocr, watermark_review, wrap_review
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
 from privacyguard.workers.ocr_worker import OCRWorker as _ModularOCRWorker
@@ -582,7 +582,7 @@ class OCRWorker(_ModularOCRWorker):
                  use_char_level_ocr: bool = False, seal_detection_enabled: bool = False,
                  custom_keyword_rules: list = None, signature_detection_enabled: bool = False,
                  rule_name_pairs: list = None, pdf_open_password: str = "", parent=None,
-                 pdf_bytes=None):
+                 pdf_bytes=None, *, deep_page=None):
         box_adjust_ratio = config.get("ocr.box_adjust_ratio", 0.0) if config else 0.0
         super().__init__(pdf_path, rules, use_enhance, custom_keywords, scan_scale, off_x, off_w,
                          use_char_level_ocr=use_char_level_ocr,
@@ -592,6 +592,7 @@ class OCRWorker(_ModularOCRWorker):
                          signature_detection_enabled=signature_detection_enabled,
                          rule_name_pairs=rule_name_pairs,
                          pdf_open_password=pdf_open_password,
+                         deep_page=deep_page,
                          pdf_bytes=pdf_bytes,
                          parent=parent)
 
@@ -2879,6 +2880,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.search_panel.hide()
         content_row.addWidget(self.search_panel, 0)
         self.setup_review()
+        self.review_panel.watermark_button.clicked.connect(
+            lambda: watermark_ocr.start(self, OCRWorker, DEFAULT_RULES))
 
         # v40.1.5：持久 PDF 显示区——content_row（单页 scroll / 页面视图容器互斥切换
         # 都在其内）与底部控制条同层；scroll.hide() 不再连坐隐藏底条
@@ -9001,6 +9004,7 @@ sudo dnf install antiword
         self.active_task_type = "scan"
 
         keyword_rules = build_targeted_keyword_rules(terms, replace_text)
+        watermark_ocr.remember(self, keyword_rules)
         # cp_bookmark: 若开启"支持搜索识别书签栏"，把识别词同步应用到书签标题
         # （与全文遮罩语义对称：页面正文遮罩 + 书签标题替换/删除）
         self._targeted_bookmark_request = (list(terms), replace_text)
@@ -9190,6 +9194,7 @@ sudo dnf install antiword
             self._ocr_processed_pages = set()
             self._scan_issues = {}
             # v37.4.0: 只使用 RapidOCR，移除 use_char_level_ocr 参数
+            watermark_ocr.remember(self)
             self.worker = OCRWorker(self.file_path, self.active_rules, self.use_enhance, self.custom_keywords,
                                     self.scan_level, self.offset_x, self.offset_w,
                                     seal_detection_enabled=seal_detection_enabled,
@@ -9315,7 +9320,7 @@ sudo dnf install antiword
             elif getattr(self, "doc", None) is not None and any(
                     entry.get("_pending") for entry in self.page_data.values()):
                 self._set_info_bar_message(wrap_review.status_text(self.page_data))
-            else:
+            elif not watermark_ocr.show_hint(self, finished_worker):
                 self._set_info_bar_message("✅ 扫描完成！")
 
         if hasattr(self, '_pending_error_msg') and self._pending_error_msg:

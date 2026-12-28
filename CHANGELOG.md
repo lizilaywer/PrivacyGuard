@@ -2,6 +2,12 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## 未发布 · Windows 抗水印识别测试版
+
+- 扫描和全文搜索时，按需补读受水印干扰的行。打开文件时不启动 OCR。
+- 在「脱敏复核」里点「本页抗水印补查」，可按设置或上次框选全文查找的词再次检查扫描图。点选补读项查看原图橙框，确认后才会遮罩。
+- 保留原图、原有识别结果和旧版便携包。深色水印或重叠笔画仍需人工复核。
+
 ## [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) - 2026-12-28 · 打开 PDF 先提示，确认后再去水印
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-v40.4.3-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.3/PrivacyGuard-40.4.3-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-3) · [回退到 v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)

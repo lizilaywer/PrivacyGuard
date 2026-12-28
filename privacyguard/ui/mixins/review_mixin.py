@@ -48,6 +48,8 @@ class ReviewMixin:
         self.reset_review()
 
     def reset_review(self):
+        self._watermark_terms = None
+        self._watermark_hint = ""
         self._word_review_undo = []
         self._word_review_redo = []
         self._word_review_store = None
@@ -64,6 +66,7 @@ class ReviewMixin:
 
     def invalidate_pdf_positions(self):
         """Drop all positions owned by a previous page layout, including hidden panels."""
+        self._watermark_hint = ""
         self._inspection_candidates = []
         self._inspection_fingerprint = None
         self._inspection_status = ""
@@ -136,6 +139,8 @@ class ReviewMixin:
             self.review_panel.direction_button.setText(
                 f"查看方向 · {uncertain} 页需核对" if uncertain else f"查看识别方向 · {len(directions)} 页")
         self.review_panel.inspect_button.setEnabled(not busy and self.doc is not None)
+        from privacyguard.ui.watermark_ocr import update_button
+        update_button(self, busy)
         rows = []
         if self.doc is not None:
             for page, entry in self.page_data.items():
@@ -175,6 +180,8 @@ class ReviewMixin:
         rows.extend(self._inspection_candidates)
         if self._inspection_status:
             status += "\n" + self._inspection_status
+        if self.doc is not None and getattr(self, "_watermark_hint", ""):
+            status += "\n" + self._watermark_hint
         if len(rows) > 5000:
             rows.sort(key=lambda r: (r["source"] != "_pending", not r.get("check_bounds")))
             status += f"\n本清单显示前 5000/{len(rows)} 项；其余可在页面复核。"
@@ -200,8 +207,9 @@ class ReviewMixin:
             if row.get("geometry"):
                 self._flash_search_hit(row.get("parts") or row["geometry"])
                 if self.review_dock.isVisible():
+                    key = (self.current_page, row["choice_key"]) if row.get("watermark") else None
                     self.review_panel.preview_parts(self.doc[self.current_page], row.get("parts") or [row["geometry"]],
-                                                    row.get("reading_turn", 0))
+                                                    row.get("reading_turn", 0), key=key)
             self._set_info_bar_message(f'已定位第 {self.current_page+1} 页，请核对选定位置。')
         elif self.word_doc is not None and "key" in row:
             from privacyguard.utils.word_preview_extra import locate_block
@@ -213,6 +221,11 @@ class ReviewMixin:
             return
         if row["source"] in ("status", "rule"):
             return
+        if row.get("watermark") and row["source"] == "_pending" and state == "confirmed":
+            if getattr(self.review_panel, "preview_key", None) != (row["page"], row["choice_key"]):
+                self.review_locate(row)
+                self._set_info_bar_message("请先看清原图橙框再确认。无法预览时，请在原页手工框选。")
+                return
         if row["source"] == "candidate":
             if not self._inspection_page_current(row):
                 return
