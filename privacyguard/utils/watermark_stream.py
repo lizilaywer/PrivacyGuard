@@ -38,6 +38,8 @@ class TextSite:
     end: int
     angled: bool
     replacement: bytes = b" "
+    # Only offsets. The operand itself may contain a name or ID.
+    operand: tuple = ()
 
 
 def _literal_end(s, pos):
@@ -141,7 +143,7 @@ def _angled(tokens, i):
     return bool((b or c) and (a or d))
 
 
-def text_sites(data):
+def text_sites(data, *, invoked=None):
     """Return reversible trials for isolated text operands, never a whole page.
 
     Preserve font, position, paths, images and graphics state. For a truly
@@ -154,7 +156,11 @@ def text_sites(data):
     inside = False
     for i, tok in enumerate(tokens):
         op = tok.value
-        if op == "q":
+        if op == "Do" and invoked is not None:
+            if not i or not tokens[i-1].value.startswith("/"):
+                raise UnsupportedStream
+            invoked.add(tokens[i-1].value[1:])
+        elif op == "q":
             stack.append(cm)
         elif op == "Q":
             if not stack:
@@ -196,7 +202,7 @@ def text_sites(data):
                     and tokens[i-2].value == "Tf"
                     and tokens[i+1].value == "ET" and tokens[i+2].value == "Q"):
                 start, end = tokens[i-13].start, tokens[i+2].end
-            result.append(TextSite(start, end, cm or tm))
+            result.append(TextSite(start, end, cm or tm, operand=(tokens[i-1].start, tokens[i-1].end)))
     if inside or stack:
         raise UnsupportedStream
     return result

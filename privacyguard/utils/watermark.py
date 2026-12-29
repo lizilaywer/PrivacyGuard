@@ -22,6 +22,7 @@ import zlib
 import fitz
 
 from .watermark_stream import parse_bt_et_segments, parse_qq_blocks
+from . import watermark_tiles
 
 __all__ = ["detect_watermark_spans", "parse_qq_blocks", "parse_bt_et_segments", "remove_watermark_from_stream"]
 
@@ -42,7 +43,9 @@ _LAWYER = re.compile(
 _FIELD = re.compile(
     r"银行|账号|帐号|账户|帐户|编号|合同|统一|代码|号码|卡号|单号|案号|文号|流水|金额|"
     r"交易|开户|身份|证件|税号|票号|日期|电话|手机|联系|证号|单据|收款|付款|签字|签名|"
-    r"姓名|客户|地址|公章|盖章|申请|经办|签发|工作单位|所属单位|用人单位"
+    r"姓名|客户|地址|公章|盖章|申请|经办|签发|工作单位|所属单位|用人单位|"
+    r"借据|借条|贷款|发票|订单|合计|收据|凭证|清单|账单|帐单|欠条|回单|"
+    r"保单|判决|信用卡|证据|营业执照|原告|被告|裁定|诉状|案件|收条|公证|银行卡"
 )
 _ORGANIZATION = re.compile(r"[\u3400-\u9fffA-Z]{2,28}(?:公司|律师事务所|法院|机构|单位)")
 _WORDS = frozenset((
@@ -60,6 +63,7 @@ class PageMarks:
     text_count: int = 0
     annotation_refs: tuple = ()
     text_proof: bytes = b""
+    uncertain: bool = False
 
     @property
     def count(self):
@@ -219,8 +223,8 @@ def _tiled(points, rect):
 def classify(lines, rect, *, manual=False, rotation=0):
     """Map exact line indices to a reason. Digits, color and font alone prove nothing."""
     found, repeats = {}, defaultdict(dict)
-    anchors, edges = defaultdict(set), []
     styles, ordinary = {}, set()
+    small_dark = defaultdict(list)
     for i, line in enumerate(lines):
         dx, dy = line["dir"]
         # Never confuse a 90° caption or slight page skew with a diagonal stamp.
@@ -252,7 +256,8 @@ def classify(lines, rect, *, manual=False, rotation=0):
         styles[i] = style
         if diagonal and size >= 16 and not field and _LAWYER.fullmatch(text):
             found[i] = "credential"
-            anchors[style].add(text)
+            if size < 19 and not light and "律师" not in text and "执业" not in text:
+                small_dark[style, text].append((i, (round(mid.x), round(mid.y))))
         elif label and not field and (
                 (diagonal and size >= 24 and distance <= 1/3 and (light or size >= 30))
                 or (horizontal and distance <= .22 and size >= 30 and
@@ -262,16 +267,19 @@ def classify(lines, rect, *, manual=False, rotation=0):
               and size >= min(rect.width, rect.height) * .075):
             # Ambiguous abbreviations require the manual cp40 action.
             found[i] = "label"
-        elif (diagonal and size >= 16 and re.search(r"[0-9]{6}", text) and
+        elif (diagonal and text.isdecimal() and len(text) >= 6 and
               (box.x0 <= 3 or box.y0 <= 3 or box.x1 >= rect.width-3 or box.y1 >= rect.height-3)):
-            edges.append((i, style, text))
+            # The text device already returns full strings at the page edge.
+            # An independent number is never authorized by a matching prefix.
+            continue
         elif diagonal and light and not field and (label or _ORGANIZATION.fullmatch(text)):
             repeats[style, text].setdefault((round(mid.x), round(mid.y)), []).append(i)
         else:
             ordinary.add(style)
-    for i, style, text in edges:
-        if any(key.startswith(text) or key.endswith(text) for key in anchors.get(style, ())):
-            found[i] = "credential"
+    for entries in small_dark.values():
+        if not _tiled({pos for _, pos in entries}, rect):
+            for i, _ in entries:
+                found.pop(i)
     for points in repeats.values():
         if _tiled(points, rect):
             for indices in points.values():
@@ -285,8 +293,12 @@ def classify(lines, rect, *, manual=False, rotation=0):
 def detect_watermark_spans(page, *, manual=True):
     """One entry per visible mark. Duplicate overprints are still verified at edit time."""
     lines = page_lines(page)
+    return _visible_marks(lines, classify(lines, page.rect, manual=manual, rotation=page.rotation))
+
+
+def _visible_marks(lines, targets):
     seen, result = set(), []
-    for i, kind in classify(lines, page.rect, manual=manual, rotation=page.rotation).items():
+    for i, kind in targets.items():
         line = lines[i]
         text = "".join(map(_span_text, line["spans"])).strip()
         key = tuple(round(v, 1) for v in line["bbox"]), text
@@ -324,11 +336,26 @@ def inspect_page(page, *, quick=False, manual=False):
     annotations = annotation_refs(page, quick=quick)
     if quick and (annotations or not _cheap_page(page)):
         return PageMarks(annotation_refs=annotations)
-    marks = detect_watermark_spans(page, manual=manual)
-    # Bind a confirmation to the exact text, location and evidence on the
-    # staged copy. Keep no extracted strings in the document-wide result.
-    proof = sha256(repr(marks).encode()).digest() if marks and not quick else b""
-    return PageMarks(len(marks), annotations, proof)
+    if quick:
+        return PageMarks(len(detect_watermark_spans(page, manual=manual)), annotations)
+    return plan_text(page, page_lines(page), annotations, manual=manual)[0]
+
+
+def plan_text(page, lines, annotations=(), *, manual=False):
+    """Bind approval to visible and off-sheet copies, including overprints."""
+    rect = page.rect
+    targets = classify(lines, rect, manual=manual, rotation=page.rotation)
+    count = len(_visible_marks(lines, targets))
+    extra, uncertain = watermark_tiles.extend(
+        lines, rect, targets, credential=_LAWYER, key=_key, span_text=_span_text,
+        visible=_visible_spans, light=_light)
+    targets.update(dict.fromkeys(extra, "extension"))
+    proof = b""
+    if targets:
+        evidence = [(targets[i], lines[i]["bbox"], watermark_tiles.appearance(lines[i], _span_text),
+                     tuple(s["origin"] for s in lines[i]["spans"])) for i in sorted(targets)]
+        proof = sha256(repr(evidence).encode()).digest()
+    return PageMarks(count, annotations, proof, uncertain), targets
 
 
 def remove_watermark_from_stream(doc, page):

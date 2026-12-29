@@ -10,14 +10,15 @@ Never edit an existing Contents or Form stream in place. Pages may share both,
 including resources reachable through a Form on another page. A deletion must
 account exactly for the selected lines while preserving other glyphs and graphics.
 """
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
+import marshal
 import re
 
 import fitz
 
-from .watermark import annotation_refs, classify, inspect_page, page_lines
+from .watermark import annotation_refs, page_lines, plan_text
 from .watermark_stream import UnsupportedStream, invoked_forms, text_sites
 
 _MAX_BYTES = 8 * 1024 * 1024
@@ -46,7 +47,9 @@ def fingerprint(page):
     for item in (page.rotation, tuple(page.rect), _graphics(page), tuple(page.annot_xrefs())):
         digest.update(repr(item).encode())
     for line in page_lines(page, detailed=True):
-        digest.update(repr(_line_key(line)).encode())
+        # A version-2 primitive tuple has no reference table or object IDs.
+        # Only encode our own data, never deserialize anything from the PDF.
+        digest.update(marshal.dumps(_line_key(line), 2))
     return digest.digest()
 
 
@@ -109,18 +112,81 @@ class _Stream:
     ref: int
     data: bytes
     sites: list
+    sources: tuple
 
-    def patch(self, doc, cut):
+    def replaced(self, doc, cut):
+        """Identify only replaced source streams, not shared, untouched backgrounds."""
+        removed = [s for s in self.sites if (self.ref, s) in cut]
+        if not removed:
+            return ()
+        if len(self.sources) == 1:
+            return self.sources
+        # page.read_contents() joins /Contents elements with a space. Prove
+        # the offsets before using them, including operands split across streams.
+        old, start, index = [], 0, 0
+        for ref in self.sources:
+            raw = doc.xref_stream(ref)
+            if not self.data.startswith(raw, start):
+                raise UnsupportedStream
+            end = start + len(raw)
+            while index < len(removed) and removed[index].end <= start:
+                index += 1
+            if index < len(removed) and removed[index].start < end:
+                old.append(ref)
+            start = end + 1
+        if start != len(self.data) + 1:
+            raise UnsupportedStream
+        return old
+
+    def patched(self, cut):
         pieces, offset = [], 0
         for site in self.sites:
             if (self.ref, site) in cut:
                 pieces.extend((self.data[offset:site.start], site.replacement))
                 offset = site.end
         pieces.append(self.data[offset:])
-        doc.update_stream(self.ref, b"".join(pieces))
+        return b"".join(pieces)
+
+    def patch(self, doc, cut):
+        doc.update_stream(self.ref, self.patched(cut))
 
 
-def _streams(doc, page):
+def _check_form_paths(doc, page, invoked, size):
+    """Exclude unused and optional subtrees on pages with credential stamps.
+
+    An unused Form or one on a disabled layer may contain a second copy.
+    Neither a bounding box check nor pruning dead xrefs can rule it out.
+    """
+    forms = page.get_xobjects()
+    if len(forms) > 96:
+        raise UnsupportedStream
+    children = defaultdict(list)
+    for ref, name, parent, *_ in forms:
+        children[parent].append((name, ref))
+    seen, queue = {0}, [(0, invoked)]
+    while queue:
+        parent, names = queue.pop()
+        for name, ref in children[parent]:
+            if name not in names:
+                raise UnsupportedStream
+            if ref in seen:
+                continue
+            seen.add(ref)
+            if doc.xref_get_key(ref, "OC")[0] != "null":
+                raise UnsupportedStream
+            data = doc.xref_stream(ref)
+            size += len(data)
+            if size > _MAX_BYTES:
+                raise UnsupportedStream
+            if ref in children or b"BDC" in data:
+                nested = set()
+                text_sites(data, invoked=nested)
+                queue.append((ref, nested))
+    if set(children) - seen:
+        raise UnsupportedStream
+
+
+def _streams(doc, page, *, credentials=False):
     forms = page.get_xobjects()
     if len(forms) > 96:
         raise UnsupportedStream
@@ -134,23 +200,32 @@ def _streams(doc, page):
             continue
         visited.add(ref)
         if ref and doc.xref_get_key(ref, "OC")[0] != "null":
+            if credentials:
+                raise UnsupportedStream
             continue
         data = doc.xref_stream(ref) if ref else page.read_contents()
         size += len(data)
         if size > _MAX_BYTES:
             raise UnsupportedStream
         children = [form for form in forms if form[2] == ref]
-        if children:
-            invoked = invoked_forms(data)
-            for form in children:
-                if form[1] in invoked:
-                    active.append(form)
-                    queue.append(form[0])
-        if not any(op in data for op in (b"TJ", b"Tj", b"'", b'"')):
-            continue
-        sites = text_sites(data)
+        shows = any(op in data for op in (b"TJ", b"Tj", b"'", b'"'))
+        if shows or (credentials and b"BDC" in data):
+            invoked = set()
+            sites = text_sites(data, invoked=invoked)
+        else:
+            sites = []
+            invoked = invoked_forms(data) if children else set()
+        for form in children:
+            if form[1] in invoked:
+                active.append(form)
+                queue.append(form[0])
+            elif credentials:
+                raise UnsupportedStream
         if sites:
-            pending[ref] = _Stream(ref, data, sites)
+            sources = (ref,) if ref else tuple(page.get_contents())
+            pending[ref] = _Stream(ref, data, sites, sources)
+    if credentials and len(active) != len(forms):
+        raise UnsupportedStream
     direct = pending.pop(0, None)
     if pending:
         refs = _fork_forms(doc, page, pending, active)
@@ -163,7 +238,7 @@ def _streams(doc, page):
     return list(pending.values())
 
 
-def _isolate(doc, page, streams, lines, targets, graphics):
+def _isolate(doc, page, streams, lines, targets, graphics, retired=None):
     """Try common tilted runs together, bisect mixed runs within a fixed budget.
 
     A matrix can equally belong to ordinary vertical text or a graph label.
@@ -189,7 +264,12 @@ def _isolate(doc, page, streams, lines, targets, graphics):
             stream.patch(doc, cut)
         current = tuple(map(_line_key, page_lines(page, detailed=True)))
         if current == expected:
-            return _graphics(page) == graphics
+            if _graphics(page) != graphics:
+                return False
+            if retired is not None:
+                for stream in streams:
+                    retired.update(stream.replaced(doc, cut))
+            return True
         delta = Counter(before)
         delta.subtract(current)
         if sum(delta[k] for k in allowed) <= len(before) - best:
@@ -209,27 +289,88 @@ def _isolate(doc, page, streams, lines, targets, graphics):
         [pair for pair in sites if not pair[1].angled])
 
 
-def remove_text_marks(doc, page, *, manual=False):
-    """All selected visible marks on this page or none. Native failures abort the transaction."""
-    if page.parent is not doc:
-        raise ValueError("页面与文档不符")
-    lines = page_lines(page, detailed=True)
-    targets = classify(lines, page.rect, manual=manual, rotation=page.rotation)
-    if not targets:
-        return 0
+def _tile_runs(data, sites, count):
+    groups = defaultdict(list)
+    for site in sites:
+        if site.angled and site.operand:
+            a, b = site.operand
+            groups[data[a:b]].append(site)
+    return [run for run in groups.values() if len(run) == count]
+
+
+def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
+    """Try one exact, repeated show operand on the page, leaving Forms alone.
+
+    A matching count is only a way to select a trial. Validate all glyphs,
+    including invisible OCR, off-sheet text and unrelated angled captions.
+    """
+    data = page.read_contents()
+    if len(data) > _MAX_BYTES or not _MAX_TRIALS:
+        raise UnsupportedStream
+    invoked = set()
+    sites = text_sites(data, invoked=invoked)
+    if len(sites) > 8192:
+        raise UnsupportedStream
+    runs = _tile_runs(data, sites, len(targets))
+    if len(runs) == 1:
+        _check_form_paths(doc, page, invoked, len(data))
+        stream = _Stream(0, data, runs[0], tuple(page.get_contents()))
+        cut = {(0, site) for site in stream.sites}
+        page.set_contents(_new_stream(doc, stream.patched(cut)))
+    elif extended and not runs and invoked and not any(s.angled for s in sites):
+        # A merge can wrap an entire stamped page in a Form. Keep the same
+        # one-stream requirement and prove the private graph before editing.
+        streams = _streams(doc, page, credentials=True)
+        candidates = [(s, run) for s in streams for run in _tile_runs(s.data, s.sites, len(targets))]
+        if (len(candidates) != 1 or _graphics(page) != graphics
+                or tuple(map(_line_key, page_lines(page, detailed=True))) != tuple(map(_line_key, lines))):
+            raise UnsupportedStream
+        stream, run = candidates[0]
+        cut = {(stream.ref, site) for site in run}
+        stream.patch(doc, cut)
+    else:
+        return False
+    expected = tuple(_line_key(line) for i, line in enumerate(lines) if i not in targets)
+    if (tuple(map(_line_key, page_lines(page, detailed=True))) != expected
+            or _graphics(page) != graphics):
+        return False
+    if retired is not None:
+        retired.update(stream.replaced(doc, cut))
+    return True
+
+
+def _apply_text(doc, page, lines, targets, retired=None):
+    credentials = "credential" in targets.values()
+    extended = "extension" in targets.values()
     graphics = _graphics(page)
     original = {k: doc.xref_get_key(page.xref, k)[1] for k in ("Contents", "Resources")}
     keep = False
     try:
-        streams = _streams(doc, page)
+        tiles = {i for i, kind in targets.items() if kind in ("credential", "extension")}
+        if len(tiles) >= 4:
+            if _remove_tiles(doc, page, lines, tiles, graphics, retired, extended=extended):
+                if len(tiles) == len(targets):
+                    keep = True
+                else:
+                    # A separate caption or label is still subject to the
+                    # normal isolation proof. Roll both edits back on failure.
+                    remaining = [i for i in range(len(lines)) if i not in tiles]
+                    rest = {n: targets[i] for n, i in enumerate(remaining) if i in targets}
+                    keep = _apply_text(doc, page, [lines[i] for i in remaining], rest)
+                return keep
+            if extended:
+                return False
+            if doc.xref_get_key(page.xref, "Contents")[1] != original["Contents"]:
+                doc.xref_set_key(page.xref, "Contents", original["Contents"])
+        streams = _streams(doc, page, credentials=credentials)
         if not streams:
             return 0
         # Check the private graph before trusting a deletion in it.
         if (_graphics(page) != graphics
                 or tuple(map(_line_key, page_lines(page, detailed=True))) != tuple(map(_line_key, lines))):
             return 0
-        keep = _isolate(doc, page, streams, lines, targets, graphics)
-        return len(targets) if keep else 0
+        keep = _isolate(doc, page, streams, lines, targets, graphics, retired if credentials else None)
+        return keep
     except UnsupportedStream:
         return 0
     finally:
@@ -237,6 +378,17 @@ def remove_text_marks(doc, page, *, manual=False):
             for key, value in original.items():
                 if doc.xref_get_key(page.xref, key)[1] != value:
                     doc.xref_set_key(page.xref, key, value)
+
+
+def remove_text_marks(doc, page, *, manual=False):
+    """All selected visible marks on this page or none. Native failures abort the transaction."""
+    if page.parent is not doc:
+        raise ValueError("页面与文档不符")
+    lines = page_lines(page, detailed=True)
+    marks, targets = plan_text(page, lines, manual=manual)
+    if marks.uncertain or not targets or not _apply_text(doc, page, lines, targets):
+        return 0
+    return marks.text_count
 
 
 def _remove_annotations(doc, page, refs):
@@ -267,13 +419,22 @@ def _remove_annotations(doc, page, refs):
     return True
 
 
-def remove_page_marks(doc, page, marks, *, manual=False):
+def remove_page_marks(doc, page, marks, *, manual=False, retired=None):
     """A mixed or unsupported page is reported, never silently marked complete."""
-    if page.parent is not doc or inspect_page(page, manual=manual) != marks:
+    if page.parent is not doc:
         raise ValueError("水印位置已变化")
+    lines = page_lines(page, detailed=True)
+    checked, targets = plan_text(page, lines, annotation_refs(page), manual=manual)
+    if checked != marks:
+        raise ValueError("水印位置已变化")
+    if marks.uncertain:
+        return 0
     count = 0
-    if marks.text_count and remove_text_marks(doc, page, manual=manual):
+    replaced = set() if retired is not None else None
+    if marks.text_count and _apply_text(doc, page, lines, targets, replaced):
         count += marks.text_count
+        if retired is not None:
+            retired.update(replaced)
     if marks.annotation_refs and _remove_annotations(doc, page, marks.annotation_refs):
         count += len(marks.annotation_refs)
     return count

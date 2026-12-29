@@ -19,6 +19,10 @@ from privacyguard.utils.scan_state import document_busy
 from privacyguard.utils.watermark import PROBE_BUDGET_MS, inspect_page, sample_pages
 
 
+class _RetainedCredential(Exception):
+    """A second reference kept a retired credential stream alive."""
+
+
 class _Session:
     """No result for one PDF may be offered or installed on another revision."""
 
@@ -138,20 +142,23 @@ def _scan(window, session, progress, manual):
         if not session.current(window):
             raise InterruptedError
         marks = inspect_page(session.doc[index], manual=manual)
-        if marks.count:
+        if marks.count or marks.uncertain:
             result[index] = marks
     session.verify(window)
     return result
 
 
 def _confirm(window, pages):
-    count = sum(m.count for m in pages.values())
+    ready = [m for m in pages.values() if not m.uncertain]
+    count = sum(m.count for m in ready)
+    skipped = ("部分页面的页外或隐藏文字无法安全分离，将保留这些页面。\n"
+               if len(ready) < len(pages) else "")
     signature = ("原文件可能有电子签名。编辑后的副本不能保留原签名效力。\n"
                  if window.doc.get_sigflags() > 0 else "")
     return QMessageBox.question(
         window, "确认去除水印",
-        f"在 {len(pages)} 页发现 {count} 处疑似水印。是否去除可分离的水印？\n\n"
-        f"{signature}只修改工作副本，可撤销。请复核正文后另存。",
+        f"在 {len(ready)} 页发现 {count} 处疑似水印。是否去除可分离的水印？\n\n"
+        f"{skipped}{signature}只修改工作副本，可撤销。请复核正文后另存。",
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
@@ -160,6 +167,7 @@ def _apply(window, session, pages, progress, manual):
     from privacyguard.utils.watermark_edit import fingerprint, remove_page_marks
 
     proofs, skipped = {}, []
+    retired = set()
     count = 0
     progress.advance("正在准备工作副本…", 300, force=True)
     session.verify(window)
@@ -168,8 +176,11 @@ def _apply(window, session, pages, progress, manual):
             progress.advance(f"核对第 {index+1} 页正文与水印", 310 + n * 450 // len(pages))
             if not session.current(window):
                 raise InterruptedError
+            if marks.uncertain:
+                skipped.append(index + 1)
+                continue
             page = edit.doc[index]
-            removed = remove_page_marks(edit.doc, page, marks, manual=manual)
+            removed = remove_page_marks(edit.doc, page, marks, manual=manual, retired=retired)
             if removed < marks.count:
                 skipped.append(index + 1)
             if not removed:
@@ -185,6 +196,11 @@ def _apply(window, session, pages, progress, manual):
             return None
 
         def verify(reopened):
+            # PageEdit prunes unreachable objects with garbage=1 (no xref
+            # renumbering). Even a non-displayed alias must not keep the old
+            # credential stream accessible in the serialized working copy.
+            if any(ref < reopened.xref_length() and reopened.xref_is_stream(ref) for ref in retired):
+                raise _RetainedCredential
             for n, (index, expected) in enumerate(proofs.items()):
                 progress.advance(f"重开核对第 {index + 1} 页", 780 + n * 210 // len(proofs))
                 if fingerprint(reopened[index]) != expected:
@@ -214,7 +230,7 @@ def _refresh(window, change):
     note = f"已从 {len(indices)} 页中去除 {count} 处水印，可撤销。请复核正文和遮罩后导出。"
     if skipped:
         where = "、".join(map(str, skipped[:6])) + (" 等" if len(skipped) > 6 else "")
-        note += f" 第 {where} 页仍有无法安全分离的水印。"
+        note = f"请复核第 {where} 页，仍可能有水印、页外或隐藏文字。{note}"
     if (getattr(window, "_draft_pdf_bytes_pending", False)
             or getattr(window, "_draft_unresolved", False)):
         note += " 本次草稿未保存，请及时另存。"
@@ -251,6 +267,11 @@ def remove(window, *, approved=False):
                     window, "未发现可处理的水印", "未识别到支持的文字水印或水印批注。\n"
                     "融入扫描图片、印章或复杂图形的水印无法直接分离，文档未修改。")
                 return
+            if all(m.uncertain for m in pages.values()):
+                progress.pause()
+                QMessageBox.warning(window, "未能去除",
+                                    "发现疑似证号的页外或隐藏文字，无法安全分离。文档未修改，请核对原件。")
+                return
             if not approved:
                 progress.pause()
                 if not _confirm(window, pages):
@@ -264,6 +285,9 @@ def remove(window, *, approved=False):
         return
     except ExportValidationError:
         QMessageBox.warning(window, "请重新打开文件", "原件已变化或无法访问，未应用去水印操作。")
+        return
+    except _RetainedCredential:
+        QMessageBox.warning(window, "未能去除", "共享内容仍引用原水印，可能残留姓名或证号。文档未修改。")
         return
     except Exception:
         QMessageBox.warning(window, "未能去除", "无法完整核对水印和正文，已保留原页面与遮罩。")

@@ -314,6 +314,50 @@ class OpenWatermarkTests(unittest.TestCase):
         w.undo()
         self.assertIn("DRAFT", w.doc[0].get_text())
 
+    def test_unanchored_off_sheet_credentials_are_reported_without_authorizing_deletion(self):
+        path = self.root / "isolated.pdf"
+        with fitz.open() as doc:
+            put(doc.new_page(), "示例" + "0"*17, y=-250, alpha=.15, size=21)
+            doc.save(path)
+        w = self.w
+        w._handle_dropped_files([str(path)])
+        self.assertIsNone(self.finish_probe())
+        w.btn_remove_watermark.click()
+        self.assertFalse(w._pdf_modified)
+        self.assertIn("页外", self.warning.call_args.args[2])
+        self.assertNotIn("示例", self.warning.call_args.args[2])
+        with fitz.open() as doc:
+            put(doc.new_page())
+            put(doc.new_page(), "示例" + "0"*17, y=-250, alpha=.15, size=21)
+            path = self.root / "partial.pdf"
+            doc.save(path)
+        w._handle_dropped_files([str(path)])
+        self.click(self.finish_probe().accept)
+        self.assertTrue(w._pdf_modified)
+        self.assertIn("第 2 页", w.info_bar_message)
+        self.assertIn("页外", w.info_bar_message)
+        self.assertTrue(inspect_page(w.doc[1]).uncertain)
+
+    def test_serialized_alias_of_old_overlay_aborts_before_undo_or_draft_change(self):
+        from tests.unit.test_watermark_tiles import fixture
+        path = self.root / "alias.pdf"
+        with fitz.open() as doc:
+            p, _ = fixture(doc)
+            doc.xref_set_key(p.xref, "ExtraCopy", f"{p.get_contents()[0]} 0 R")
+            doc.save(path)
+        w = self.w
+        w._handle_dropped_files([str(path)])
+        original = w.doc
+        before = len(w._undo_stack)
+        with patch.object(w._session_store, "save_draft") as draft:
+            self.click(self.finish_probe().accept)
+            draft.assert_not_called()
+        self.assertIn("仍引用", self.warning.call_args.args[2])
+        self.assertIs(original, w.doc)
+        self.assertFalse(w._pdf_modified)
+        self.assertEqual(len(w._undo_stack), before)
+        self.assertEqual(inspect_page(w.doc[0]).count, 15)
+
     def test_first_six_samples_stop_on_soft_budget_without_extra_pages(self):
         w = self.w
         self.open(pages=50, marked=(1,))
