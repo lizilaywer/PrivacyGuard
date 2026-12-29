@@ -1,0 +1,215 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
+"""Distinguish covered drawings from strokes that cross a protected edge.
+
+MuPDF can expand a stroke's bounds by ten line widths when deciding if it
+is covered. Switching to remove-on-touch for all masks would erase adjacent
+lines and table borders. Only allow that operation on an isolated set of
+entirely covered shapes. Where the distinction is unsafe, rebuild that page
+from the untouched visible pixels before any destructive edit.
+"""
+
+import math
+
+import fitz
+
+from .export_transaction import ExportValidationError
+
+
+def _overlap(box, masks):
+    x0, y0, x1, y1 = box
+    return any(m.x0 < x1 and m.x1 > x0 and m.y0 < y1 and m.y1 > y0 for m in masks)
+
+
+def incoming_areas(page):
+    """Honor transparent pending redactions, including outlying QuadPoints."""
+    for annot in page.annots(types=[fitz.PDF_ANNOT_REDACT]):
+        outer = fitz.Rect(annot.rect)
+        yield outer
+        points = annot.vertices or ()
+        if len(points) % 4:
+            raise ExportValidationError(f"第 {page.number + 1} 页的原有涂黑批注不完整，请核对原件。")
+        for start in range(0, len(points), 4):
+            xs, ys = zip(*points[start:start + 4])
+            if not all(math.isfinite(v) for v in (*xs, *ys)):
+                raise ExportValidationError(f"第 {page.number + 1} 页的原有涂黑批注位置异常，请核对原件。")
+            quad = fitz.Rect(min(xs), min(ys), max(xs), max(ys))
+            if not outer.contains(quad):
+                yield quad
+
+
+def _footprint(path):
+    box = fitz.Rect(path["rect"])
+    if "s" in path["type"]:
+        radius = max(0.25, path["width"] * 0.5)
+        box += (-radius, -radius, radius, radius)
+    return box
+
+
+def _touches(path, box, masks, paper):
+    if not _overlap(box, masks):
+        return False
+    items = path["items"]
+    # A uniform page background carries no drawing within a selected word.
+    if (path["type"] == "f" and len(items) == 1 and items[0][0] == "re"
+            and path.get("fill") and path.get("fill_opacity") == 1 and box.contains(paper)):
+        return False
+    if path["type"] != "s" or path.get("closePath") or not items:
+        return True
+    # A grid is often one compound path. Test individual ruled lines and
+    # hollow cell frames before concluding a mark cuts across the grid.
+    r = max(0.25, path["width"] * 0.5)
+    for item in items:
+        if item[0] == "l":
+            line = fitz.Rect(item[1], item[2]).normalize() + (-r, -r, r, r)
+            if _overlap(line, masks):
+                return True
+        elif item[0] == "re":
+            outside = fitz.Rect(item[1]) + (-r, -r, r, r)
+            inside = fitz.Rect(item[1]) + (r, r, -r, -r)
+            if any(outside.intersects(m) and not inside.contains(m) for m in masks):
+                return True
+        else:
+            return True
+    return False
+
+
+def _drawings(page, masks):
+    paths = []
+    for path in page.get_cdrawings(extended=True):
+        if path["type"] == "clip":
+            # A seal can itself be a clip applied to a solid color layer.
+            items = path["items"]
+            if (len(items) != 1 or items[0][0] != "re") and _overlap(path["scissor"], masks):
+                return None
+        elif path["type"] != "group":
+            paths.append(path)
+    return paths
+
+
+def graphics_mode(page, masks):
+    """Return a safe MuPDF graphics flag or None for single-page reconstruction."""
+    normal = fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED
+    if next(page.annots(types=[fitz.PDF_ANNOT_REDACT]), None) is not None:
+        # A previously requested redaction can have a separate visual overlay
+        # and its own graphics settings. Apply it together with our masks.
+        return None
+    if not masks:
+        return normal
+    doc = page.parent
+    # Hidden optional content is absent from get_cdrawings and can otherwise
+    # be made visible again after a reviewer changes the layer selection.
+    if doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0] != "null":
+        return None
+    paths = _drawings(page, masks)
+    if paths is None or sum(len(p["items"]) for p in paths) * len(masks) > 2_000_000:
+        return None
+    selected = set()
+    paper = page.rect
+    for path in paths:
+        box = _footprint(path)
+        if not _touches(path, box, masks, paper):
+            continue
+        if not any(m.contains(box) for m in masks):
+            return None
+        selected.add(path["seqno"])
+        if path["type"] == "fs":
+            selected.add(path["seqno"] + 1)
+    if not selected:
+        return normal
+    # Never rely on a form's clip to remove paths inside a reusable resource.
+    if page.get_xobjects():
+        return None
+    # Even a nearby, visually disjoint stroke could be removed on touch.
+    # Use the engine's conservative stroke bounds for this second check.
+    for seq, (kind, box) in enumerate(page.get_bboxlog()):
+        if kind in ("fill-path", "stroke-path") and seq not in selected and _overlap(box, masks):
+            return None
+    return fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED
+
+
+def rebuild_page(page, items, redaction):
+    """Replace only this export page's contents/resources, never shared streams."""
+    if page.first_widget is not None:
+        raise ExportValidationError(
+            f"第 {page.number + 1} 页的图形无法安全分离，表单值可能丢失。请先核对表单，再选择纯图导出。"
+        )
+    from .pdf_sanitize import render_for_raster
+
+    pix, scale = render_for_raster(page, 180)
+    redaction.paint_raster(page, pix, scale, items=items)
+    # Keep the page xref, media box and TOC destinations. Directly replace its
+    # references rather than editing a resource dictionary shared by other pages.
+    doc = page.parent
+    doc.xref_set_key(page.xref, "Contents", "null")
+    doc.xref_set_key(page.xref, "Resources", "<<>>")
+    page.insert_image(page.rect, pixmap=pix, keep_proportion=False)
+    links = page.get_links()
+    if links:
+        protected = [rect for rect, _, _ in items] + list(incoming_areas(page))
+        for link in links:
+            if any(link["from"].intersects(rect) for rect in protected):
+                page.delete_link(link)
+    redaction.issues[page.number + 1].add("为清除遮罩内的图形，本页已转为图片，不能选字，请核对版面")
+
+
+def release_inherited_resources(document, rebuilt):
+    """Prevent an ancestor /Pages from keeping discarded form streams alive.
+
+    First give every dependent leaf its original resource reference. A clean
+    non-incremental save can then prune unused entries per page. We must not
+    modify a shared resource dictionary or remove a form used on another page.
+    """
+    if not rebuilt:
+        return
+    mu = fitz.mupdf
+    pdf = mu.PdfDocument(document.this)
+    ancestors = {}
+    seen = set()
+    for index in rebuilt:
+        node = mu.pdf_lookup_page_obj(pdf, index)
+        while not mu.pdf_is_null(node := mu.pdf_dict_gets(node, "Parent")):
+            key = mu.pdf_to_num(node)
+            if not key:
+                raise ExportValidationError("页面资源无法安全分离，请改用纯图导出。")
+            if key in seen:
+                break
+            seen.add(key)
+            if not mu.pdf_is_null(mu.pdf_dict_gets(node, "Resources")):
+                ancestors[key] = node
+    if not ancestors:
+        return
+    for index in range(len(document)):
+        node = mu.pdf_lookup_page_obj(pdf, index)
+        if mu.pdf_is_null(mu.pdf_dict_gets(node, "Resources")):
+            inherited = mu.pdf_dict_gets_inheritable(node, "Resources")
+            if not mu.pdf_is_null(inherited):
+                mu.pdf_dict_puts(node, "Resources", inherited)
+    for node in ancestors.values():
+        mu.pdf_dict_dels(node, "Resources")
+
+
+def verify_vectors(page, masks, fill):
+    """On reopen, only our exact opaque fills may overlap the protected areas."""
+    pending = iter(masks)
+    expected = next(pending, None)
+    paper = page.rect * page.derotation_matrix
+    paths = _drawings(page, masks)
+    if paths is None:
+        raise ExportValidationError(f"第 {page.number + 1} 页遮罩内仍有复杂图形，请改用纯图导出。")
+    for path in paths:
+        box = _footprint(path)
+        if (expected is not None and path["type"] == "f" and len(path["items"]) == 1
+                and path["items"][0][0] == "re" and path.get("fill_opacity") == 1
+                and all(abs(a - b) < 0.01 for a, b in zip(box, expected))
+                and path["fill"] and len(path["fill"]) == len(fill)
+                and all(abs(a - b) < 0.001 for a, b in zip(path["fill"], fill))):
+            expected = next(pending, None)
+        elif _touches(path, box, masks, paper):
+            raise ExportValidationError(f"第 {page.number + 1} 页遮罩内仍有原图形，请改用纯图导出。")
+    if expected is not None:
+        raise ExportValidationError(f"第 {page.number + 1} 页无法核对遮罩图形，请改用纯图导出。")

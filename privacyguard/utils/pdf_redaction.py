@@ -18,6 +18,7 @@ from .helpers_pdf import compute_replace_text_fontsize
 from .pdf_hits import reading_turn, value
 from .pdf_structure import PDF_ENGINE_ERRORS
 from .pdf_text_integrity import glyphs, retained_glyphs, same_positions, remove_pdf_content
+from .pdf_vector_guard import graphics_mode, incoming_areas, rebuild_page, release_inherited_resources, verify_vectors
 
 
 class WarningPages(tuple):
@@ -134,29 +135,41 @@ class PdfRedaction:
             try:
                 if angle:
                     page.set_rotation(0)
+                # v37.3: annotations are not part of the printable page. Keep
+                # incoming redaction requests until their areas have been read.
+                for annot in list(page.annots()):
+                    if annot.type[0] != fitz.PDF_ANNOT_REDACT:
+                        page.delete_annot(annot)
+                areas = [area for area, _, _ in items]
+                graphics = graphics_mode(page, areas)
+                if (areas or graphics is None) and document.xref_get_key(page.xref, "Thumb")[0] != "null":
+                    document.xref_set_key(page.xref, "Thumb", "null")
+                if graphics is None:
+                    rebuild_page(page, items, self)
+                    for annot in list(page.annots()):
+                        page.delete_annot(annot)
+                    continue
                 # cp39 / cp65: remove source pixels and characters first. Draw
                 # all opaque fills before inserting any replacement labels.
-                if not remove_pdf_content(page, [area for area, _, _ in items]):
+                if not remove_pdf_content(page, areas, graphics=graphics):
                     raise ExportValidationError(f"第 {number} 页未能应用遮罩，未保存文件。")
                 for rect, _, _ in items:
                     page.draw_rect(rect, fill=self.fill, color=None, width=0, overlay=True)
                 self._vector_labels(page, items, number)
-                # v37.3: delete interactive annotations from the export copy.
-                for annot in list(page.annots()):
-                    page.delete_annot(annot)
             finally:
                 if angle:
                     page.set_rotation(angle)
+        release_inherited_resources(document, self.raster_digests)
 
-    def paint_raster(self, page, pix, scale):
+    def paint_raster(self, page, pix, scale, *, items=None):
         """Copy only opaque mask pixels from a blank page into the rendered RGB image.
 
         Original content, including fonts, clipped images and XML, never enters
         the new PDF. Work in device pixels, rounding each protected area out.
         """
-        items = list(self._areas(page, writing=True))
+        items = list(self._areas(page, writing=True)) if items is None else list(items)
         # An incoming unapplied redact annotation is also a request to hide.
-        items.extend((fitz.Rect(a.rect), "", 0) for a in page.annots(types=[fitz.PDF_ANNOT_REDACT]))
+        items.extend((rect, "", 0) for rect in incoming_areas(page))
         matrix = page.rotation_matrix * fitz.Matrix(scale, scale)
         color = tuple(round(255 * c) for c in self.fill)
         if not items:
@@ -198,16 +211,23 @@ class PdfRedaction:
     def check_page(self, page, areas):
         """Validate the reopened result, with no original strings in errors."""
         number = page.number + 1
-        if self.policy == "raster":
+        if self.policy == "raster" or page.number in self.raster_digests:
             images = page.get_images()
-            if len(images) != 1 or images[0][1] or page.get_fonts():
+            if (len(images) != 1 or images[0][1] or page.get_fonts() or page.get_xobjects()
+                    or page.get_cdrawings() or page.get_text().strip()):
                 raise ExportValidationError("纯图页面包含额外对象或缺少成品图。")
+            placements = page.get_image_info()
+            bounds = page.rect * page.derotation_matrix
+            transform = (bounds.width, 0, 0, bounds.height, 0, 0)
+            if len(placements) != 1 or any(abs(a - b) > 0.01 for a, b in zip(placements[0]["transform"], transform)):
+                raise ExportValidationError(f"第 {number} 页的成品图未覆盖完整页面。")
             pix = fitz.Pixmap(page.parent, images[0][0])
             if self.raster_digests.get(page.number) != hashlib.sha256(pix.samples_mv).digest():
                 raise ExportValidationError(f"第 {number} 页与已遮罩的图像不一致。")
             return
         if not areas:
             return
+        verify_vectors(page, [area for area, _ in self._areas(page)], self.fill)
         original = self.source[page.number]
         expected = retained_glyphs(glyphs(original), [r for r, _ in areas])
         if not same_positions(expected, glyphs(page), allow_extra=True):

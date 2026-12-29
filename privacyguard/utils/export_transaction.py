@@ -112,6 +112,8 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
     with AtomicExport(destination, source_path) as output:
         if progress:
             progress("正在写入临时文件…")
+        if redaction is not None:
+            save_kwargs = dict(save_kwargs, clean=True, garbage=max(2, save_kwargs.get("garbage", 0)))
         document.save(str(output.path), **save_kwargs)
         verified_identity = _file_identity(output.path)
         warning_pages = [] if confirm_text_warnings is not None else None

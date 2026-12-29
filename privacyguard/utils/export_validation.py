@@ -98,7 +98,7 @@ def verify_pdf_export(path, expected_document, page_data, save_kwargs, *, text_w
                     areas.append((area, replacement))
                 if redaction is not None:
                     redaction.check_page(page, areas)
-                if raster or not hits:
+                if raster or not hits or (redaction is not None and index in redaction.raster_digests):
                     checked += len(areas)
                     continue
                 characters = list(_chars(page))

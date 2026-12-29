@@ -16,6 +16,15 @@ from .pdf_structure import reachable_pdf_xrefs
 POLICIES = ("preserve", "sanitize", "raster")
 
 
+def render_for_raster(page, dpi):
+    """Keep the same size limits and original-pixel source in both raster paths."""
+    scale = dpi / 72
+    if not 72 <= dpi <= 240 or math.ceil(page.rect.width * scale) * math.ceil(page.rect.height * scale) > 24000000:
+        raise ExportValidationError("页面超出纯图导出像素上限，请先拆分或裁剪页面。")
+    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False, annots=False)
+    return pix, scale
+
+
 def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None, redaction=None):
     if policy not in POLICIES:
         raise ExportValidationError("未知的 PDF 导出方式。")
@@ -27,13 +36,9 @@ def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None, redact
             for page in doc:
                 if progress:
                     progress("正在生成纯图页面…", page.number + 1, len(doc))
-                scale = dpi / 72
-                if not 72 <= dpi <= 240 or math.ceil(page.rect.width * scale) * math.ceil(page.rect.height * scale) > 24000000:
-                    raise ExportValidationError("页面超出纯图导出像素上限，请先拆分或裁剪页面。")
                 # Do not import source objects into the output, even if the
                 # corresponding content is currently clipped or hidden.
-                pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB,
-                                      alpha=False, annots=False)
+                pix, scale = render_for_raster(page, dpi)
                 if redaction is not None:
                     redaction.paint_raster(page, pix, scale)
                 output = result.new_page(width=page.rect.width, height=page.rect.height)

@@ -143,12 +143,12 @@ def _corrected_triggers(page, areas):
         return list({tuple(t): t for t in triggers}.values()), protected
 
 
-def _redact(page, areas, *, text=True, pixels=True):
+def _redact(page, areas, *, text=True, pixels=True, graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED):
     for area in areas:
         page.add_redact_annot(area, fill=False, cross_out=False)
     return page.apply_redactions(
         images=fitz.PDF_REDACT_IMAGE_PIXELS if pixels else fitz.PDF_REDACT_IMAGE_NONE,
-        graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED if pixels else fitz.PDF_REDACT_LINE_ART_NONE,
+        graphics=graphics if pixels else fitz.PDF_REDACT_LINE_ART_NONE,
         text=fitz.PDF_REDACT_TEXT_REMOVE if text else fitz.PDF_REDACT_TEXT_NONE,
     )
 
@@ -174,7 +174,7 @@ def _probe(page, areas):
     return None
 
 
-def remove_pdf_content(page, areas):
+def remove_pdf_content(page, areas, *, graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED):
     """Every image is always pixel-redacted over the full requested area."""
     if not areas:
         if next(page.annots(types=[fitz.PDF_ANNOT_REDACT]), None) is not None:
@@ -185,5 +185,5 @@ def remove_pdf_content(page, areas):
     except (ValueError, TypeError, KeyError, *PDF_ENGINE_ERRORS):
         triggers = None
     if triggers:
-        return _redact(page, triggers, pixels=False) and _redact(page, areas, text=False)
-    return _redact(page, areas)
+        return _redact(page, triggers, pixels=False) and _redact(page, areas, text=False, graphics=graphics)
+    return _redact(page, areas, graphics=graphics)
