@@ -17,7 +17,7 @@ LABEL = "示例" + "0" * 17
 OPERAND = LABEL.encode("utf-16-be").hex().encode()
 
 
-def tiles(page, *, columns=False, displaced=False, missing=False):
+def tiles(page, *, columns=False, displaced=False, missing=False, label=LABEL, split=False):
     doc = page.parent
     page.insert_font(fontname="china-ss")
     resource = int(doc.xref_get_key(page.xref, "Resources")[1].split()[0])
@@ -30,9 +30,13 @@ def tiles(page, *, columns=False, displaced=False, missing=False):
     points = [(x, y) for y in ys for x in xs]
     if columns:
         points.sort()
+    show = b"<%s> Tj" % label.encode("utf-16-be").hex().encode()
+    if split:
+        show = b" ".join(b"<%s> Tj" % part.encode("utf-16-be").hex().encode()
+                         for part in (label[:2], label[2:-1], label[-1:]))
     for x, y in points[int(missing):]:
-        data.extend(b"q .70711 -.70711 .70711 .70711 %d %d cm BT /china-ss 30 Tf <%s> Tj ET Q\n"
-                    % (x, y, OPERAND))
+        data.extend(b"q .70711 -.70711 .70711 .70711 %d %d cm BT /china-ss 30 Tf %s ET Q\n"
+                    % (x, y, show))
     ref = doc.get_new_xref()
     doc.update_object(ref, "<<>>")
     doc.update_stream(ref, bytes(data) + b"Q\n")

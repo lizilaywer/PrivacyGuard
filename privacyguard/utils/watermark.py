@@ -226,6 +226,10 @@ def classify(lines, rect, *, manual=False, rotation=0):
     found, repeats = {}, defaultdict(dict)
     styles, ordinary = {}, set()
     small_dark = defaultdict(list)
+    patterns = defaultdict(list)
+    # An inserted page can be scaled to A4 or smaller. Only a proven
+    # full-sheet overlay may use the smaller, page-relative threshold.
+    overlay_min = max(7., min(14., min(rect.width, rect.height) * .012))
     for i, line in enumerate(lines):
         dx, dy = line["dir"]
         # Never confuse a 90° caption or slight page skew with a diagonal stamp.
@@ -235,10 +239,13 @@ def classify(lines, rect, *, manual=False, rotation=0):
         if not box.intersects(rect):
             continue
         spans = _visible_spans(line)
-        if not spans or min(s["size"] for s in spans) < 10:
+        if not spans:
             continue
+        smallest = min(s["size"] for s in spans)
         size = max(s["size"] for s in spans)
-        if not math.isfinite(size) or size < 14 or (not diagonal and size < 30):
+        small = smallest < 10 or size < 14
+        if (not math.isfinite(size) or (not diagonal and (small or size < 30))
+                or (small and (smallest < 6 or size < overlay_min))):
             continue
         text = _key("".join(map(_span_text, spans)))
         if not text or len(text) > 80 or "\ufffd" in text:
@@ -255,11 +262,21 @@ def classify(lines, rect, *, manual=False, rotation=0):
         if any(_stamp_ink(s, wide_label=wide) for s in spans):
             continue
         styles[i] = style
-        if diagonal and size >= 16 and not field and _LAWYER.fullmatch(text):
+        profile = None
+        if not small and diagonal and size >= 16 and not field and _LAWYER.fullmatch(text):
             found[i] = "credential"
             if size < 19 and not light and "律师" not in text and "执业" not in text:
                 small_dark[style, text].append((i, (round(mid.x), round(mid.y))))
-        elif label and not field and (
+            continue
+        if diagonal and light:
+            profile = watermark_tiles.candidate(text, spans, _FIELD)
+            if profile:
+                if small:
+                    profile = "background"
+                patterns[profile, style, text].append(i)
+        if small:
+            continue
+        if label and not field and (
                 (diagonal and size >= 24 and distance <= 1/3 and (light or size >= 30))
                 or (horizontal and distance <= .22 and size >= 30 and
                     all(s.get("alpha", 255) <= 135 for s in spans))):
@@ -275,7 +292,7 @@ def classify(lines, rect, *, manual=False, rotation=0):
             continue
         elif diagonal and light and not field and (label or _ORGANIZATION.fullmatch(text)):
             repeats[style, text].setdefault((round(mid.x), round(mid.y)), []).append(i)
-        else:
+        elif not profile:
             ordinary.add(style)
     for entries in small_dark.values():
         if not _tiled({pos for _, pos in entries}, rect):
@@ -286,6 +303,16 @@ def classify(lines, rect, *, manual=False, rotation=0):
             for indices in points.values():
                 for i in indices:
                     found.setdefault(i, "tiled")
+    if patterns:
+        proven = watermark_tiles.patterns(lines, rect, patterns, _span_text)
+        for (profile, style, text), indices in patterns.items():
+            if indices[0] in proven:
+                found.update(dict.fromkeys(indices, "pattern"))
+            elif (profile == "identity" and len(indices) == 1
+                  and watermark_tiles.central_identity(lines[indices[0]], rect, text)):
+                found[indices[0]] = "credential"
+            elif (style, text) not in repeats and not any(i in found for i in indices):
+                ordinary.add(style)
     # A matching label among ordinary captions of the same font, size, angle
     # and ink can be a table heading. Keep the whole ambiguous style intact.
     return {i: kind for i, kind in found.items() if styles[i] not in ordinary}
@@ -348,7 +375,7 @@ def plan_text(page, lines, annotations=(), *, manual=False):
     targets = classify(lines, rect, manual=manual, rotation=page.rotation)
     count = len(_visible_marks(lines, targets))
     extra, uncertain = watermark_tiles.extend(
-        lines, rect, targets, credential=_LAWYER, key=_key, span_text=_span_text,
+        lines, rect, targets, credential=_LAWYER, field=_FIELD, key=_key, span_text=_span_text,
         visible=_visible_spans, light=_light)
     targets.update(dict.fromkeys(extra, "extension"))
     proof = b""

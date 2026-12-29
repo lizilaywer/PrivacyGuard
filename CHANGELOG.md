@@ -2,6 +2,11 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## 未发布 · Windows 本地试用
+
+- 修正括号、全角数字、姓名和号码交换顺序等格式的斜排水印可能完全漏检的问题。打开后的提示和手动检查都能使用新规则。
+- 对于措辞不同、缩小后插入其他 PDF 或分几次绘制的水印，同时核对平铺位置、文字与绘制指令。隐藏副本、残片或无法安全分离的页面仍需复核。原件不变，可撤销。已印进底图的水印无法单独擦除。
+
 ## [v40.4.6](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6) - 2026-12-29 · 加快平铺水印去除，核对纸面外的姓名和证号
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-v40.4.6-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-40.4.6-macOS-arm64-portable.zip) · [操作示例](user-guides/用户使用手册.md#watermark) · [复验与限制](docs/current/RELEASE_AUDIT_20261229_V4046.md) · [回退到 v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)

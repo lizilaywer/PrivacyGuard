@@ -1,5 +1,9 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-29 · 多格式水印 Windows 试用
+
+在 v40.4.6 基础上增加姓名证号格式、跨页边平铺和拆分绘制检查。详见[试用复验记录](WATERMARK_PATTERNS_20261229.md)。正式下载仍是 v40.4.6。
+
 ## 2026-12-29 · v40.4.6 平铺水印与页外文字
 
 - [操作对照](../../user-guides/用户使用手册.md#watermark) · [复验与限制](RELEASE_AUDIT_20261229_V4046.md) · [版本附件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6) · [回退](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)

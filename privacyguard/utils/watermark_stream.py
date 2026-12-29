@@ -40,6 +40,7 @@ class TextSite:
     replacement: bytes = b" "
     # Only offsets. The operand itself may contain a name or ID.
     operand: tuple = ()
+    block: int = -1
 
 
 def _literal_end(s, pos):
@@ -154,6 +155,7 @@ def text_sites(data, *, invoked=None):
     result, stack = [], []
     cm = tm = False
     inside = False
+    block = -1
     for i, tok in enumerate(tokens):
         op = tok.value
         if op == "Do" and invoked is not None:
@@ -170,6 +172,7 @@ def text_sites(data, *, invoked=None):
             if inside:
                 raise UnsupportedStream
             inside, tm = True, False
+            block = tok.start
         elif op == "ET":
             if not inside:
                 raise UnsupportedStream
@@ -190,7 +193,7 @@ def text_sites(data, *, invoked=None):
             if op == '"' and (i < 3 or not all(_NUMBER.fullmatch(t.value) for t in tokens[i-3:i-1])):
                 raise UnsupportedStream
             # Retain the line advance and any word/character spacing.
-            result.append(TextSite(tokens[i-1].start, tokens[i-1].end, cm or tm, b"()"))
+            result.append(TextSite(tokens[i-1].start, tokens[i-1].end, cm or tm, b"()", block=block))
         elif op in ("Tj", "TJ"):
             operand = "()" if op == "Tj" else "[]"
             if not inside or not i or tokens[i-1].value != operand:
@@ -202,7 +205,8 @@ def text_sites(data, *, invoked=None):
                     and tokens[i-2].value == "Tf"
                     and tokens[i+1].value == "ET" and tokens[i+2].value == "Q"):
                 start, end = tokens[i-13].start, tokens[i+2].end
-            result.append(TextSite(start, end, cm or tm, operand=(tokens[i-1].start, tokens[i-1].end)))
+            result.append(TextSite(start, end, cm or tm, operand=(tokens[i-1].start, tokens[i-1].end),
+                                   block=block))
     if inside or stack:
         raise UnsupportedStream
     return result

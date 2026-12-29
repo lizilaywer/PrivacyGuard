@@ -4,7 +4,7 @@
 # 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
-"""Prove a credential tile pattern using the unbounded text device.
+"""Prove a repeated text overlay using the unbounded text device.
 
 A visible hit alone never grants access to other text outside the crop box.
 Keep all text local to one page. Return indices and an uncertainty flag only.
@@ -14,8 +14,57 @@ import math
 import re
 
 _NUMBER = re.compile(r"[0-9]{8,20}")
-_TITLE = re.compile(r"^(?:(?:律师执业|律师|执业)证(?:书)?号:?|律师(?=[0-9]))")
+_ROLE = re.compile(r"(?:律师执业|律师|执业)证(?:书)?号|律师")
+_SEPARATORS = str.maketrans("", "", "()[]{}【】〔〕「」《》〈〉:|·•/._-—–‐‑−\u200b\ufeff")
+_PERSON = re.compile(r"[\u3400-\u9fff]{2,6}")
+_RECORD = re.compile(r"年度|日期|年月|表格|栏位|小计|合计|总计|签章|签收|印章|签署|预算|科目|余额|数量")
 _MAX_TILES = 512
+PROTECTED_RUNS = frozenset(("credential", "pattern"))
+
+
+def identity(text, field=None):
+    """Parse a normalized *hint* in either order. Never use it to equate two PDF operands."""
+    if not 10 <= len(text) <= 80:
+        return None
+    simple = _ROLE.sub("", text.translate(_SEPARATORS))
+    number = _NUMBER.search(simple)
+    if not number or (number.start() and number.end() != len(simple)):
+        return None
+    if len(number[0]) < 15 and "律师" not in text and "执业" not in text:
+        return None
+    name = simple[:number.start()] or simple[number.end():]
+    if not _PERSON.fullmatch(name):
+        return None
+    if field is not None and (field.search(name) or _RECORD.search(name)):
+        return None
+    return name, number[0]
+
+
+def candidate(text, spans, field):
+    """Return a profile only for diagonal, light text already checked for ink."""
+    if identity(text, field):
+        return "identity"
+    # Unknown wording needs independent evidence across the paper margins.
+    # Exclude opaque headers, field names, isolated numbers and date labels.
+    compact = text.translate(_SEPARATORS)
+    if (len(compact) >= 4 and all(s.get("alpha", 255) <= 96 for s in spans)
+            and not field.search(compact) and not _RECORD.search(compact)
+            and not re.search(r"[0-9][年月日]", text)
+            and sum(c.isalpha() for c in text) >= 2):
+        return "background"
+    return None
+
+
+def central_identity(line, rect, text):
+    """No grid: require a large, pale, central credential with a specific format."""
+    name, number = identity(text)
+    if not ((len(name) <= 4 and len(number) == 17) or "律师" in text or "执业" in text):
+        return False
+    x0, y0, x1, y1 = line["bbox"]
+    return (all(s["size"] >= 24 and s.get("alpha", 255) <= 96 for s in line["spans"])
+            and max(x1-x0, y1-y0) >= min(rect.width, rect.height) * .48
+            and abs((x0+x1)/2 - rect.width/2) <= rect.width * .22
+            and abs((y0+y1)/2 - rect.height/2) <= rect.height * .22)
 
 
 def _regular(points, *, allow_margin=False):
@@ -55,7 +104,47 @@ def appearance(line, span_text):
          s.get("char_flags")) for s in line["spans"]))
 
 
-def extend(lines, rect, targets, *, credential, key, span_text, visible, light):
+def patterns(lines, rect, groups, span_text):
+    """Require a visible grid first. For unfamiliar phrases also prove overscan.
+
+    Do not reinterpret a table of repeated slanted captions as a watermark.
+    One additional pass over the page suffices for *all* candidate styles.
+    """
+    results, backgrounds = set(), {}
+    for (profile, _style, _text), indices in groups.items():
+        if not 4 <= len(indices) <= _MAX_TILES:
+            continue
+        points = [lines[i]["spans"][0]["origin"] for i in indices]
+        xs, ys = zip(*points)
+        if (max(xs) - min(xs) <= rect.width * .18 or max(ys) - min(ys) <= rect.height * .18
+                or not _regular(points)):
+            continue
+        signature = appearance(lines[indices[0]], span_text)
+        if any(appearance(lines[i], span_text) != signature for i in indices):
+            continue
+        if profile == "identity":
+            results.update(indices)
+        else:
+            backgrounds[signature] = indices, []
+    if backgrounds:
+        for line in lines:
+            if min(map(abs, line["dir"])) < .34:
+                continue
+            entry = backgrounds.get(appearance(line, span_text))
+            if entry is not None:
+                entry[1].append(line["spans"][0]["origin"])
+        for indices, points in backgrounds.values():
+            if len(points) < 12 or len(points) <= len(indices) or not _regular(points, allow_margin=True):
+                continue
+            xs, ys = zip(*points)
+            edges = (min(xs) < rect.x0, max(xs) > rect.x1, min(ys) < rect.y0, max(ys) > rect.y1)
+            if (sum(edges) >= 3 and max(xs) - min(xs) >= rect.width
+                    and max(ys) - min(ys) >= rect.height):
+                results.update(indices)
+    return results
+
+
+def extend(lines, rect, targets, *, credential, field, key, span_text, visible, light):
     """Allow a complete rectangular grid with an independently visible subgrid.
 
     If another copy cannot be attributed, do not let the old bisection path
@@ -63,21 +152,21 @@ def extend(lines, rect, targets, *, credential, key, span_text, visible, light):
     """
     anchors = defaultdict(list)
     for i, reason in targets.items():
-        if reason == "credential":
+        if reason in PROTECTED_RUNS:
             anchors[key("".join(map(span_text, lines[i]["spans"])))].append(i)
     peers = defaultdict(list)
     if len(anchors) > _MAX_TILES:
         return set(), True
-    numbers = {match[0] for text in anchors for match in _NUMBER.finditer(text)}
+    numbers = {match[0] for text in anchors for match in _NUMBER.finditer(text.translate(_SEPARATORS))}
     names = set()
     for text, indices in anchors.items():
         # An opaque caption may repeat the same ID as a pale stamp. Text
         # equality alone does not authorize removal of both.
         if len({all(light(s) for s in lines[i]["spans"]) for i in indices}) > 1:
             return set(), True
-        name = _NUMBER.sub("", _TITLE.sub("", text)).strip("-_·/").removesuffix("律师")
-        if len(name) >= 2:
-            names.add(name)
+        parts = identity(text)
+        if parts:
+            names.add(parts[0])
     # Fragments only veto a cut. Never infer an extra target from a prefix.
     fragments = {part for n in numbers for k in range(6, len(n))
                  for part in (n[:k], n[-k:])}
@@ -96,9 +185,15 @@ def extend(lines, rect, targets, *, credential, key, span_text, visible, light):
             if on_page:
                 return set(), True
             peers[text].append(i)
-        elif (not on_page and (text in names or text in fragments or credential.fullmatch(text)
-                               or any(m[0] in numbers for m in _NUMBER.finditer(text)))):
-            return set(), True
+        elif not on_page:
+            compact = text.translate(_SEPARATORS)
+            # An orphaned part may still contain both name and a truncated
+            # number. Ignore punctuation only to block, never to approve it.
+            leftover = _ROLE.sub("", compact) if names else compact
+            if (leftover.strip("0123456789") in names or leftover in fragments
+                    or credential.fullmatch(text) or identity(text, field)
+                    or any(m[0] in numbers for m in _NUMBER.finditer(compact))):
+                return set(), True
 
     extra = set()
     for text, outside in peers.items():

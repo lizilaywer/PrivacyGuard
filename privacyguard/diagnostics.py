@@ -467,13 +467,14 @@ def _verify_watermark_open(window, root):
         origin = fitz.Point(128, 421)
         page.insert_text(origin, "DRAFT", fontsize=54, color=(.7, .7, .7),
                          morph=(origin, fitz.Matrix(45)))
-        page = doc.new_page()
-        page.insert_text((42, 55), "KEEP GRID BODY")
-        for y in (-100, 200, 500, 800):
-            for x in (-280, 20, 320, 620):
-                point = fitz.Point(x, y)
-                page.insert_text(point, "示例" + "0" * 17, fontsize=18, fontname="china-s",
-                                 fill_opacity=.2, morph=(point, fitz.Matrix(45)))
+        for label in ("示例" + "0" * 17, "示例（" + "0" * 17 + "）"):
+            page = doc.new_page()
+            page.insert_text((42, 55), "KEEP GRID BODY")
+            for y in (-100, 200, 500, 800):
+                for x in (-280, 20, 320, 620):
+                    point = fitz.Point(x, y)
+                    page.insert_text(point, label, fontsize=18, fontname="china-s",
+                                     fill_opacity=.2, morph=(point, fitz.Matrix(45)))
         doc.save(source, deflate=True)
     before = source.read_bytes()
 
@@ -504,14 +505,14 @@ def _verify_watermark_open(window, root):
         probe = getattr(window, "_watermark_probe", None)
         if (not probe or not probe.banner or not probe.banner.isVisible()
                 or window._pdf_modified or "DRAFT" not in window.doc[0].get_text()
-                or not has_tiles(window.doc[1])):
+                or not all(has_tiles(window.doc[n]) for n in (1, 2))):
             raise AssertionError("Missing read-only watermark prompt")
         probe.banner.accept.click()
         if (ask.called or not window._pdf_modified or "DRAFT" in window.doc[0].get_text()
-                or len(page_lines(window.doc[1])) != 1):
+                or any(len(page_lines(window.doc[n])) != 1 for n in (1, 2))):
             raise AssertionError("Watermark confirmation failed")
         window.undo()
-        if "DRAFT" not in window.doc[0].get_text() or not has_tiles(window.doc[1]):
+        if "DRAFT" not in window.doc[0].get_text() or not all(has_tiles(window.doc[n]) for n in (1, 2)):
             raise AssertionError("Watermark undo failed")
         window.redo()
         with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")),
@@ -521,7 +522,8 @@ def _verify_watermark_open(window, root):
         with fitz.open(output) as result:
             body = result[0].get_text()
             if ("DRAFT" in body or "KEEP" not in body or "COLUMN" not in body
-                    or len(page_lines(result[1])) != 1 or "KEEP GRID BODY" not in result[1].get_text()
+                    or any(len(page_lines(result[n])) != 1 or "KEEP GRID BODY" not in result[n].get_text()
+                           for n in (1, 2))
                     or result.is_repaired or source.read_bytes() != before):
                 raise AssertionError("Watermark export changed other content")
 

@@ -338,6 +338,36 @@ class OpenWatermarkTests(unittest.TestCase):
         self.assertIn("页外", w.info_bar_message)
         self.assertTrue(inspect_page(w.doc[1]).uncertain)
 
+    def test_mixed_templates_and_split_operands_reopen_as_one_undoable_edit(self):
+        from privacyguard.utils.watermark_edit import fingerprint
+        from tests.unit.test_watermark_tiles import fixture
+        from tests.unit.test_watermark_patterns import WRAPPED, CUSTOM, NUMBER
+
+        path = self.root / "patterns.pdf"
+        expected = []
+        with fitz.open() as doc:
+            for turn, label in enumerate((WRAPPED, CUSTOM, "示例" + NUMBER)):
+                _, proof = fixture(doc, label=label, split=not turn, rotation=90 * turn)
+                expected.append(proof)
+            doc.save(path)
+        before = path.read_bytes()
+        w = self.w
+        w._handle_dropped_files([str(path)])
+        banner = self.finish_probe()
+        self.assertNotIn(NUMBER, banner.message.text())
+        self.click(banner.accept)
+        self.warning.assert_not_called()
+        self.assertTrue(w._pdf_modified)
+        for action in (None, w.undo, w.redo):
+            if action:
+                action()
+            with fitz.open(stream=w.doc.tobytes()) as copy:
+                if action == w.undo:
+                    self.assertEqual([inspect_page(p).count for p in copy], [15, 15, 15])
+                else:
+                    self.assertEqual([fingerprint(p) for p in copy], expected)
+        self.assertEqual(before, path.read_bytes())
+
     def test_serialized_alias_of_old_overlay_aborts_before_undo_or_draft_change(self):
         from tests.unit.test_watermark_tiles import fixture
         path = self.root / "alias.pdf"

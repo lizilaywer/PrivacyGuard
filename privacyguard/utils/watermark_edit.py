@@ -13,6 +13,7 @@ account exactly for the selected lines while preserving other glyphs and graphic
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from hashlib import sha256
+from itertools import groupby
 import marshal
 import re
 
@@ -20,6 +21,7 @@ import fitz
 
 from .watermark import annotation_refs, page_lines, plan_text
 from .watermark_stream import UnsupportedStream, invoked_forms, text_sites
+from .watermark_tiles import PROTECTED_RUNS
 
 _MAX_BYTES = 8 * 1024 * 1024
 _MAX_TRIALS = 24
@@ -290,12 +292,26 @@ def _isolate(doc, page, streams, lines, targets, graphics, retired=None):
 
 
 def _tile_runs(data, sites, count):
-    groups = defaultdict(list)
-    for site in sites:
-        if site.angled and site.operand:
-            a, b = site.operand
-            groups[data[a:b]].append(site)
-    return [run for run in groups.values() if len(run) == count]
+    """One show or one repeated, identical sequence per BT…ET.
+
+    A writer may set the name, brackets and digits in different fonts.
+    Never gather individual parts just because their frequencies agree.
+    The resulting trial must still match the approved glyphs exactly.
+    """
+    groups, individual = defaultdict(list), defaultdict(list)
+    for _, block in groupby(sites, key=lambda s: s.block):
+        run = list(block)
+        for s in run:
+            if s.angled and s.operand:
+                individual[data[slice(*s.operand)]].append(s)
+        if all(site.angled and site.operand for site in run):
+            signature = tuple(data[slice(*site.operand)] for site in run)
+            groups[signature].append(run)
+    # A different writer may position the whole sheet in one BT with
+    # multiple Tm operators. Preserve the original one-operand path there.
+    sequences = [[site for block in blocks for site in block]
+                 for signature, blocks in groups.items() if len(signature) > 1 and len(blocks) == count]
+    return sequences or [run for run in individual.values() if len(run) == count]
 
 
 def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
@@ -340,13 +356,13 @@ def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
 
 
 def _apply_text(doc, page, lines, targets, retired=None):
-    credentials = "credential" in targets.values()
-    extended = "extension" in targets.values()
+    credentials = not PROTECTED_RUNS.isdisjoint(targets.values())
+    extended = "extension" in targets.values() or "pattern" in targets.values()
     graphics = _graphics(page)
     original = {k: doc.xref_get_key(page.xref, k)[1] for k in ("Contents", "Resources")}
     keep = False
     try:
-        tiles = {i for i, kind in targets.items() if kind in ("credential", "extension")}
+        tiles = {i for i, kind in targets.items() if kind in PROTECTED_RUNS or kind == "extension"}
         if len(tiles) >= 4:
             if _remove_tiles(doc, page, lines, tiles, graphics, retired, extended=extended):
                 if len(tiles) == len(targets):
