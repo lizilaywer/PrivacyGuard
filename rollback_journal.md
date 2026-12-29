@@ -1,5 +1,10 @@
 # Rollback Journal - Word Batch Replace Iteration
 
+## 2026-12-29 · v40.4.5 签字、手印与印章
+
+- 上版 [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) 对应 `e057eae`。保留双端附件及同名摘要。试用 `ab626ce` 未包含发布前的两项交叠修正。详见[识别与导出复验](docs/current/RELEASE_AUDIT_20261229_V4045.md)。
+- 保留原件及已核对的成品。关闭程序，另行解压 v40.4.4，从原件开始。旧版不识别新增的待确认建议，也可能在黑框下保留绘图线条。敏感签章请逐页补框并优先纯图导出。
+
 ## 2026-12-28 · v40.4.4 抗水印补查和复核
 
 - 备份为 [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) 两端原包与校验文件，源代码 `79bba30`。试用分支 `3f6e30c` 单独保留。参见[补查、跨行、恢复和导出验证](docs/current/RELEASE_AUDIT_20261228_V4044.md)。

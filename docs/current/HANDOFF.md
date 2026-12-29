@@ -1,5 +1,11 @@
 # 交接现场
 
+## 2026-12-29 · v40.4.5 签字、印章和导出
+
+- 发布分支 `codex/release-40-4-5` 从试用 `ab626ce` 继续。以 [v40.4.5 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) 对应源码、两个 ZIP 和两个校验文件为准。远端 main 仅快进，本机旧 main 保持独立。勿分发 Ink-Test。
+- 先读[复验记录](RELEASE_AUDIT_20261229_V4045.md)。图形与相交文字独立复核。签字栏笔迹和淡章建议须对照原图确认。倾斜图片和不易拆分的绘图仅重建受影响页。旧版遮罩可能留下底层矢量笔画，敏感件从原件重新核对。
+- 双端 [CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 和[官网](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-5)按[检查表](RELEASE_CHECKLIST.md)复查。回退包为 [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)，独立解压。以下为历史记录。
+
 ## 2026-12-29 · 印章与手写 Windows 本地试用
 
 - 分支 `codex/ink-safety` 基于正式 v40.4.4 的 `e057eae`。依次为矢量处理 `e84d71f`、原图复核 `27378ef`、保护签字栏标点 `5d4907d`。请用完整分支，勿拼接中间版本。没有推送或发布。

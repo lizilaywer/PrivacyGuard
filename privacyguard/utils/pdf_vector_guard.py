@@ -91,6 +91,25 @@ def _drawings(page, masks):
     return paths
 
 
+def _oblique_image_touched(page, masks):
+    """Avoid blanking adjacent pixels in a rotated or sheared image.
+
+    MuPDF erases the bounding rectangle of a mask mapped back into image
+    space. Only axis-aligned transforms (including reflections and quarter
+    turns) keep that rectangle exact. The unit image maps to PDF points,
+    so tolerate only 0.0001 pt of off-axis drift across the *whole* image.
+    """
+    remaining = 2_000_000
+    for image in page.get_image_info():
+        a, b, c, d, _, _ = image["transform"]
+        if max(abs(b), abs(c)) <= 0.0001 or max(abs(a), abs(d)) <= 0.0001:
+            continue
+        remaining -= len(masks)
+        if remaining < 0 or _overlap(image["bbox"], masks):
+            return True
+    return False
+
+
 def graphics_mode(page, masks):
     """Return a safe MuPDF graphics flag or None for single-page reconstruction."""
     normal = fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED
@@ -104,6 +123,8 @@ def graphics_mode(page, masks):
     # Hidden optional content is absent from get_cdrawings and can otherwise
     # be made visible again after a reviewer changes the layer selection.
     if doc.xref_get_key(doc.pdf_catalog(), "OCProperties")[0] != "null":
+        return None
+    if _oblique_image_touched(page, masks):
         return None
     paths = _drawings(page, masks)
     if paths is None or sum(len(p["items"]) for p in paths) * len(masks) > 2_000_000:

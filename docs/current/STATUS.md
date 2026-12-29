@@ -1,5 +1,10 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-29 · v40.4.5 签字与淡章复核、绘图和倾斜图片导出
+
+- [操作示例](../../user-guides/用户使用手册.md#ink) · [测试与限制](RELEASE_AUDIT_20261229_V4045.md) · [双端构建](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) · [下载及摘要](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) · [回退](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)
+- 单击看原图，确认后才遮住建议区域。护住相交图形之间的文字和空白，转图前提示受影响的页面。灰黑手印及模糊签字仍需人工检查。Windows 本机 1,301 项，1,298 通过，3 跳过。
+
 ## 2026-12-29 · 印章和签名本机试用，正式版仍为 v40.4.4
 
 - 本地应用提交 `5d4907d`。原有检测和手工标记保留，新建议看原图后确认。交叉图形无法可靠分离时，导出提示个别页转为图片。原图层与测试结果见[试用复验](INK_SAFETY_20261229.md)。

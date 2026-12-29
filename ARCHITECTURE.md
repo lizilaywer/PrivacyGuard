@@ -5,8 +5,8 @@
 > [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-架构基线为 v40.4.4，2026-12-28 核对。
-`main.py` 9,989 行，`privacyguard/` 141 个 Python 文件，共 30,779 行。
+架构基线为 v40.4.5，2026-12-29 核对。
+`main.py` 9,994 行，`privacyguard/` 146 个 Python 文件，共 31,767 行。
 
 ---
 
@@ -16,7 +16,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（9,989 行，v40.4.4）      │
+│  main.py — MainWindow 协调器（9,994 行，v40.4.5）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（141 文件 / 30,779 行）             │
+│  privacyguard/ — 共享模块包（141 文件 / 31,767 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -59,7 +59,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ### 2.1 表现层 — `main.py`
 
-`main.py` 顶层有五个类（v40.4.4）：
+`main.py` 顶层有五个类（v40.4.5）：
 
 | 类 | 职责 |
 |---|---|
@@ -101,7 +101,7 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 | `SettingsLayoutMixin` | 767 | SettingsDialog | 设置对话框布局密度与响应式 |
 | `TemplateActionsMixin` | 110 | WordReplaceRulesDialog | 规则模板导入/导出 |
 
-行数以 v40.4.4 的 Python 源码为准。
+行数以 v40.4.5 的 Python 源码为准。
 
 ### 2.3 共享模块层 — `privacyguard/`
 
@@ -122,7 +122,7 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 
 ## 3. 模块清单
 
-基于 v40.4.4 的印章与手写试用新增以下模块。未改变 OCR 引擎、打开流程或版本源。
+v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打开流程或版本源。
 
 | 模块 | 职责 |
 |---|---|
@@ -192,7 +192,7 @@ Word 预览桥已移入 `ui/word_bridge.py`，不再反向导入主程序。独�
 | `wrap_review.py` | 核对当前任务的完整跨行词组、页内容及原件版本。仅提交实际预览的组，共用一个撤销步骤 |
 | `watermark_review.py`、`panels/watermark_prompt.py`、`dialogs/watermark_progress.py` | 首屏完成后由 Qt 定时器分次抽查，顶部询问。确认后检查全文、允许取消，成功后共用一次撤销。详见[水印复验](docs/current/RELEASE_AUDIT_20261228_V4043.md) |
 | `direction_review.py` / `dialogs/direction_review_dialog.py` | 只渲染当前预览。用户明确选定旋转后才通过 `PageEdit` 改动工作副本，批量操作只采用方向明确的整页建议 |
-| `dialogs/`（as of v40.4.4，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
+| `dialogs/`（as of v40.4.5，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`、`WatermarkPrompt`（独立 QWidget，信号解耦） |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |
@@ -337,7 +337,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 106 个 test_*.py，1,252 项（as of v40.4.4），参与 discover
+├── unit/          # 106 个 test_*.py，1,301 项（as of v40.4.5），参与 discover
 ├── integration/   # 3 文件，桌面集成 33 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```
@@ -367,7 +367,7 @@ tests/
 
 ---
 
-## 9. v40.4.4 的边界
+## 9. v40.4.5 的边界
 
 - 水印抽查受页数、内容流、嵌套图层与耗时限制。复杂或已融入扫描底图的内容可能保留。去水印不代表完成脱敏。
 - 默认保留版式时，文档属性或裁边外内容仍可能存在，交付前核对隐藏信息。清理模式只处理支持的部件。
@@ -390,6 +390,7 @@ tests/
 | v40.3.7 | 2026-12 | 跨平台手势、扫描清理、许可署名强化（版本号不变） |
 | v40.4.0 | 2026-12 | 跨行复核、遮罩并集、页面编辑事务、预览映射、线程与成品验证 |
 | v40.4.1 | 2026-12 | 扫描件短行补查、跨行预览确认、便携包清理与扫描页自检 |
+| v40.4.5 | 2026-12 | 签字、印章、手印复核，倾斜图片和绘图导出检查 |
 | v40.4.4 | 2026-12 | 抗水印补查、待确认项更新与导出复验 |
 | v40.4.3 | 2026-12 | 首屏后抽查水印、用户确认、工作副本逐页复验及撤销 |
 | v40.4.2 | 2026-12 | 分方向处理扫描图片、原图定位、斜行及不齐行尾复核、手动转正和导出检查 |

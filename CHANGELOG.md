@@ -2,11 +2,14 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
-## 本地试用 · 手写、印章及导出保护（未发布）
+## [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) - 2026-12-29 · 签字与淡章复核，清除遮罩下的绘图线条
 
-- PDF 扫描增加淡红章和签字栏笔迹建议。单击待确认项看原图，检查笔画两端后再确认。图像增强先保留原图结果。
-- 章内文字和印章可以分别排除。遇到检测异常，提示未检查完的页并保留原有遮罩。
-- 导出后检查底层矢量线条。遇到无法安全分离的交叉图形时，提示核对转成图片的页面。复杂表单、图层和隐藏信息仍须逐项检查。
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.5/PrivacyGuard-v40.4.5-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.5/PrivacyGuard-40.4.5-macOS-arm64-portable.zip) · [操作示例](user-guides/用户使用手册.md#ink) · [复验与限制](docs/current/RELEASE_AUDIT_20261229_V4045.md) · [回退到 v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)
+
+- **识别**　勾选相应 PDF 规则后，补查淡红圆章和签字栏笔迹。橙框只用于核对，确认后才遮。图像增强优先保留原图结果，仍使用现有 OCR 和模型。
+- **复核**　印章、手印和相交的关键词可分别检查。修复多个框被交集内的字词连成大框的问题，保留跨行替换。检测异常会标明未完成的页。
+- **导出**　修复保留版式或清理隐藏信息时，遮罩下可能仍有原始绘图路径的问题。遇到交叉线条、倾斜图片等无法安全分离的内容，会提示仅将受影响页转成图片。转图后该页不能选字。涉及表单时先核对内容。
+- **注意**　旧版导出的敏感矢量签章建议从原件重新处理。灰黑手印、半枚章、模糊签字仍可能遗漏。请人工检查红色图标和邻字，导出后重开复核。
 
 ## [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) - 2026-12-28 · 扫描件抗水印补查与原图确认
 

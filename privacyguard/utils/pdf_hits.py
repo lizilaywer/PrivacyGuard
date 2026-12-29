@@ -213,8 +213,9 @@ def _resolve_groups(manual, auto):
     groups.extend(("ocr", group) for group in sorted(
         reversed(hit_groups(auto)), key=len, reverse=True))
     graphics = {i for i, (_, g) in enumerate(groups) if is_mark(g[0])}
-    labelled = {i for i, (_, g) in enumerate(groups)
-                if any(value(h, "replace_text") for h in g)} if graphics else set()
+    plain = {i for i, (_, g) in enumerate(groups)
+             if len(g) == 1 and not value(g[0], "replace_text")} if graphics else set()
+    covered = set()
     parents = list(range(len(groups)))
 
     def root(i):
@@ -229,12 +230,19 @@ def _resolve_groups(manual, auto):
     for i, box in sorted(boxes, key=lambda pair: pair[1].top()):
         active = [(j, other) for j, other in active if other.bottom() > box.top()]
         for j, other in active:
-            # Never grow a signature into a surrounding rectangle on account
-            # of an offset handprint. A seal covering several words cannot
-            # join them into one giant replacement or move their labels.
+            # Even containment is not a group edge: a word inside two
+            # offset marks would indirectly join them and fill the corners.
+            # Hide redundant single boxes only at output, preserving all
+            # the source decisions and any later multi-part text matches.
             if i in graphics or j in graphics:
-                if i in labelled or j in labelled or not (box.contains(other) or other.contains(box)):
-                    continue
+                if i != j and i in plain and j in plain:
+                    if box.getCoords() == other.getCoords():
+                        covered.add(max(i, j))
+                    elif box.contains(other):
+                        covered.add(j)
+                    elif other.contains(box):
+                        covered.add(i)
+                continue
             if i != j and _overlap(box, other):
                 a, b = root(i), root(j)
                 parents[max(a, b)] = min(a, b)
@@ -247,7 +255,8 @@ def _resolve_groups(manual, auto):
     for i, component in reversed(components.items()):
         kind, chosen = groups[i]
         if len(component) == 1:
-            visible[kind].extend(chosen)
+            if i not in covered:
+                visible[kind].extend(chosen)
             continue
         labels = [next((value(h, "replace_text") for h in group
                         if value(h, "replace_text")), "") for group in component]

@@ -7,18 +7,18 @@ This file is the primary development guide for Codex and other coding agents wor
 ## Project Overview
 
 **Project**: PrivacyGuard 脱敏卫士  
-**Current Version**: v40.4.4
+**Current Version**: v40.4.5
 **Last Updated**: 2026-12-29
 
-2026-12-29 本地试用分支 `codex/ink-safety` 基于 v40.4.4，应用提交 `5d4907d`。先读[印章与签字复验](docs/current/INK_SAFETY_20261229.md)。仅供本机试用。正式版本与标签不变。图形和字词在复核时独立，补读建议须看原图后确认。验证导出时同时核查绘图路径、邻字、像素和原件。该试用树有 146 个包内 Python 文件、31,737 行，`main.py` 为 9,994 行。Windows 全量 1,296 项，1,293 通过，3 跳过。下文的 v40.4.4 数字为正式标签基线。
+开发前先读[印章、签字与导出复验](docs/current/RELEASE_AUDIT_20261229_V4045.md)。图形和字词独立复核，淡章与笔迹建议须看原图确认。验证导出时同时核查绘图路径、邻字、像素和原件。
 
 开发前阅读[交接现场](docs/current/HANDOFF.md)和[抗水印复验](docs/current/RELEASE_AUDIT_20261228_V4044.md)。首屏后限量抽查，不在打开时启动 OCR。手动检查与确认后的处理均须核对正文、图形和工作副本，保留撤销及原件保护。
 
-回退用正式标签 [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)。Precision-Test、Orientation-Test、Watermark-Preview、OCR-Watermark-Test 为历史试用包，勿替代正式发布附件。
+回退用正式标签 [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)。Precision-Test、Orientation-Test、Watermark-Preview、OCR-Watermark-Test、Ink-Test 为历史试用包，勿替代正式发布附件。
 
 开发前先读 [整改与复验记录](docs/current/REMEDIATION_RESULTS_20261226.md)，原始问题见 [独立审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
-**Status**: v40.4.4，两个便携包及校验文件使用同一标签。补读只在 OCR 时执行，新增位置原图确认后生效，恢复排除项须重新确认。跨行姓名、关键词和手机号按一次命中分段复核，保留原来的单行入口。扫描块按阅读方向定位并映回原页，仅明确确认才旋转工作副本。PDF 编辑后校验再切换，工作台用单一线程处理 PyMuPDF 调用。Word 预览和导出按 XML 位置对应。RapidOCR 3.9.2 和既有模型保持不变，字符候选仍默认关闭。回退版本保留 v40.3.7，Windows 独立标签 `v40.3.7-windows`，v40.2.3 Windows 包仍不可分发。GPL-3.0-only、署名、NOTICE 和分阶段协作流程保持不变。
+**Status**: v40.4.5，签字与淡章核对原图后再确认，导出清除遮罩下的绘图路径并复验。两个便携包及校验文件使用同一标签。补读只在 OCR 时执行，新增位置原图确认后生效，恢复排除项须重新确认。跨行姓名、关键词和手机号按一次命中分段复核，保留原来的单行入口。扫描块按阅读方向定位并映回原页，仅明确确认才旋转工作副本。PDF 编辑后校验再切换，工作台用单一线程处理 PyMuPDF 调用。Word 预览和导出按 XML 位置对应。RapidOCR 3.9.2 和既有模型保持不变，字符候选仍默认关闭。回退版本保留 v40.3.7，Windows 独立标签 `v40.3.7-windows`，v40.2.3 Windows 包仍不可分发。GPL-3.0-only、署名、NOTICE 和分阶段协作流程保持不变。
 
 PrivacyGuard is a Python + PyQt6 desktop application for intelligent redaction of PDF and Word documents.
 
@@ -85,7 +85,7 @@ Then route by task type, on demand:
 - Improvement backlog (pending decisions) → `docs/current/IMPROVEMENT_PLAN_20261212.md`
 - Release/version sync → `CHANGELOG.md` (top entries), `version.txt`
 - PDF watermark probe, removal, safety and verification → `docs/current/RELEASE_AUDIT_20261228_V4043.md`
-- Graphic masks, handwriting, PDF object validation and Windows local trial → `docs/current/INK_SAFETY_20261229.md`
+- Graphic masks, handwriting, PDF object validation and release checks → `docs/current/RELEASE_AUDIT_20261229_V4045.md`
 - Rollback/recovery → `rollback_journal.md`, `ROLLBACK_GUIDE.md`
 - UI refactor track → `docs/current/V38_UI_REFACTOR_PLAN.md`
 - main.py decomposition → `docs/current/MAIN_PY_REFACTOR_PLAN.md`
@@ -121,11 +121,11 @@ Then route by task type, on demand:
 ### Main architecture
 
 v37.8.11 重构后（2026-08-01），main.py 从 16,702 行降至 9,271 行（-44%）；
-v40.x 新功能接入后回升至 9,989 行（as of v40.4.4，仍为 UI 构建/协调逻辑）。
+v40.x 新功能接入后回升至 9,994 行（as of v40.4.5，仍为 UI 构建/协调逻辑）。
 当前架构分层：
 
 ```
-main.py (9,989 行；as of v40.4.4)
+main.py (9,994 行；as of v40.4.5)
 ├── SimpleConfig — 运行时配置（模块级，含 _CONFIG_BACKFILL_KEYS）
 ├── MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin,
 │              CropMixin, ExtractMixin, BookmarkMixin, PdfNavigationMixin, QMainWindow)
@@ -134,7 +134,7 @@ main.py (9,989 行；as of v40.4.4)
 │   └── OCR 编排 / 撤销重做 / 会话草稿 / 复核 / 提取截去 / 书签 — 运行时状态管理
 └── OCRWorker / WordWorker / _RegionOCRWorker — Worker 薄包装
 
-privacyguard/（141 个 Python 文件 / 30,779 行，as of v40.4.4）
+privacyguard/（146 个 Python 文件 / 31,767 行，as of v40.4.5）
 ├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 纯函数按域拆 6 模块
 ├── utils/pdf_{hits,workspace,owner,page_edit}.py — 复核组、快照、PyMuPDF 访问、编辑副本
 ├── utils/pdf_{bounds,redaction,text_integrity}.py — 裁边、遮罩写出、原文及邻字校验
@@ -147,12 +147,15 @@ privacyguard/（141 个 Python 文件 / 30,779 行，as of v40.4.4）
 ├── utils/pdf_{inventory,sanitize,structure,regions,navigation}.py — 清点/净化/结构/区域
 ├── utils/word_parts.py / word_crypto.py — Word XML 覆盖 / 加密文档解密
 ├── utils/{review_decisions,text_candidates,guarded_regex,html_sanitize}.py — 复核/候选/安全
+├── ocr/{ink_candidates,mark_review,enhanced_read}.py — 淡章和签字建议、原图优先补查
+├── utils/pdf_vector_guard.py — 相交图形、倾斜图片及逐页成品核验
+├── ink_diagnostics.py — 签字复核和绘图导出自检
 ├── ocr/{watermark_read,watermark_candidates,watermark_verify,search_watermark}.py — 限量补读与原图核对
 ├── ui/watermark_ocr.py / utils/watermark_proposals.py — 单页事务、候选去重和更新
 ├── ui/watermark_review.py — 水印提示、全文检查与工作副本核对
 ├── ui/wrap_review.py — 只确认完整展示的关键词，分组撤销
 ├── ui/direction_review.py — 逐页预览和经过确认的旋转
-├── ui/dialogs/ — 16 个 Dialog 模块（as of v40.4.4）（Settings/TraceClean/WordRules/ImageList/PasswordOpen/
+├── ui/dialogs/ — 16 个 Dialog 模块（as of v40.4.5）（Settings/TraceClean/WordRules/ImageList/PasswordOpen/
 │                 ManualRegion/Encrypt/Feedback/Donate/PdfExportOptions/PdfExportProgress/
 │                 BatchFilePlan/WordCoverage/WrapReview/DirectionReview/WatermarkProgress）
 ├── ui/widgets.py — SinglePageCanvas / PdfPreviewScrollArea / _ScreenColorPickerOverlay
@@ -166,7 +169,7 @@ privacyguard/session_store.py — 会话草稿（崩溃恢复）
 privacyguard/report.py — 脱敏报告纯函数
 privacyguard/diagnostics.py — 离线自检
 
-assets/js/word_preview_interactive.js — Word 预览交互脚本（357 行，as of v40.4.4）
+assets/js/word_preview_interactive.js — Word 预览交互脚本（357 行，as of v40.4.5）
 assets/icons/ — SVG 图标（undo/redo/search/bookmark/lock/page_rotate/page_insert/
                page_extract/page_crop/fit_page/reset.svg 等）
 ```
@@ -261,9 +264,9 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 
 ## Main Files
 
-- 试用分支 `privacyguard/ocr/{ink_candidates,mark_review,enhanced_read}.py` 提供签字与淡章候选和原图优先补读。`privacyguard/utils/pdf_vector_guard.py` 处理相交图形及保存后复查。`privacyguard/ink_diagnostics.py` 负责打包时的虚构样例复测。
+- `privacyguard/ocr/{ink_candidates,mark_review,enhanced_read}.py` 提供签字与淡章候选和原图优先补读。`privacyguard/utils/pdf_vector_guard.py` 处理相交图形及保存后复查。`privacyguard/ink_diagnostics.py` 负责打包时的虚构样例复测。
 
-- `main.py` - active application runtime (9,989 lines as of v40.4.4, MainWindow + thin wrappers)
+- `main.py` - active application runtime (9,994 lines as of v40.4.5, MainWindow + thin wrappers)
 - `theme.py` - UI theme definitions
 - `version.txt` - single version source
 - `config.json.template` - repo config template (runtime `config.json` is git-ignored)
@@ -277,7 +280,7 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 - `privacyguard/ui/wrap_review.py` - scanned keyword preview selection, page validation and confirmation
 - `privacyguard/ocr/scan_orientation.py` / `direction_retry.py` - group lines by reading direction, bound retries and project to the original PDF
 - `privacyguard/ui/direction_review.py` / `dialogs/direction_review_dialog.py` - display only the current preview, apply explicit rotations through PageEdit
-- `privacyguard/ui/dialogs/` - 16 Dialog modules as of v40.4.4 (Settings/TraceClean/WordRules/ImageList/
+- `privacyguard/ui/dialogs/` - 16 Dialog modules as of v40.4.5 (Settings/TraceClean/WordRules/ImageList/
   PasswordOpen/ManualRegion/Encrypt/Feedback/Donate/PdfExportOptions/PdfExportProgress/
   BatchFilePlan/WordCoverage/WrapReview/DirectionReview/WatermarkProgress)
 - `privacyguard/ui/widgets.py` - SinglePageCanvas / PdfPreviewScrollArea / _ScreenColorPickerOverlay
@@ -296,11 +299,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-Windows `venv_win` 复测（2026-12-28，as of v40.4.4）共 1,252 项，1,249 通过，3 跳过
+Windows `venv_win` 复测（2026-12-29，as of v40.4.5）共 1,301 项，1,298 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
 `tests/unit/test_pdf_navigation.py` 和 `tests/unit/test_watermark.py` 分别通过子进程运行 33 项导航和 14 项水印桌面集成测试，
-在上述 1,252 项中各按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
+在上述 1,301 项中各按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -323,7 +326,7 @@ Windows `venv_win` 复测（2026-12-28，as of v40.4.4）共 1,252 项，1,249 �
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前回归基线 1,252（as of v40.4.4，2026-12-28 实测；
+新测试文件自动纳入，清单永不漂移）；当前回归基线 1,301（as of v40.4.5，2026-12-29 实测；
 含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash

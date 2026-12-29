@@ -88,6 +88,36 @@ class IndependentGraphics(TestCase):
         combined = effective_entry(dict(ocr=[self.print], manual=[ink]))
         self.assertFalse(any(h["rect"].contains(58, 2) for row in combined.values() for h in row))
 
+    def test_word_in_two_offset_marks_cannot_bridge_their_corners(self):
+        stamp = dict(self.print, rect=QRectF(0, 0, 40, 40))
+        word = dict(self.word, rect=QRectF(24, 22, 15, 10), replace_text="")
+        pen = QRectF(20, 6, 42, 39)
+        proposal = grouped_parts([pen], "", "pen", rule="手写签名", origin="ink",
+                                 status="suggested", action="scan", rule_id="pen", kind="quick")
+        for order in permutations([stamp, word, proposal[0]]):
+            entry = dict(ocr=[], manual=[])
+            apply_scan_groups(entry, deduplicate_rects(dedup_page_rects(list(order))))
+            row = next(r for r in pdf_review_rows(0, entry) if r.get("ink"))
+            self.assertTrue(decide_pdf_group(entry, row, "confirmed", "fp"))
+            for current in (entry, restore_page_data(snapshot_page_data({0: entry}))[0]):
+                self.assertEqual(len(list(pdf_review_rows(0, current))), 3)
+                boxes = [h["rect"] for layer in effective_entry(current).values() for h in layer]
+                self.assertCountEqual(boxes, [stamp["rect"], pen])
+                self.assertFalse(any(r.contains(58, 2) or r.contains(5, 43) for r in boxes))
+
+    def test_two_wrapped_words_under_seal_keep_labels_even_with_unlabelled_hits(self):
+        marks = [dict(self.seal, rect=QRectF(0, 0, 90, 90))]
+        words = []
+        for y, text in [(10, "甲"), (42, "乙")]:
+            words.extend(grouped_parts([QRectF(10, y, 42, 12), QRectF(5, y+16, 30, 12)],
+                                       text, "word-" + text, rule="自定义关键词"))
+        plain = [dict(self.word, rect=QRectF(12, y, 12, 10), replace_text="")
+                 for y in (11, 43)]
+        for hits in (marks + plain + words, words + plain + marks):
+            visible = effective_entry(dict(ocr=hits, manual=[]))["ocr"]
+            self.assertCountEqual([(h["replace_text"], h["rect"]) for h in visible],
+                                  [(h["replace_text"], h["rect"]) for h in marks + words])
+
     def test_proposals_restore_to_review_only_even_when_overlapping(self):
         for origin in ("ink", "enhance"):
             entry = dict(ocr=[], manual=[])

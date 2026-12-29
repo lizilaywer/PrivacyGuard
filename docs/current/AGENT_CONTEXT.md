@@ -1,5 +1,10 @@
 # Agent Context — 背景与历史（从 AGENTS.md 外移）
 
+## v40.4.5 · 印章、签字和图形保护（2026-12-29）
+
+- `mark_review` 和 `ink_candidates` 给出原图候选，复用原图复核和手工框。手印与文字分开保存，`pdf_hits` 只在有效输出范围去重。签字栏与印刷标点的边界优先用原生文字坐标。
+- `pdf_vector_guard` 在导出前判断图形、倾斜图片和遮罩相交情况。转图会改变可选文字和表单，注意原件与临时文件验证。详见[复验](RELEASE_AUDIT_20261229_V4045.md)。
+
 ## v40.4.4 · 扫描件抗水印识别（2026-12-28）
 
 - 仅 OCR 时走 `watermark_read`，按页预算尝试新行。搜索只定位。候选由 `watermark_candidates` 与 `watermark_verify` 核对原图和邻接关系，`watermark_proposals` 去重。同关键词单词令牌、同动作的待确认项随替换更新。

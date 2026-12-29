@@ -45,6 +45,16 @@ def streams(doc):
             yield doc.xref_stream(i)
 
 
+def image_at(page, matrix):
+    """Use an actual PDF placement matrix, distinct from the page rotation."""
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 200, 100), False)
+    pix.set_rect(pix.irect, (14, 151, 227))
+    page.insert_image((0, 0, 200, 100), pixmap=pix)
+    resource = page.get_images()[0][7]
+    page.parent.update_stream(page.get_contents()[0], f"q {matrix} cm /{resource} Do Q".encode("ascii"))
+    page.insert_text((277, 38), "KEEP")
+
+
 class TestVectorGuard(unittest.TestCase):
     def save(self, source, policy, path, label="", *, password=False, accept=True):
         data = masks(source[0], label)
@@ -63,6 +73,60 @@ class TestVectorGuard(unittest.TestCase):
                 if out is not work:
                     out.close()
         return job
+
+    def test_tilted_image_retains_pixels_around_masks(self):
+        with TemporaryDirectory() as tmp:
+            for angle, policy in product(range(0, 360, 90), ("preserve", "sanitize", "raster")):
+                with self.subTest(angle=angle, policy=policy), fitz.open() as src:
+                    path = Path(tmp) / f"tilted-{angle}-{policy}.pdf"
+                    p = src.new_page(width=380, height=290)
+                    image_at(p, "160 120 -60 80 65 45")
+                    scale = fitz.Matrix(2.5, 2.5)
+                    # Rebuilt pages are rendered before /Rotate is restored.
+                    # Match the renderer's orientation for font antialiasing.
+                    if policy == "raster":
+                        p.set_rotation(angle)
+                    reference = p.get_pixmap(matrix=scale)
+                    p.set_rotation(angle)
+                    job = self.save(src, policy, path)
+                    self.assertIn(0, job.raster_digests)
+                    if policy != "raster":
+                        self.assertIn("转为图片", job.report())
+                    with fitz.open(path) as saved:
+                        output = saved[0]
+                        self.assertEqual(output.rotation, 0 if policy == "raster" else angle)
+                        if policy != "raster":
+                            output.set_rotation(0)
+                        result = output.get_pixmap(matrix=scale)
+                        for rect, _ in job._areas(p):
+                            box = (rect * p.rotation_matrix if policy == "raster" else rect) * scale
+                            self.assertEqual(result.pixel(*map(int, (box.tl + box.br) / 2)), (0, 0, 0))
+                            # Ignore antialiasing only at the requested boundary.
+                            edge = (box + (-1, -1, 1, 1)).irect
+                            reference.set_rect(edge, (0, 0, 0))
+                            result.set_rect(edge, (0, 0, 0))
+                        self.assertTrue(reference.samples == result.samples)
+
+    def test_axis_aligned_or_unrelated_images_keep_text(self):
+        matrices = ("200 0 0 100 15 95", "0 200 -100 0 165 45", "-200 0 0 -100 215 195",
+                    "0 -200 100 0 65 245", "200 0.00001 0 100 15 95", "32 24 -12 16 300 55")
+        with TemporaryDirectory() as tmp:
+            for matrix in matrices:
+                with self.subTest(matrix=matrix), fitz.open() as src:
+                    image_at(src.new_page(width=380, height=290), matrix)
+                    path = Path(tmp) / f"straight-{matrices.index(matrix)}.pdf"
+                    job = self.save(src, "preserve", path)
+                    self.assertFalse(job.raster_digests)
+                    with fitz.open(path) as saved:
+                        self.assertIn("KEEP", saved[0].get_text())
+
+    def test_tilted_image_obeys_raster_pixel_limit(self):
+        with fitz.open() as src:
+            p = src.new_page(width=2400, height=2400)
+            image_at(p, "200 0 40 100 5 2205")
+            job = PdfRedaction(src, masks(p), (0, 0, 0), "preserve")
+            with self.assertRaisesRegex(ExportValidationError, "像素上限"):
+                job.apply_vector(src)
 
     def test_thick_strokes_removed_and_neighbors_retained(self):
         with TemporaryDirectory() as tmp:

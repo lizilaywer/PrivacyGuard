@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新 2026-12-28 ｜ 正式基线 v40.4.4 ｜ [抗水印复验](RELEASE_AUDIT_20261228_V4044.md)
+最后更新 2026-12-29 ｜ 正式基线 v40.4.5 ｜ [印章和签字复验](RELEASE_AUDIT_20261229_V4045.md)
 
 ---
 
@@ -35,16 +35,16 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 141 个 .py / 30,779 行（as of v40.4.4）
-├── ink_diagnostics.py           # 本地试用，签字和印章的桌面自检
+privacyguard/                    # 146 个 .py / 31,767 行（as of v40.4.5）
+├── ink_diagnostics.py           # 签字和印章的桌面自检
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
 ├── trace_cleaner.py             # 痕迹清理（白名单守卫）
 ├── diagnostics.py               # 离线自检
 ├── ocr/
-│   ├── ink_candidates.py / mark_review.py  # 试用，图形待核对位置
-│   ├── enhanced_read.py         # 试用，原图优先及浅色行补读
+│   ├── ink_candidates.py / mark_review.py  # 图形待核对位置
+│   ├── enhanced_read.py         # 原图优先及浅色行补读
 │   ├── base.py / manager.py     # 引擎抽象与管理
 │   ├── rapidocr.py              # RapidOCR 引擎（懒加载）
 │   ├── model_paths.py           # 本地模型路径
@@ -87,7 +87,7 @@ privacyguard/                    # 141 个 .py / 30,779 行（as of v40.4.4）
 │   ├── helpers_bookmark.py      # 书签转换
 │   ├── word_parts.py / word_crypto.py / word_layout.py / word_wrap.py
 │   ├── pdf_owner.py / pdf_workspace.py / pdf_page_edit.py / pdf_hits.py
-│   ├── pdf_vector_guard.py      # 试用，矢量保护与单页重建
+│   ├── pdf_vector_guard.py      # 矢量保护与单页重建
 │   ├── pdf_bounds.py / pdf_redaction.py / pdf_text_integrity.py
 │   ├── image_import.py / config_recovery.py / scan_state.py / text_ranges.py
 │   ├── pdf_inventory.py / pdf_sanitize.py / pdf_structure.py / pdf_regions.py / pdf_navigation.py
@@ -196,10 +196,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.4.4）
+## 当前版本信息（as of v40.4.5）
 
-- **版本**：v40.4.4（`version.txt` 为唯一来源）
+- **版本**：v40.4.5（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：9,989 行
-- **`privacyguard/`**：141 个 Python 文件 / 30,779 行
-- **测试**：`tests/unit` 1,252 项（106 个 `test_*.py`），导航 33 项和水印 14 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
+- **`main.py`**：9,994 行
+- **`privacyguard/`**：146 个 Python 文件 / 31,767 行
+- **测试**：`tests/unit` 1,301 项（110 个 `test_*.py`），导航 33 项和水印 14 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
