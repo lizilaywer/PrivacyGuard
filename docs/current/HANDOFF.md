@@ -1,5 +1,11 @@
 # 交接现场
 
+## 2026-12-29 · 印章与手写 Windows 本地试用
+
+- 分支 `codex/ink-safety` 基于正式 v40.4.4 的 `e057eae`。依次为矢量处理 `e84d71f`、原图复核 `27378ef`、保护签字栏标点 `5d4907d`。请用完整分支，勿拼接中间版本。没有推送或发布。
+- 先读[试用复验](INK_SAFETY_20261229.md)。Windows 本机与隔离副本各 1,296 项，3 跳过。原生程序及解压后各 22 项自检通过。试用 ZIP 和虚构样张在本机 `releases/candidates/ink-safety-preview/`，不入库。
+- 淡章与签字待确认项看原图后才生效。模糊笔迹、灰黑手印及红圈仍需手工核对。有复杂交叉图形的页可能转为图片。正式发布前另核对锁定依赖和双端运行。回退用独立的 v40.4.4 从原件开始，旧版矢量章和签字优先纯图输出。
+
 ## 2026-12-28 · v40.4.4 抗水印识别
 
 - 发布分支 `codex/release-40-4-4` 源自 v40.4.3 的 `79bba30` 与本地试用 `3f6e30c`。以 [v40.4.4 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)对应提交及四个附件为准。远端 main 仅快进，本机旧 main 保持独立。
@@ -39,23 +45,6 @@
 - 两端下载及校验在同一发布页，回退用 [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)。Windows 为 x64，Mac 为 macOS 14+ 苹果芯片临时签名版，未验证 Intel Mac。官网独立仓库 `lizilaywer/privacyguard-site`，发布后核对首页、下载与更新记录。旧网盘不沿用新版摘要。
 - 后续发布按 [发布检查表](RELEASE_CHECKLIST.md) 操作。保留下方上一版交接，旧数字只属于对应标签。
 
-## v40.4.0 发布交接留档
+## 旧版留档
 
-- 2026-12-26。v40.4.0 正式发布线，基于 `codex/redaction-integrity` 的 `d3637b8` 和正式版文档。核对 [发布标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) 与远端 `main`，不要把本机独立的 `main` 合进来。旧版 v40.3.7、v40.3.7-windows 保留回退，不发 v40.2.3 Windows。
-- 应用源码不变。两端通过[上一轮原生构建](https://github.com/lizilaywer/PrivacyGuard/actions/runs/51948204740)，本轮从正式说明所在提交重新打包。校验以正式版附件为准。官网在独立仓库 `lizilaywer/privacyguard-site`，发布后按检查表触发同步。
-- 工作树交接范围仅为已提交的代码、工具、测试、文档和一张虚构样本截图。个人配置、临时脚本、样本、日志、构建目录和便携成品均不入库。不要按提交号拼装源文件，取完整候选树。
-- 先读[本轮实测](REMEDIATION_RESULTS_20261226.md)、[最新状态](STATUS.md)和[开发日志首条](DEV_LOG.md)。缺陷原貌在[独立审查](INDEPENDENT_AUDIT_20261226.md)，部分内容仅适用于旧版。
-- 主体变更
-  - 文档代次、页终态、图像转正、配置保护、草稿和结构编辑事务。切换前验证，拒绝错页回写。
-  - 跨行姓名和完整关键词走原复核栏，同源相邻行分段显示，确认两框、一次替换。未确认仍未遮。重叠取保护并集。
-  - PDF 裁边与邻字检查，内容疑点可返回或继续。Word 预览绑定 XML 段落、同段软换行和图片提示，批量分状态。
-  - 继续使用 RapidOCR 3.9.2 与既有 ONNX 模型。局部字形定位不需要独立显卡。字符候选仍默认关闭。
-  - 工作台 PDF 访问统一调度。高分屏按预算渲染，放大后支持滚到页面最右端。
-- 本地使用 `venv_win/Scripts/python.exe` 和独立按清单重建的 Python 3.11.9，隔离用户目录与工作副本。两套各 1,035 项，1,032 通过、3 跳过。另跑 31 个界面用例和 17 项程序自检。最后一轮 22 组离屏与 4 组 Windows 原生界面脚本通过。
-- 重点复查过 360 页断行成品、28 份页面变换、33 份三种 PDF 策略对照、Word 表格与混排、公开目录整词替换、240 处扫描目标和 504 处复杂扫描目标。复验仍有 12 行遮罩触及旁字的深色边缘，不能宣称扫描件零误伤。
-- 手工框选只在有明确主文字时滤掉外沿轻微擦入的邻字，不缩小手工框。用真实拖拽验证全文手选及自定义关键词两条路径。
-- 单独延长等待未能解决 Windows 全新目录的 Word 预览问题。初次载入不再导航到空白页，Qt 事件和页面自报需匹配当前会话，尚未显示时遇到异常退出只重试一次。异常退出只在不完整的引擎副本中观察到，完整副本可复现空白页抢先完成。
-- 首轮 macOS 源码通过，后续两次有任务因托管资源不足取消。当前工作流复用已跑过回归的原生主机，Windows 和 macOS 均需逐项核对解压成品自检。
-- 本地已验证 Windows 构建资料包解压后可生成便携包。最终候选以实际提交对应的 [CI 记录](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml?query=branch%3Acodex%2Fredaction-integrity) 和同批 ZIP 摘要为准。以 `verify-portable:` 开头的推送会触发两端原生构建，不自动发布。
-- 未做 Windows 10、Intel Mac、全版本 macOS、Microsoft Word 桌面版和全部真实案卷覆盖。Mac 目标仍为 Apple Silicon、macOS 14 以上、临时签名，未公证。历史 v40.2.3 Windows 包禁发。
-- 新版本按 [发布检查表](RELEASE_CHECKLIST.md) 重新核对两端构建、校验文件和官网同步情况。
+v40.4.0 的[完整交接](https://github.com/lizilaywer/PrivacyGuard/blob/v40.4.4/docs/current/HANDOFF.md)和[整改记录](REMEDIATION_RESULTS_20261226.md)保留。勿合并本机独立 main，勿分发 v40.2.3 Windows。

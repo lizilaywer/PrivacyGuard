@@ -2,6 +2,12 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## 本地试用 · 手写、印章及导出保护（未发布）
+
+- PDF 扫描增加淡红章和签字栏笔迹建议。单击待确认项看原图，检查笔画两端后再确认。图像增强先保留原图结果。
+- 章内文字和印章可以分别排除。遇到检测异常，提示未检查完的页并保留原有遮罩。
+- 导出后检查底层矢量线条。遇到无法安全分离的交叉图形时，提示核对转成图片的页面。复杂表单、图层和隐藏信息仍须逐项检查。
+
 ## [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) - 2026-12-28 · 扫描件抗水印补查与原图确认
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.4/PrivacyGuard-v40.4.4-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.4/PrivacyGuard-40.4.4-macOS-arm64-portable.zip) · [图文更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-4) · [回退到 v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3)

@@ -8,7 +8,9 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.4.4
-**Last Updated**: 2026-12-28
+**Last Updated**: 2026-12-29
+
+2026-12-29 本地试用分支 `codex/ink-safety` 基于 v40.4.4，应用提交 `5d4907d`。先读[印章与签字复验](docs/current/INK_SAFETY_20261229.md)。仅供本机试用。正式版本与标签不变。图形和字词在复核时独立，补读建议须看原图后确认。验证导出时同时核查绘图路径、邻字、像素和原件。该试用树有 146 个包内 Python 文件、31,737 行，`main.py` 为 9,994 行。Windows 全量 1,296 项，1,293 通过，3 跳过。下文的 v40.4.4 数字为正式标签基线。
 
 开发前阅读[交接现场](docs/current/HANDOFF.md)和[抗水印复验](docs/current/RELEASE_AUDIT_20261228_V4044.md)。首屏后限量抽查，不在打开时启动 OCR。手动检查与确认后的处理均须核对正文、图形和工作副本，保留撤销及原件保护。
 
@@ -83,6 +85,7 @@ Then route by task type, on demand:
 - Improvement backlog (pending decisions) → `docs/current/IMPROVEMENT_PLAN_20261212.md`
 - Release/version sync → `CHANGELOG.md` (top entries), `version.txt`
 - PDF watermark probe, removal, safety and verification → `docs/current/RELEASE_AUDIT_20261228_V4043.md`
+- Graphic masks, handwriting, PDF object validation and Windows local trial → `docs/current/INK_SAFETY_20261229.md`
 - Rollback/recovery → `rollback_journal.md`, `ROLLBACK_GUIDE.md`
 - UI refactor track → `docs/current/V38_UI_REFACTOR_PLAN.md`
 - main.py decomposition → `docs/current/MAIN_PY_REFACTOR_PLAN.md`
@@ -257,6 +260,8 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 ---
 
 ## Main Files
+
+- 试用分支 `privacyguard/ocr/{ink_candidates,mark_review,enhanced_read}.py` 提供签字与淡章候选和原图优先补读。`privacyguard/utils/pdf_vector_guard.py` 处理相交图形及保存后复查。`privacyguard/ink_diagnostics.py` 负责打包时的虚构样例复测。
 
 - `main.py` - active application runtime (9,989 lines as of v40.4.4, MainWindow + thin wrappers)
 - `theme.py` - UI theme definitions

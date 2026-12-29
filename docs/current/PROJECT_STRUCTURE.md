@@ -36,12 +36,15 @@ PrivacyGuard/
 
 ```text
 privacyguard/                    # 141 个 .py / 30,779 行（as of v40.4.4）
+├── ink_diagnostics.py           # 本地试用，签字和印章的桌面自检
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
 ├── session_store.py             # 会话草稿与结构快照
 ├── trace_cleaner.py             # 痕迹清理（白名单守卫）
 ├── diagnostics.py               # 离线自检
 ├── ocr/
+│   ├── ink_candidates.py / mark_review.py  # 试用，图形待核对位置
+│   ├── enhanced_read.py         # 试用，原图优先及浅色行补读
 │   ├── base.py / manager.py     # 引擎抽象与管理
 │   ├── rapidocr.py              # RapidOCR 引擎（懒加载）
 │   ├── model_paths.py           # 本地模型路径
@@ -84,6 +87,7 @@ privacyguard/                    # 141 个 .py / 30,779 行（as of v40.4.4）
 │   ├── helpers_bookmark.py      # 书签转换
 │   ├── word_parts.py / word_crypto.py / word_layout.py / word_wrap.py
 │   ├── pdf_owner.py / pdf_workspace.py / pdf_page_edit.py / pdf_hits.py
+│   ├── pdf_vector_guard.py      # 试用，矢量保护与单页重建
 │   ├── pdf_bounds.py / pdf_redaction.py / pdf_text_integrity.py
 │   ├── image_import.py / config_recovery.py / scan_state.py / text_ranges.py
 │   ├── pdf_inventory.py / pdf_sanitize.py / pdf_structure.py / pdf_regions.py / pdf_navigation.py
