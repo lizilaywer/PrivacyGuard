@@ -181,21 +181,39 @@ def _scan_area(rect, images):
     return covered >= area
 
 
+def _table_or_dividers(rect, ops, boxes):
+    """Separate a ruled grid or boxed captions from page fills and section dividers."""
+    rows, columns, cells = set(), set(), set()
+    for kind, box in ops:
+        if kind not in ("stroke-path", "fill-path"):
+            continue
+        x0, y0, x1, y1 = box
+        width, height = (x1-x0)/rect.width, (y1-y0)/rect.height
+        if width >= .20 and height <= .018:
+            rows.add(round((y0+y1)/2))
+        elif height >= .20 and width <= .018:
+            columns.add(round((x0+x1)/2))
+        elif .04 <= width <= .65 and .03 <= height <= .5:
+            for j, (left, top, right, bottom) in enumerate(boxes):
+                if x0 <= (left+right)/2 <= x1 and y0 <= (top+bottom)/2 <= y1:
+                    cells.add(j)
+                    break
+        if (len(rows) >= 2 and len(columns) >= 2) or len(cells) >= 3:
+            return True, False
+    return False, max(len(rows), len(columns)) >= 6
+
+
 def _separate(lines, group, boxes, rect, ops, layout, faint, body):
     layer = _layer(ops, [lines[i]["bbox"] for i in group])
     if layer is None:
         return False
     start = layer[0]
     under, over = [], []
-    rules = 0
     for i, (kind, box) in enumerate(ops):
         if kind == "fill-image":
             clip = rect & fitz.Rect(box)
             if not clip.is_empty:
                 (under if i < start else over).append(clip)
-        if kind in ("stroke-path", "fill-path") and (
-                box[2]-box[0] > rect.width*.20 or box[3]-box[1] > rect.height*.20):
-            rules += 1
     if _scan_area(rect, over):
         return False
     scan = _scan_area(rect, under)
@@ -204,16 +222,21 @@ def _separate(lines, group, boxes, rect, ops, layout, faint, body):
     same, other = _directions(lines[group[0]]["dir"], body)
     if same and same >= len(other):
         return False
-    if not scan and not other:
+    if scan:
+        return faint or (layout == "grid" and len(boxes) >= 6)
+    if not other:
+        return False
+    table, dividers = _table_or_dividers(rect, ops, boxes)
+    if table:
         return False
     if layout == "stripe":
-        return faint and (scan or (rules < 6 and _crosses_body(other, boxes)))
-    if not scan and rules >= 6:
-        return False
+        return faint and not dividers and _crosses_body(other, boxes)
     if not faint:
         # Stronger dark ink needs substantial evidence of a distinct pass.
-        return len(boxes) >= 6 and (scan or (len(other) >= 4 and rules < 6 and _crosses_body(other, boxes)))
-    return scan or len(boxes) >= 4 or _crosses_body(other, boxes)
+        return len(boxes) >= 6 and len(other) >= 4 and not dividers and _crosses_body(other, boxes)
+    if dividers:
+        return len(boxes) >= 6 and _crosses_body(other, boxes)
+    return len(boxes) >= 4 or _crosses_body(other, boxes)
 
 
 def _passes(candidates, lines):

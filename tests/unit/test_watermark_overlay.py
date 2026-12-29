@@ -210,6 +210,26 @@ class LayoutTests(unittest.TestCase):
                 self.assert_kept(d, p)
                 log.assert_not_called()
 
+    def test_dividers_colored_panels_and_table_cells_are_different(self):
+        for table in (False, True):
+            with self.subTest(table=table), fitz.open() as d:
+                p = paper(d)
+                if table:
+                    for x, y in GRID:
+                        p.draw_rect((x-35, y-158, x+215, y+38))
+                else:
+                    p.draw_rect(p.rect, color=None, fill=(1, 1, 1), overlay=False)
+                    p.draw_rect((35, 160, 685, 325), color=None, fill=(.9, 1, .9), overlay=False)
+                    for y in (10, 362, 426, 490, 554, 644, 905):
+                        p.draw_rect((35, y, 685, y+1), color=None, fill=(.7, .8, .8))
+                put(p, OFFICE, x=65, y=290, angle=0, size=26, tone=.1)
+                proof = edit.fingerprint(p)
+                overprint(p, OFFICE)
+                if table:
+                    self.assert_kept(d, p)
+                else:
+                    self.assert_removed(d, p, proof, 6)
+
     def test_no_mark_behind_scan_or_from_unused_image_resource(self):
         for unused in (False, True):
             with fitz.open() as d:
