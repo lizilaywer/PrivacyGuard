@@ -5,8 +5,8 @@
 > [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-架构基线为 v40.4.5，2026-12-29 核对。
-`main.py` 9,994 行，`privacyguard/` 146 个 Python 文件，共 31,767 行。
+架构基线为 v40.4.5 本地水印试用，2026-12-29 核对。
+`main.py` 9,994 行，`privacyguard/` 147 个 Python 文件，共 32,107 行。
 
 ---
 
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（141 文件 / 31,767 行）             │
+│  privacyguard/ — 共享模块包（147 文件 / 32,107 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -141,7 +141,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | PDF | `helpers_pdf.py`、`pdf_inventory.py`、`pdf_sanitize.py`、`pdf_structure.py`、`pdf_regions.py`、`pdf_navigation.py` | 命中/几何/加密、隐藏部件清点、三档导出策略、引用遍历、区域提取、导航 |
 | 扫描件抗水印识别 | `watermark_read`、`watermark_verify`、`watermark_candidates`、`search_watermark` | 扫描按页限制像素和行数，原图复读。搜索只定位 |
 | 补查与复核 | `ui/watermark_ocr`、`utils/watermark_proposals` | 复核页面指纹与任务归属，按组去重并更新待确认项。确认前禁止导出补读框 |
-| PDF 水印（v40.4.3） | `watermark.py`、`watermark_stream.py`、`watermark_edit.py` | cp40 只读抽查、按 PDF 指令定位文字、复制共享资源并复核未选正文和图形。通过 `PageEdit.commit` 的重开校验才替换工作台文档 |
+| PDF 水印 | `watermark.py`、`watermark_tiles.py`、`watermark_stream.py`、`watermark_edit.py` | cp40 首屏后只读抽查。确认后核对平铺、绘制指令、非目标字形和图形。独立重复文字直接替换工作副本内容流，嵌套表单复制后再改。`PageEdit.commit` 重开时复验页面与旧证号流是否已移除 |
 | Word | `helpers_word_rules.py`、`helpers_word_doc.py`、`helpers_word_preview.py`、`word_parts.py`、`word_crypto.py`、`doc_converter.py` | 规则匹配、docx 读写、预览、XML 部件覆盖、解密、格式转换 |
 | 扫描和编辑 | `scan_state.py`、`pdf_owner.py`、`pdf_workspace.py`、`pdf_page_edit.py` | 页终态、线程归属、工作台状态、页面编辑事务 |
 | 复核与写出 | `pdf_hits.py`、`text_ranges.py`、`pdf_bounds.py`、`pdf_redaction.py`、`pdf_text_integrity.py` | 保护范围合并、组内写字、裁边、邻字检查 |
@@ -337,7 +337,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 106 个 test_*.py，1,301 项（as of v40.4.5），参与 discover
+├── unit/          # 111 个 test_*.py，1,313 项（as of v40.4.5 本地水印试用），参与 discover
 ├── integration/   # 3 文件，桌面集成 33 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```

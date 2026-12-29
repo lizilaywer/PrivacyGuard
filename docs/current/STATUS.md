@@ -1,5 +1,10 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-29 · Windows 平铺水印试用（未发布）
+
+- 基于正式 v40.4.5 的本地分支 `codex/watermark-tile-safety`，程序提交 `4a557ee`。保留自动提示，确认后核对页外重复文字、共享表单与导出副本。实际样本和速度见[平铺水印复验](WATERMARK_TILES_20261229.md)。
+- 旧版、原件与源码备份均保留。此轮未升级版本、未推送或正式发布。另行解压测试包，试用结束可从原件回到正式版。原件含隐藏 OCR 时，保持版式与纯图均已验证，保留文字的净化仍可能无法执行。
+
 ## 2026-12-29 · v40.4.5 签字与淡章复核、绘图和倾斜图片导出
 
 - [操作示例](../../user-guides/用户使用手册.md#ink) · [测试与限制](RELEASE_AUDIT_20261229_V4045.md) · [双端构建](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) · [下载及摘要](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) · [回退](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)

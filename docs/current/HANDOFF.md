@@ -1,5 +1,9 @@
 # 交接现场
 
+## 2026-12-29 · Windows 平铺水印试用
+
+分支 `codex/watermark-tile-safety`，程序 `4a557ee`，基于正式 v40.4.5 的 `bd7b18b`。详见[平铺水印复验](WATERMARK_TILES_20261229.md)。试用目录 `releases/candidates/watermark-tile-preview/`，备份 `backups/wm_405_trial/`。只在本地试用，禁止替换正式附件。原件、测试数据、日志和包不入库。正式发布另行验证两端。
+
 ## 2026-12-29 · v40.4.5 签字、印章和导出
 
 - 发布分支 `codex/release-40-4-5` 从试用 `ab626ce` 继续。以 [v40.4.5 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) 对应源码、两个 ZIP 和两个校验文件为准。远端 main 仅快进，本机旧 main 保持独立。勿分发 Ink-Test。
@@ -51,6 +55,4 @@
 - 两端下载及校验在同一发布页，回退用 [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)。Windows 为 x64，Mac 为 macOS 14+ 苹果芯片临时签名版，未验证 Intel Mac。官网独立仓库 `lizilaywer/privacyguard-site`，发布后核对首页、下载与更新记录。旧网盘不沿用新版摘要。
 - 后续发布按 [发布检查表](RELEASE_CHECKLIST.md) 操作。保留下方上一版交接，旧数字只属于对应标签。
 
-## 旧版留档
-
-v40.4.0 的[完整交接](https://github.com/lizilaywer/PrivacyGuard/blob/v40.4.4/docs/current/HANDOFF.md)和[整改记录](REMEDIATION_RESULTS_20261226.md)保留。勿合并本机独立 main，勿分发 v40.2.3 Windows。
+旧版留档含 v40.4.0 的[完整交接](https://github.com/lizilaywer/PrivacyGuard/blob/v40.4.4/docs/current/HANDOFF.md)和[整改记录](REMEDIATION_RESULTS_20261226.md)。勿合并本机独立 main，勿分发 v40.2.3 Windows。
