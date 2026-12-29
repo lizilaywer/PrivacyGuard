@@ -69,6 +69,7 @@ def verify_ink_export(window, root, run_scan):
         with fitz.open(output) as saved:
             page = saved[0]
             if (source.read_bytes() != original or "SAMPLE" not in page.get_text()
+                    or "经办人签字：" not in page.get_text()
                     or any(item["type"] != "f" for item in page.get_drawings())):
                 raise AssertionError("Export retained a path or changed unrelated content")
             pixels = page.get_pixmap(colorspace=fitz.csGRAY)

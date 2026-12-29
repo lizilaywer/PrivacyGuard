@@ -116,6 +116,29 @@ class IndependentGraphics(TestCase):
         worker = WordWorker(None, {}, ["__SEAL_DETECTION__", "__SIGNATURE_DETECTION__", "ABC"], "", "")
         self.assertEqual(worker.rules, ["ABC"])
 
+    def test_printed_signature_label_keeps_its_punctuation_on_all_turns(self):
+        from privacyguard.ink_diagnostics import make_sample
+        with fitz.open(stream=make_sample(), filetype="pdf") as doc:
+            for angle in (0, 90, 180, 270):
+                page = doc[0]
+                page.set_rotation(angle)
+                label = page.search_for("经办人签字：")[0] * page.rotation_matrix
+                pen = fitz.Rect(263, 100, 353, 140) * page.rotation_matrix
+                for scale in (1., 1.5, 2.):
+                    worker = OCRWorker("", ["__SIGNATURE_DETECTION__"], False, "", scale, 0, 0,
+                                       signature_detection_enabled=True, pdf_bytes=doc.tobytes())
+                    pages = {}
+                    worker.page_result_signal.connect(pages.__setitem__)
+                    with patch.object(worker, "_get_engine", side_effect=AssertionError) as engine:
+                        worker.run()
+                    engine.assert_not_called()
+                    self.assertEqual(len(pages[0]), 1)
+                    hit = pages[0][0]
+                    self.assertEqual(hit["status"], "suggested")
+                    bounds = fitz.Rect(hit["rect"].getCoords())
+                    self.assertFalse(bounds.intersects(label))
+                    self.assertTrue(bounds.contains(pen))
+
     def test_both_detectors_fail_visibly(self):
         with patch.object(cv2, "cvtColor", side_effect=cv2.error("private")):
             _, result, issues = run_check(["__SEAL_DETECTION__", "__SIGNATURE_DETECTION__"], Mock())

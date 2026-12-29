@@ -12,7 +12,7 @@ import fitz
 from PyQt6.QtCore import QRectF
 
 from privacyguard.utils.pdf_hits import grouped_parts, token
-from .ink_candidates import is_signature_label, seal_candidates, signature_candidates
+from .ink_candidates import PrintedField, is_signature_label, seal_candidates, signature_candidates
 
 
 def native_labels(page, page_dict):
@@ -32,8 +32,8 @@ def native_labels(page, page_dict):
             angle = math.degrees(math.atan2(dy, dx)) + page.rotation
             turn = round(angle / 90) * 90
             if abs(angle - turn) <= 12:
-                result.append((QRectF(bounds.x0, bounds.y0, bounds.width, bounds.height),
-                               text, turn % 360))
+                result.append(PrintedField(QRectF(bounds.x0, bounds.y0, bounds.width, bounds.height),
+                                           turn % 360))
     return result
 
 

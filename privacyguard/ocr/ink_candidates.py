@@ -12,6 +12,7 @@ use OCR and only in the absence of text rows collected by the ordinary scan.
 
 import math
 import re
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -154,13 +155,22 @@ def is_signature_label(text):
     return compact.endswith(("：", ":")) or "签" in compact
 
 
+class PrintedField(NamedTuple):
+    """A native PDF label has exact text bounds, including punctuation."""
+    rect: QRectF
+    turn: int
+
+
 def _cached_labels(lines, scale):
     """Read native PDF labels or mixed_pdf.ocr_lines_sink tuples, including turns."""
     for line in lines:
+        if isinstance(line, PrintedField):
+            yield line.rect, line.turn, True
+            continue
         if isinstance(line[0], QRectF):
             rect, text = line[:2]
             if is_signature_label(text):
-                yield rect, line[2] if len(line) > 2 else 0
+                yield rect, line[2] if len(line) > 2 else 0, False
             continue
         origin, box, text = line
         if not is_signature_label(text):
@@ -170,7 +180,7 @@ def _cached_labels(lines, scale):
         xs, ys = zip(*box)
         rect = QRectF(x + min(xs)/scale, y + min(ys)/scale,
                       (max(xs)-min(xs))/scale, (max(ys)-min(ys))/scale)
-        yield frame.page_rect(rect), frame.turn
+        yield frame.page_rect(rect), frame.turn, False
 
 
 def _new_labels(image, page, engine):
@@ -190,7 +200,7 @@ def _new_labels(image, page, engine):
                 yield QRectF(page.left() + min(xs)*page.width()/width,
                              page.top() + min(ys)*page.height()/height,
                              (max(xs)-min(xs))*page.width()/width,
-                             (max(ys)-min(ys))*page.height()/height), frame.turn
+                             (max(ys)-min(ys))*page.height()/height), frame.turn, False
 
 
 def _label_edge(upright, label):
@@ -215,7 +225,7 @@ def _label_edge(upright, label):
     return x1, min(em, max(.55 * em, 1.24 * (rows[-1]-rows[0]+1)))
 
 
-def _pen_region(upright, label):
+def _pen_region(upright, label, *, printed=False):
     """Search a small strip after the label. Ignore red ink, rules and type-sized print."""
     x0, y0, x1, y1 = label
     cy = (y0 + y1) / 2
@@ -223,6 +233,8 @@ def _pen_region(upright, label):
     if not 7 <= em <= 96 or x1 - x0 < em:
         return
     x1, em = _label_edge(upright, label)
+    if printed:
+        x1 = label[2]
     left, top = max(0, math.ceil(x1) + 1), max(0, int(cy - 1.7 * em))
     crop = upright[top:math.ceil(cy + 1.7 * em), left:math.ceil(left + 11 * em)]
     if min(crop.shape[:2]) < 6:
@@ -255,14 +267,15 @@ def _pen_region(upright, label):
             and np.mean(patch[:, :band].any(axis=1)) > .8 and np.mean(patch[:, -band:].any(axis=1)) > .8):
         return
     pad = max(3, math.ceil(.1 * em))
-    return left+x-pad, top+y-pad, left+right+pad, top+bottom+pad
+    start = max(left, left+x-pad) if printed else left+x-pad
+    return start, top+y-pad, left+right+pad, top+bottom+pad
 
 
 def signature_candidates(image, scale, *, page_origin=(0., 0.), existing=(), lines=(),
                          ocr_engine=None, on_issue=None):
     """Propose pen strokes adjacent to a signing label. Never auto-apply these boxes.
 
-    lines accepts native (display QRectF, text[, reading_turn]) or mixed_pdf's
+    lines accepts PrintedField, (display QRectF, text[, reading_turn]) or mixed_pdf's
     (origin or ScanFrame, local OCR quad, text). Empty lines permit one bounded OCR.
     existing contains display-page handprint rectangles, not seal candidates.
     """
@@ -270,7 +283,7 @@ def signature_candidates(image, scale, *, page_origin=(0., 0.), existing=(), lin
     height, width = image.shape[:2]
     labels = _cached_labels(lines, scale) if lines else _new_labels(image, page, ocr_engine)
     found = []
-    for index, (rect, turn) in enumerate(labels):
+    for index, (rect, turn, printed) in enumerate(labels):
         if index >= _MAX_LABELS:
             if on_issue is not None:
                 on_issue("签字栏较多，本页补查未完成")
@@ -280,7 +293,7 @@ def signature_candidates(image, scale, *, page_origin=(0., 0.), existing=(), lin
         label = rect.translated(-page.left(), -page.top())
         bounds = tuple(value * scale for value in label.getCoords())
         upright = np.rot90(image, turn // 90)
-        pen = _pen_region(upright, rotate_edges(bounds, width, height, turn))
+        pen = _pen_region(upright, rotate_edges(bounds, width, height, turn), printed=printed)
         if not pen:
             continue
         mapped = rotate_edges(pen, upright.shape[1], upright.shape[0], (-turn) % 360)
