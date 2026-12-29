@@ -1,5 +1,10 @@
 # 交接现场
 
+## 2026-12-29 · Windows 按排版识别水印的本地试用
+
+- 当前本地分支 `codex/watermark-layout` 基于上一试用 `c956c34`，试用目录 `releases/candidates/watermark-layout-preview/`。正式版仍为 v40.4.6，未推送，未做 macOS 原生验证。回退可用独立目录的上一试用包或正式包打开原件。
+- 先看[排版水印复验](WATERMARK_LAYOUT_20261229.md)。新增识别通过绘制顺序和位置重复判断。禁止仅凭斜度或文字删除。继续使用原始操作数、字形、图形、页外副本及保存后重开校验。真实文件和本机测试目录不入库。
+
 ## 2026-12-29 · Windows 多格式水印本地试用
 
 - 试用请使用包含页边偏移和重印核对的完整分支，勿交付中间构建 `2b52141`。本机全量 1,333 项，3 跳过。Windows 候选目录 `releases/candidates/watermark-patterns-preview/`。未做 macOS 原生验证。

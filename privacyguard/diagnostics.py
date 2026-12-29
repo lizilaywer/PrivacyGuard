@@ -456,8 +456,8 @@ def _verify_watermark_open(window, root):
     from privacyguard.session_store import SessionStore
     from privacyguard.utils.watermark import page_lines
 
-    def has_tiles(page):
-        return len(page_lines(page)) == 17
+    def has_tiles(doc):
+        return [len(page_lines(doc[n])) for n in (1, 2, 3)] == [17, 17, 7]
 
     source, output = root / "watermark.pdf", root / "watermark-checked.pdf"
     with fitz.open() as doc:
@@ -475,6 +475,16 @@ def _verify_watermark_open(window, root):
                     point = fitz.Point(x, y)
                     page.insert_text(point, label, fontsize=18, fontname="china-s",
                                      fill_opacity=.2, morph=(point, fitz.Matrix(45)))
+        page = doc.new_page()
+        scan = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 60, 84), False)
+        scan.clear_with(245)
+        page.insert_image(page.rect, pixmap=scan)
+        page.insert_text((42, 55), "KEEP GRID BODY")
+        for y in (195, 415, 635):
+            for x in (62, 332):
+                point = fitz.Point(x, y)
+                page.insert_text(point, "遥川资料室", fontsize=24, fontname="china-s",
+                                 fill_opacity=.18, morph=(point, fitz.Matrix(36)))
         doc.save(source, deflate=True)
     before = source.read_bytes()
 
@@ -505,14 +515,14 @@ def _verify_watermark_open(window, root):
         probe = getattr(window, "_watermark_probe", None)
         if (not probe or not probe.banner or not probe.banner.isVisible()
                 or window._pdf_modified or "DRAFT" not in window.doc[0].get_text()
-                or not all(has_tiles(window.doc[n]) for n in (1, 2))):
+                or not has_tiles(window.doc)):
             raise AssertionError("Missing read-only watermark prompt")
         probe.banner.accept.click()
         if (ask.called or not window._pdf_modified or "DRAFT" in window.doc[0].get_text()
-                or any(len(page_lines(window.doc[n])) != 1 for n in (1, 2))):
+                or any(len(page_lines(window.doc[n])) != 1 for n in (1, 2, 3))):
             raise AssertionError("Watermark confirmation failed")
         window.undo()
-        if "DRAFT" not in window.doc[0].get_text() or not all(has_tiles(window.doc[n]) for n in (1, 2)):
+        if "DRAFT" not in window.doc[0].get_text() or not has_tiles(window.doc):
             raise AssertionError("Watermark undo failed")
         window.redo()
         with (patch.object(QFileDialog, "getSaveFileName", return_value=(str(output), "")),
@@ -523,7 +533,8 @@ def _verify_watermark_open(window, root):
             body = result[0].get_text()
             if ("DRAFT" in body or "KEEP" not in body or "COLUMN" not in body
                     or any(len(page_lines(result[n])) != 1 or "KEEP GRID BODY" not in result[n].get_text()
-                           for n in (1, 2))
+                           for n in (1, 2, 3))
+                    or not result[3].get_image_info()
                     or result.is_repaired or source.read_bytes() != before):
                 raise AssertionError("Watermark export changed other content")
 

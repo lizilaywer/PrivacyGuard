@@ -78,6 +78,37 @@ class OpenWatermarkTests(unittest.TestCase):
     def click(self, button):
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 
+    def test_unknown_overlay_on_scan_and_text_pages_uses_same_prompt_and_undo(self):
+        from tests.unit.test_watermark_overlay import CUSTOM, OFFICE, paper, overprint
+        from privacyguard.utils.watermark_edit import fingerprint
+        w = self.w
+        path = self.root / "平铺核对.pdf"
+        proofs = []
+        with fitz.open() as doc:
+            for label, scan in ((OFFICE, True), (CUSTOM, False)):
+                page = paper(doc, scan=scan)
+                put(page, label, angle=0, size=21, x=56, y=100)
+                proofs.append(fingerprint(page))
+                overprint(page, label)
+            doc.save(path, deflate=True)
+        original = path.read_bytes()
+        w._handle_dropped_files([str(path)])
+        banner = self.finish_probe()
+        self.assertIsNotNone(banner)
+        self.assertNotIn(OFFICE, banner.message.text())
+        self.click(banner.accept)
+        self.question.assert_not_called()
+        self.warning.assert_not_called()
+        self.assertEqual([fingerprint(p) for p in w.doc], proofs)
+        w.undo()
+        self.assertEqual([inspect_page(p).count for p in w.doc], [6, 6])
+        w.redo()
+        self.assertEqual([fingerprint(p) for p in w.doc], proofs)
+        w.undo()
+        w.btn_remove_watermark.click()
+        self.assertEqual([fingerprint(p) for p in w.doc], proofs)
+        self.assertEqual(path.read_bytes(), original)
+
     def test_picker_defers_probe_until_visible_and_yes_is_a_single_undoable_change(self):
         w = self.w
         path = self.fixture(marked=(1,))

@@ -19,7 +19,7 @@ import re
 
 import fitz
 
-from .watermark import annotation_refs, page_lines, plan_text
+from .watermark import _span_text, annotation_refs, page_lines, plan_text
 from .watermark_stream import UnsupportedStream, invoked_forms, text_sites
 from .watermark_tiles import PROTECTED_RUNS
 
@@ -291,7 +291,7 @@ def _isolate(doc, page, streams, lines, targets, graphics, retired=None):
         [pair for pair in sites if not pair[1].angled])
 
 
-def _tile_runs(data, sites, count):
+def _tile_runs(data, sites, count, layer_counts=()):
     """One show or one repeated, identical sequence per BT…ET.
 
     A writer may set the name, brackets and digits in different fonts.
@@ -307,6 +307,15 @@ def _tile_runs(data, sites, count):
         if all(site.angled and site.operand for site in run):
             signature = tuple(data[slice(*site.operand)] for site in run)
             groups[signature].append(run)
+    if len(layer_counts) > 1:
+        # Several impressions can share one stream. Require *all* repeated
+        # whole blocks to account for all approved strings. Never pick a
+        # subset of equal-frequency captions or mix pieces from two labels.
+        repeated = [blocks for blocks in groups.values() if len(blocks) > 1]
+        if sorted(map(len, repeated)) != layer_counts:
+            return []
+        return [sorted((s for blocks in repeated for run in blocks for s in run),
+                       key=lambda site: site.start)]
     # A different writer may position the whole sheet in one BT with
     # multiple Tm operators. Preserve the original one-operand path there.
     sequences = [[site for block in blocks for site in block]
@@ -314,7 +323,7 @@ def _tile_runs(data, sites, count):
     return sequences or [run for run in individual.values() if len(run) == count]
 
 
-def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
+def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended, overlay):
     """Try one exact, repeated show operand on the page, leaving Forms alone.
 
     A matching count is only a way to select a trial. Validate all glyphs,
@@ -327,7 +336,11 @@ def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
     sites = text_sites(data, invoked=invoked)
     if len(sites) > 8192:
         raise UnsupportedStream
-    runs = _tile_runs(data, sites, len(targets))
+    counts = ()
+    if overlay:
+        labels = Counter("".join(map(_span_text, lines[i]["spans"])) for i in targets)
+        counts = sorted(labels.values())
+    runs = _tile_runs(data, sites, len(targets), counts)
     if len(runs) == 1:
         _check_form_paths(doc, page, invoked, len(data))
         stream = _Stream(0, data, runs[0], tuple(page.get_contents()))
@@ -337,7 +350,13 @@ def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
         # A merge can wrap an entire stamped page in a Form. Keep the same
         # one-stream requirement and prove the private graph before editing.
         streams = _streams(doc, page, credentials=True)
-        candidates = [(s, run) for s in streams for run in _tile_runs(s.data, s.sites, len(targets))]
+        candidates = [(s, run) for s in streams for run in _tile_runs(s.data, s.sites, len(targets), counts)]
+        if overlay and not candidates:
+            # A single plain Form can be stamped repeatedly through angled
+            # Do matrices. Only try a unique private, single-show Form. Verify
+            # the precise number, positions and style of all disappearing lines.
+            candidates = [(s, s.sites) for s in streams if s.ref not in page.get_contents()
+                          and len(s.sites) == 1 and s.sites[0].operand]
         if (len(candidates) != 1 or _graphics(page) != graphics
                 or tuple(map(_line_key, page_lines(page, detailed=True))) != tuple(map(_line_key, lines))):
             raise UnsupportedStream
@@ -357,14 +376,15 @@ def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended):
 
 def _apply_text(doc, page, lines, targets, retired=None):
     credentials = not PROTECTED_RUNS.isdisjoint(targets.values())
-    extended = "extension" in targets.values() or "pattern" in targets.values()
+    overlay = "overlay" in targets.values()
+    extended = "extension" in targets.values() or "pattern" in targets.values() or overlay
     graphics = _graphics(page)
     original = {k: doc.xref_get_key(page.xref, k)[1] for k in ("Contents", "Resources")}
     keep = False
     try:
         tiles = {i for i, kind in targets.items() if kind in PROTECTED_RUNS or kind == "extension"}
-        if len(tiles) >= 4:
-            if _remove_tiles(doc, page, lines, tiles, graphics, retired, extended=extended):
+        if len(tiles) >= 4 or overlay:
+            if _remove_tiles(doc, page, lines, tiles, graphics, retired, extended=extended, overlay=overlay):
                 if len(tiles) == len(targets):
                     keep = True
                 else:
@@ -372,7 +392,7 @@ def _apply_text(doc, page, lines, targets, retired=None):
                     # normal isolation proof. Roll both edits back on failure.
                     remaining = [i for i in range(len(lines)) if i not in tiles]
                     rest = {n: targets[i] for n, i in enumerate(remaining) if i in targets}
-                    keep = _apply_text(doc, page, [lines[i] for i in remaining], rest)
+                    keep = _apply_text(doc, page, [lines[i] for i in remaining], rest, retired)
                 return keep
             if extended:
                 return False

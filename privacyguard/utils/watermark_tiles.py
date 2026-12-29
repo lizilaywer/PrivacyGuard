@@ -19,7 +19,13 @@ _SEPARATORS = str.maketrans("", "", "()[]{}【】〔〕「」《》〈〉:|·•
 _PERSON = re.compile(r"[\u3400-\u9fff]{2,6}")
 _RECORD = re.compile(r"年度|日期|年月|表格|栏位|小计|合计|总计|签章|签收|印章|签署|预算|科目|余额|数量")
 _MAX_TILES = 512
-PROTECTED_RUNS = frozenset(("credential", "pattern"))
+PROTECTED_RUNS = frozenset(("credential", "pattern", "overlay"))
+
+
+def is_record(text, field):
+    """Check normalized field labels consistently across both tile detectors."""
+    compact = text.translate(_SEPARATORS)
+    return bool(field.search(compact) or _RECORD.search(compact))
 
 
 def identity(text, field=None):
@@ -35,7 +41,7 @@ def identity(text, field=None):
     name = simple[:number.start()] or simple[number.end():]
     if not _PERSON.fullmatch(name):
         return None
-    if field is not None and (field.search(name) or _RECORD.search(name)):
+    if field is not None and is_record(name, field):
         return None
     return name, number[0]
 
@@ -48,7 +54,7 @@ def candidate(text, spans, field):
     # Exclude opaque headers, field names, isolated numbers and date labels.
     compact = text.translate(_SEPARATORS)
     if (len(compact) >= 4 and all(s.get("alpha", 255) <= 96 for s in spans)
-            and not field.search(compact) and not _RECORD.search(compact)
+            and not is_record(compact, field)
             and not re.search(r"[0-9][年月日]", text)
             and sum(c.isalpha() for c in text) >= 2):
         return "background"
@@ -189,7 +195,7 @@ def extend(lines, rect, targets, *, credential, field, key, span_text, visible, 
         # A diagonal's bounding box can touch the corner even when all
         # glyphs fall outside it. Do not ignore an unclassified duplicate.
         on_page = inside and visible(line)
-        if on_page and (not anchors or min(map(abs, line["dir"])) < .34):
+        if on_page and (not anchors or min(map(abs, line["dir"])) < .25):
             continue
         text = key("".join(map(span_text, line["spans"])))
         if text in anchors:

@@ -22,7 +22,7 @@ import zlib
 import fitz
 
 from .watermark_stream import parse_bt_et_segments, parse_qq_blocks
-from . import watermark_tiles
+from . import watermark_overlay, watermark_tiles
 
 __all__ = ["detect_watermark_spans", "parse_qq_blocks", "parse_bt_et_segments", "remove_watermark_from_stream"]
 
@@ -318,10 +318,17 @@ def classify(lines, rect, *, manual=False, rotation=0):
     return {i: kind for i, kind in found.items() if styles[i] not in ordinary}
 
 
+def _page_targets(page, lines, manual):
+    targets = classify(lines, page.rect, manual=manual, rotation=page.rotation)
+    return watermark_overlay.select(
+        page, lines, targets, span_text=_span_text, key=_key, visible=_visible_spans,
+        light=_light, stamp_ink=_stamp_ink, field=_FIELD)
+
+
 def detect_watermark_spans(page, *, manual=True):
     """One entry per visible mark. Duplicate overprints are still verified at edit time."""
     lines = page_lines(page)
-    return _visible_marks(lines, classify(lines, page.rect, manual=manual, rotation=page.rotation))
+    return _visible_marks(lines, _page_targets(page, lines, manual))
 
 
 def _visible_marks(lines, targets):
@@ -372,7 +379,7 @@ def inspect_page(page, *, quick=False, manual=False):
 def plan_text(page, lines, annotations=(), *, manual=False):
     """Bind approval to visible and off-sheet copies, including overprints."""
     rect = page.rect
-    targets = classify(lines, rect, manual=manual, rotation=page.rotation)
+    targets = _page_targets(page, lines, manual)
     count = len(_visible_marks(lines, targets))
     extra, uncertain = watermark_tiles.extend(
         lines, rect, targets, credential=_LAWYER, field=_FIELD, key=_key, span_text=_span_text,
