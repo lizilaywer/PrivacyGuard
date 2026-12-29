@@ -8,11 +8,16 @@
 
 import math
 
-from .pdf_hits import grouped_parts, hit_groups, reading_turn, rect_of, token, value
+from .pdf_hits import grouped_parts, hit_groups, is_mark, reading_turn, rect_of, token, value
+
+
+# All supplemental checks must follow the original-page preview contract,
+# including restoration of a previously excluded proposal.
+PREVIEW_ORIGINS = ("watermark", "ink", "enhance")
 
 
 def is_proposal(hit):
-    return value(hit, "origin") == "watermark" and value(hit, "status") == "suggested"
+    return value(hit, "origin") in PREVIEW_ORIGINS and value(hit, "status") == "suggested"
 
 
 def _same(a, b, vertical):
@@ -81,8 +86,18 @@ def novel_groups(existing, incoming):
         for n in range(int(rect.top() // 32), int(rect.bottom() // 32) + 1):
             for old in by_band.get(n, ()):
                 prior = rect_of(old)
+                # A text match and a stamp may cover the same ink. Excluding
+                # one later must not silently suppress the other's proposal.
+                if is_mark(hit) != is_mark(old):
+                    continue
+                if is_mark(hit) and value(hit, "rule") != value(old, "rule"):
+                    continue
                 if prior.contains(rect):
                     return True
+                if is_mark(hit):
+                    # A similar but shorter handprint box can leave the end
+                    # of a signature outside. Never dedup it by IoU alone.
+                    continue
                 if ((value(old, "rule_id") == value(hit, "rule_id")
                      or not value(old, "rule_id") and value(old, "rule") == value(hit, "rule"))
                         and value(old, "reading_turn", 0) == value(hit, "reading_turn", 0)

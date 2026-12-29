@@ -177,16 +177,11 @@ class OCRWorker(QThread):
         return ""
 
     def preprocess_image(self, img_np):
-        """图像预处理"""
-        try:
-            gray = cv2.cvtColor(img_np, cv2.COLOR_BGR2GRAY)
-            _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-            kernel = np.ones((2, 2), np.uint8)
-            enhanced = cv2.erode(binary, kernel, iterations=1)
-            return cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR)
-        except cv2.error as e:
-            logger.warning("图像处理错误: %s", e)
-            return img_np
+        """仅增强待补读的行副本。异常交由补读流程报告并保留原图结果。"""
+        gray = cv2.cvtColor(img_np, cv2.COLOR_BGR2GRAY)
+        _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        enhanced = cv2.erode(binary, np.ones((2, 2), np.uint8), iterations=1)
+        return cv2.cvtColor(enhanced, cv2.COLOR_GRAY2BGR)
 
     def _make_block_failure_fn(self, page_rect):
         """v37.7.18 cp53: 创建整块覆盖回调，限制覆盖面积。
@@ -224,14 +219,14 @@ class OCRWorker(QThread):
         return _ocr_seal_region_impl(roi_img, ocr_engine)
 
     def _detect_seals(self, img_np, scan_scale, ocr_engine=None, page_origin=(0.0, 0.0),
-                      ring_close_px=None):
+                      ring_close_px=None, *, on_issue=None):
         """v37.8.11 P1-2: thin wrapper -> privacyguard.ocr.seal_detection.
 
         Preserved for test compatibility (test_seal_detection.py binds via
         types.MethodType). Algorithm in privacyguard/ocr/seal_detection.py.
         """
         return _detect_seals_impl(img_np, scan_scale, ocr_engine=ocr_engine,
-                                  page_origin=page_origin, ring_close_px=ring_close_px)
+                                  page_origin=page_origin, ring_close_px=ring_close_px, on_issue=on_issue)
 
     def _detect_signatures(self, img_np, scan_scale, page_origin=(0.0, 0.0)):
         """v37.8.11 P1-2: thin wrapper -> privacyguard.ocr.signature_detection.
@@ -314,12 +309,12 @@ class OCRWorker(QThread):
             #   - 高对比度扫描件（白底黑字 mean>200）：用 0.20，更严格地排除抗锯齿
             #   - 低对比度扫描件（mean<=200）：用 0.12，避免漏掉淡字符
             # v37.7.8 cp36 F11: 阈值更严格，高对比度 mean>220 用 0.30 排除抗锯齿边缘
-            # v37.7.8 cp36 F14: use_enhance=True 时预处理已二值化（mean 接近 0/255），
+            # v37.7.8 cp36 F14: 已二值化的输入（mean 接近 0/255），
             #   跳过 F5 自适应，用固定 0.20
             mean_val = float(np.mean(gray))
             is_binary = mean_val < 10 or mean_val > 245
             if is_binary:
-                # 已二值化图像（use_enhance=True 预处理后），用固定 0.20
+                # 已二值化图像用固定 0.20
                 threshold_ratio = 0.20
             elif mean_val > 220:
                 # v37.7.15 cp45: 高对比度扫描件改用 0.20（原 0.30）
@@ -696,6 +691,14 @@ class OCRWorker(QThread):
             self._adjustment_applied = False
             # cp36 F10 / cp118：先定位关键词，再统一应用检测框调节与点数偏移。
             def finish(rect, *, measured=False):
+                if (img_region is not None and match_span == (0, len(text))
+                        and vars(self).get("use_ink_alignment", False)
+                        and not (self.off_x or self.off_w or self.box_adjust_ratio)):
+                    from privacyguard.ocr.enhanced_read import protect_faint_line
+                    protected = protect_faint_line(img_region, box, text, match_span, self.scan_scale, rect)
+                    if protected is not rect:
+                        self._alignment_review = True
+                        return protected
                 if rect is None or not (self.off_x or self.off_w or self.box_adjust_ratio):
                     return rect
                 from privacyguard.ocr.mask_adjustment import adjust_scan_mask
@@ -1062,7 +1065,7 @@ class OCRWorker(QThread):
                 logger.warning("[OCR] 初始化失败 %s", type(exc).__name__)
         return self._engine
 
-    def _detect_marks(self, doc, rects, i):
+    def _detect_marks(self, doc, rects, i, *, lines=(), check_signature_field=True):
         seal = self.seal_detection_enabled and "__SEAL_DETECTION__" in self.rules
         signature = self.signature_detection_enabled and "__SIGNATURE_DETECTION__" in self.rules
         if not (seal or signature) or self.isInterruptionRequested():
@@ -1076,8 +1079,8 @@ class OCRWorker(QThread):
                 img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(
                     pix.height, pix.width, pix.n)[:, :, :3][:, :, ::-1].copy()
                 origin = (page.rect.x0, page.rect.y0)
-                return img, origin
-            img, origin = doc.page(i, render)
+                return img, origin, QRectF(*origin, page.rect.width, page.rect.height)
+            img, origin, bounds = doc.page(i, render)
         except Exception:
             self._progress.issue(i, "印章或手印页面未能渲染")
             return
@@ -1089,17 +1092,35 @@ class OCRWorker(QThread):
                 options = {"page_origin": origin}
                 if name == "印章":
                     options["ocr_engine"] = self._get_engine()
+                    options["on_issue"] = lambda reason: self._progress.issue(i, reason)
                     if options["ocr_engine"] is None:
                         self._progress.issue(i, "印章文字未检查")
-                for rect in function(img, scale, **options):
+                existing = function(img, scale, **options)
+                for rect in existing:
                     rects.append({"rect": rect, "replace_text": "", "rule": name})
             except Exception as error:
                 self._progress.issue(i, name + "检测失败")
                 logger.warning("[OCR] 第 %d 页 %s %s", i + 1, name, type(error).__name__)
+                continue
+            signatures = name == "签名手印"
+            if self.isInterruptionRequested() or (signatures and not check_signature_field):
+                continue
+            try:
+                from privacyguard.ocr.mark_review import mark_proposals
+                proposals = mark_proposals(
+                    img, scale, bounds, origin, existing, signatures=signatures, lines=lines,
+                    engine=self._get_engine() if signatures and not lines else None,
+                    on_issue=lambda reason: self._progress.issue(i, reason))
+                if not self.isInterruptionRequested():
+                    rects.extend(proposals)
+            except Exception as error:
+                self._progress.issue(i, "签字栏补查未完成" if signatures else "淡章补查未完成")
+                logger.warning("[OCR] 第 %d 页补查 %s %s", i + 1, name, type(error).__name__)
 
     def _scan_page(self, doc, i):
         from privacyguard.ocr.watermark_candidates import InterferencePage
         auxiliary = InterferencePage(self.deep_page is not None)
+        enhancement = None
         SCAN_SCALE = self.scan_scale
         rects, literal_hits = [], []
         all_patterns = self.rules
@@ -1107,6 +1128,10 @@ class OCRWorker(QThread):
         # （行缓存每条 ~812B，248 页 ~10MB/1000 页最坏 ~62MB——
         # 规则关闭时这些缓存无人消费，违背"关闭零开销"承诺）
         pn_enabled = any("(?P<lead>" in p for p in all_patterns if isinstance(p, str))
+        check_signatures = (not auxiliary.deep and self.signature_detection_enabled
+                            and "__SIGNATURE_DETECTION__" in all_patterns)
+        labels = []
+        page_lines = self._pn_lines_cache.setdefault(i, []) if pn_enabled else ([] if check_signatures else None)
 
         from privacyguard.ocr.line_wrap import WrapMatcher
         wrap = WrapMatcher(self.keyword_patterns, all_patterns)
@@ -1127,6 +1152,12 @@ class OCRWorker(QThread):
             nonlocal detail
             page_text = page.get_text()
             page_dict = page.get_text("dict")
+            if check_signatures and page_text.strip():
+                try:
+                    from privacyguard.ocr.mark_review import native_labels
+                    labels.extend(native_labels(page, page_dict))
+                except Exception:
+                    self._progress.issue(i, "签字栏文字未检查")
             if self.keyword_patterns:
                 from privacyguard.ocr.scan_detail import ScanDetail
                 detail = ScanDetail(page_dict, getattr(page, "rotation", 0),
@@ -1182,6 +1213,9 @@ class OCRWorker(QThread):
             from privacyguard.ocr.scan_orientation import coherent_page, implausible_width
             budget = DirectionBudget()
             protected = match_guard(self.keyword_patterns, all_patterns, self._pn_shared)
+            if self.use_enhance and not auxiliary.deep:
+                from privacyguard.ocr.enhanced_read import EnhancedPage
+                enhancement = EnhancedPage()
 
             def render_clip(_page, clip, scale):
                 return doc.page(i, lambda page: render_clip_with_origin(page, clip, scale))
@@ -1240,7 +1274,7 @@ class OCRWorker(QThread):
                 from privacyguard.ocr.scan_lines import recover_rows
                 try:
                     return recover_rows(image, records, ocr_engine, self.isInterruptionRequested,
-                                        enhanced=self.use_enhance, patterns=self.keyword_patterns)
+                                        patterns=self.keyword_patterns)
                 except InterruptedError:
                     raise
                 except Exception:
@@ -1317,14 +1351,13 @@ class OCRWorker(QThread):
                 candidates.extend(doc.call(lambda: frame.candidates(primary)) if frame.turn else primary)
                 return wrap.suppressed
 
-            def process_views(clip, pixels, enhanced, records, collect):
+            def process_views(clip, pixels, _scan_image, records, collect):
                 """Isolate each reading direction through the final glyph measurement."""
                 nonlocal frame
                 mapped = []
                 groups = scan_views(pixels, records, clip, _filtered_recognize, budget,
                                     self.isInterruptionRequested, lambda reason: self._progress.issue(i, reason),
                                     classifier=getattr(ocr_engine, "classify_lines", None),
-                                    preprocess=self.preprocess_image if self.use_enhance else None,
                                     protected=protected)
                 for frame, rows in groups:
                     if self.isInterruptionRequested():
@@ -1343,10 +1376,8 @@ class OCRWorker(QThread):
                     if auxiliary.deep:
                         auxiliary.read(self, doc, ocr_engine, frame, raw, rows, page_bounds)
                         continue
-                    scan = raw if pixels is enhanced else (
-                        self.preprocess_image(raw) if frame.turn else enhanced)
                     first_candidate = len(candidates)
-                    local_hits = collect(frame.upright, raw, scan, rows, frame=frame,
+                    local_hits = collect(frame.upright, raw, raw, rows, frame=frame,
                                          supplement=supplement if wrap.keywords and not frame.uncertain else None)
                     if supplemental:
                         from privacyguard.ocr.dense_retry import reconcile
@@ -1355,7 +1386,7 @@ class OCRWorker(QThread):
                         except Exception:
                             self._progress.issue(i, "密排图片定位未完成，已保留首轮结果")
                     if (whole and len(groups) == 1 and not frame.uncertain and wrap.keywords
-                            and (self.use_enhance or SCAN_SCALE != 1.5)
+                            and SCAN_SCALE != 1.5
                             and not (self.off_x or self.off_w or self.box_adjust_ratio)):
                         from privacyguard.ocr.print_reference import compare
                         try:
@@ -1381,6 +1412,9 @@ class OCRWorker(QThread):
                         mapped.append((rect, terms, rule))
                     if len(groups) == 1 or whole:
                         auxiliary.read(self, doc, ocr_engine, frame, raw, rows, page_bounds)
+                    if enhancement is not None and len(groups) == 1:
+                        enhancement.read(self, doc, ocr_engine, frame, raw, rows, page_bounds,
+                                         lambda reason: self._progress.issue(i, reason))
                 return mapped
 
             if not image_clip_rects:
@@ -1402,14 +1436,13 @@ class OCRWorker(QThread):
                         ),
                         clip_to_page_rect_fn=place,
                         on_position_failure=lambda: self._progress.issue(i, "图片命中位置不确定"),
-                        preprocess_fn=self.preprocess_image if self.use_enhance else None,
                         render_clip_fn=render_clip,
                         image_clip_rects=image_clip_rects,
                         on_block_failure_fn=unreadable,
                         is_cancelled_fn=self.isInterruptionRequested,
                         shared_person_names=self._pn_shared if pn_enabled else None,
                         # v40.2.3 门控：规则关闭时传 None，行缓存不构建（零开销）
-                        ocr_lines_sink=self._pn_lines_cache.setdefault(i, []) if pn_enabled else None,
+                        ocr_lines_sink=page_lines,
                         calculate_char_rect_fn=lambda box, text, span, img, chars: self.calculate_sub_rect(
                             box, text, span, img_region=img, chars=chars) if chars else None,
                         ocr_char_lines_sink=self._pn_char_lines_cache.setdefault(i, [])
@@ -1472,7 +1505,11 @@ class OCRWorker(QThread):
             self.interference_pages[i] = (auxiliary.used, auxiliary.limited)
         if auxiliary.deep:
             return auxiliary.finish([])
-        self._detect_marks(doc, rects, i)
+        # Keep signature labels local to this page, outside name backfill.
+        if check_signatures and page_lines:
+            labels.extend(page_lines)
+        self._detect_marks(doc, rects, i, lines=labels,
+                           check_signature_field=bool(labels or image_clip_rects))
         from privacyguard.ocr.line_wrap import distinct_candidates
         for candidate in (doc.call(lambda: list(distinct_candidates(candidates))) if candidates else []):
             if (candidate.rule == "称谓人名" and "可能" not in candidate.hint
@@ -1481,6 +1518,9 @@ class OCRWorker(QThread):
             literal_hits.extend(candidate.masks(self.keyword_replace_map, self.keyword_label))
         rects = literal_hits + rects
         initial = dedup_page_rects(rects) if len(rects) > 1 else rects
+        # Retain the original scan and watermark proposals first, across all clips.
+        if enhancement is not None and not self.isInterruptionRequested():
+            auxiliary.proposals.extend(enhancement.proposals)
         return auxiliary.finish(initial)
 
     def run(self):

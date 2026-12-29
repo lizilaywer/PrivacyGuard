@@ -99,8 +99,8 @@ def detect_star_in_roi(roi_mask):
                     return True
 
         return False
-    except Exception:
-        return False
+    except cv2.error as exc:
+        raise RuntimeError("印章图形未能检查") from exc
 
 
 def ocr_seal_region(roi_img, ocr_engine):
@@ -118,21 +118,18 @@ def ocr_seal_region(roi_img, ocr_engine):
     """
     if ocr_engine is None:
         return ""
-    try:
-        results = ocr_engine.recognize(roi_img)
-        texts = []
-        for r in results:
-            if hasattr(r, "text"):
-                texts.append(r.text)
-            elif isinstance(r, (list, tuple)) and len(r) >= 2:
-                texts.append(str(r[1]))
-        return "".join(texts)
-    except Exception:
-        return ""
+    results = ocr_engine.recognize(roi_img)
+    texts = []
+    for r in results:
+        if hasattr(r, "text"):
+            texts.append(r.text)
+        elif isinstance(r, (list, tuple)) and len(r) >= 2:
+            texts.append(str(r[1]))
+    return "".join(texts)
 
 
 def detect_seals(img_np, scan_scale, ocr_engine=None, page_origin=(0.0, 0.0),
-                 ring_close_px=None):
+                 ring_close_px=None, *, on_issue=None):
     """v37.7.18 cp52: 印章检测（多特征评分融合，应对变形/淡色/叠加场景）。
 
     v52 核心修复（针对用户反馈的三类问题）：
@@ -223,8 +220,22 @@ def detect_seals(img_np, scan_scale, ocr_engine=None, page_origin=(0.0, 0.0),
                 disc_fill = float(area / min_circle_area) if min_circle_area > 0 else 0.0
 
                 roi_img = img_np[y:y + h_rect, x:x + w_rect]
-                has_star = detect_star_in_roi(roi)
-                seal_text = ocr_seal_region(roi_img, ocr_engine)
+                # A failed auxiliary check must not discard a good shape, or
+                # report a page with unchecked marks as complete.
+                try:
+                    has_star = detect_star_in_roi(roi)
+                except Exception:
+                    if on_issue is None:
+                        raise
+                    on_issue("印章图形未检查")
+                    has_star = False
+                try:
+                    seal_text = ocr_seal_region(roi_img, ocr_engine)
+                except Exception:
+                    if on_issue is None:
+                        raise
+                    on_issue("印章文字未检查")
+                    seal_text = ""
                 has_keyword = any(kw in seal_text for kw in SEAL_KEYWORDS)
                 if not has_keyword:
                     has_keyword = any(ch in seal_text for ch in SEAL_CHAR_KEYWORDS)
@@ -254,10 +265,10 @@ def detect_seals(img_np, scan_scale, ocr_engine=None, page_origin=(0.0, 0.0),
                 if has_keyword:
                     if circularity > 0.5:
                         score += 3
-                        signals.append(f"文字:{seal_text[:8]}")
+                        signals.append("文字")
                     else:
                         score += 1
-                        signals.append(f"文字(低圆):{seal_text[:8]}")
+                        signals.append("文字(低圆)")
                 if score < 3:
                     continue
 
@@ -309,6 +320,7 @@ def detect_seals(img_np, scan_scale, ocr_engine=None, page_origin=(0.0, 0.0),
                          ','.join(signals))
 
     except Exception as e:
-        logger.error("[Seal Detection] 检测失败: %s: %s", type(e).__name__, e)
+        logger.error("[Seal Detection] 检测失败: %s", type(e).__name__)
+        raise
 
     return seal_rects

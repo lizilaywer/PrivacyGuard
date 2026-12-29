@@ -437,6 +437,9 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
         checks["sideways_scan_and_export"] = True
         _verify_watermark_read(window, root, run_scan)
         checks["watermark_reread_preview_and_export"] = True
+        from .ink_diagnostics import verify_ink_export
+        verify_ink_export(window, root, run_scan)
+        checks["ink_review_and_vector_export"] = True
 
         window._handle_dropped_files([str(word_path)])
         run_scan("Word scan", window.btn_scan.click)

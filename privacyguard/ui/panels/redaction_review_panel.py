@@ -39,7 +39,7 @@ class RedactionReviewPanel(QWidget):
         self.inspect_button.clicked.connect(self.inspect_requested)
         layout.addWidget(self.inspect_button)
         self.filter = QComboBox()
-        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "待确认（含跨行和补读）", "图片框核对"])
+        self.filter.addItems(["全部来源", "自动识别", "手工标记", "已排除", "待确认（跨行、补读、印章及签字）", "图片框核对"])
         self.filter.currentIndexChanged.connect(self._filter)
         layout.addWidget(self.filter)
         self.tree = QTreeWidget()
@@ -80,11 +80,11 @@ class RedactionReviewPanel(QWidget):
         self.clear_preview()
         super().hideEvent(event)
 
-    def preview_parts(self, page, parts, turn=0, *, key=None):
+    def preview_parts(self, page, parts, turn=0, *, key=None, ink=False):
         self.clear_preview()
         from privacyguard.ui.review_preview import review_preview
         try:
-            preview = review_preview(page, parts, self.width()-36, turn=turn, require_all=bool(key))
+            preview = review_preview(page, parts, self.width()-36, turn=turn, require_all=bool(key), ink=ink)
         except (TypeError, ValueError, RuntimeError, MemoryError, ZeroDivisionError):
             return
         if preview is not None:
@@ -139,7 +139,7 @@ class RedactionReviewPanel(QWidget):
         self.action_buttons["locate"].setEnabled(bool(row))
         self.action_buttons["confirmed"].setEnabled(source in ("ocr", "candidate", "_pending") and state == "pending")
         self.action_buttons["excluded"].setEnabled(source in ("ocr", "candidate", "_pending") and state != "excluded")
-        self.action_buttons["restore"].setText("恢复到待确认" if row.get("watermark") and state == "excluded"
+        self.action_buttons["restore"].setText("恢复到待确认" if row.get("needs_preview") and state == "excluded"
                                                else "恢复遮罩")
         self.action_buttons["restore"].setEnabled(source == "ocr" and state == "excluded")
 

@@ -10,7 +10,7 @@ from PyQt6.QtCore import QRectF
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTransform
 
 
-def review_preview(page, parts, width, *, require_all=False, turn=0):
+def review_preview(page, parts, width, *, require_all=False, turn=0, ink=False):
     """Use at most two small in-memory images. Never render the whole page."""
     width = max(176, min(360, int(width)))
     images = []
@@ -24,11 +24,16 @@ def review_preview(page, parts, width, *, require_all=False, turn=0):
             continue
         margin = min(32, max(3, min(w, h) * .88))
         vertical = min(6, h*.20)
+        if ink:
+            # Include nearby pen strokes and the outer ring, which are easily
+            # missed in the regular single-line strip.
+            margin = min(22, max(8, w*.18))
+            vertical = min(18, max(8, h*.28))
         if turn % 180:
             margin, vertical = min(6, w*.20), margin
         region = (area + (-margin, -vertical, margin, vertical)) & page.rect
         rw, rh = (region.height, region.width) if turn % 180 else (region.width, region.height)
-        zoom = min(6., (width-2)/rw, 72/rh)
+        zoom = min(6., (width-2)/rw, (168 if ink and len(parts) == 1 else 72)/rh)
         if zoom <= 0:
             continue
         pix = page.get_pixmap(clip=region, matrix=fitz.Matrix(zoom, zoom),

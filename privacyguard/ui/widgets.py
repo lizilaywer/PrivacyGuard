@@ -319,27 +319,22 @@ class SinglePageCanvas(QLabel):
         # 使用当前选中的颜色 (黑或白)
         painter.setBrush(self.mask_color)
 
-        # 1. 绘制 AI 框 + 叠加替换文本
+        # 1. 与 PDF 写出顺序一致，先画所有底色，避免重叠的印章吞掉替换文字。
         from privacyguard.utils.pdf_hits import effective_entry, reading_turn
         visible = effective_entry({"ocr": self.rects_ocr, "manual": self.rects_manual})
-        for item in visible["ocr"]:
-            r = _hit_rect(item)
-            sr = self.pdf_to_screen(r)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRect(sr)
-            replace_text = _hit_replace_text(item)
-            if replace_text:
-                self._draw_replace_text(painter, sr, replace_text, reading_turn(item))
+        labels = []
+        painter.setPen(Qt.PenStyle.NoPen)
+        for layer in ("ocr", "manual"):
+            for item in visible[layer]:
+                sr = self.pdf_to_screen(_hit_rect(item))
+                painter.drawRect(sr)
+                replace_text = _hit_replace_text(item)
+                if replace_text:
+                    labels.append((sr, replace_text, reading_turn(item)))
 
-        # 2. 绘制 手动框 + 叠加替换文本
-        for item in visible["manual"]:
-            r = _hit_rect(item)
-            sr = self.pdf_to_screen(r)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRect(sr)
-            replace_text = _hit_replace_text(item)
-            if replace_text:
-                self._draw_replace_text(painter, sr, replace_text, reading_turn(item))
+        # 2. 在每个原词位置只写一次替换文本。
+        for sr, replace_text, turn in labels:
+            self._draw_replace_text(painter, sr, replace_text, turn)
 
         # 3. 绘制 拖拽框 (始终红色边框，提示用)
         if self.drawing and not self.current_rect.isEmpty():

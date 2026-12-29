@@ -22,6 +22,7 @@ class ReleaseInputs(TestCase):
         self.assertIn("sideways_scan_and_export", REQUIRED_CHECKS)
         self.assertIn("watermark_prompt_undo_and_export", REQUIRED_CHECKS)
         self.assertIn("watermark_reread_preview_and_export", REQUIRED_CHECKS)
+        self.assertIn("ink_review_and_vector_export", REQUIRED_CHECKS)
         report = dict(status="ok", version="12", checks=dict.fromkeys(REQUIRED_CHECKS, True))
         verify_smoke_result(report, "12")
         for key in REQUIRED_CHECKS:

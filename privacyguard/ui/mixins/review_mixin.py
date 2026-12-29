@@ -207,9 +207,9 @@ class ReviewMixin:
             if row.get("geometry"):
                 self._flash_search_hit(row.get("parts") or row["geometry"])
                 if self.review_dock.isVisible():
-                    key = (self.current_page, row["choice_key"]) if row.get("watermark") else None
+                    key = (self.current_page, row["choice_key"]) if row.get("needs_preview") else None
                     self.review_panel.preview_parts(self.doc[self.current_page], row.get("parts") or [row["geometry"]],
-                                                    row.get("reading_turn", 0), key=key)
+                                                    row.get("reading_turn", 0), key=key, ink=bool(row.get("ink")))
             self._set_info_bar_message(f'已定位第 {self.current_page+1} 页，请核对选定位置。')
         elif self.word_doc is not None and "key" in row:
             from privacyguard.utils.word_preview_extra import locate_block
@@ -221,7 +221,7 @@ class ReviewMixin:
             return
         if row["source"] in ("status", "rule"):
             return
-        if row.get("watermark") and row["source"] == "_pending" and state == "confirmed":
+        if row.get("needs_preview") and row["source"] == "_pending" and state == "confirmed":
             if getattr(self.review_panel, "preview_key", None) != (row["page"], row["choice_key"]):
                 self.review_locate(row)
                 self._set_info_bar_message("请先看清原图橙框再确认。无法预览时，请在原页手工框选。")
@@ -271,14 +271,14 @@ class ReviewMixin:
                 return
             from privacyguard.utils.review_decisions import decide_pdf_group
             if not decide_pdf_group(entry, row, state, fingerprint):
-                if state == "restore" and row.get("watermark"):
+                if state == "restore" and row.get("needs_preview"):
                     self._set_info_bar_message("未恢复，请检查此处已有的标记或重新补查。")
                 return
             if hasattr(self, "btn_save"):
                 self.btn_save.setEnabled(True)
             self._capture_undo_state()
             self.render_view()
-            if state == "restore" and row.get("watermark"):
+            if state == "restore" and row.get("needs_preview"):
                 self.show_pending_review()
                 self._set_info_bar_message("已恢复到待确认。请核对原图橙框，确认后才遮罩。")
             elif row["source"] == "_pending":

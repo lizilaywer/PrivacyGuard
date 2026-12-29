@@ -84,7 +84,7 @@ class InterferencePage:
         return initial + result if result else initial
 
 
-def _matches(worker, owner, view, frame, page_bounds, deep, *, verify=None):
+def _matches(worker, owner, view, frame, page_bounds, deep, *, verify=None, origin="watermark"):
     scale = worker.scan_scale
     h, w = view.image.shape[:2]
     local_clip = (0., 0., w/scale, h/scale)
@@ -137,12 +137,13 @@ def _matches(worker, owner, view, frame, page_bounds, deep, *, verify=None):
             return
         label = worker.keyword_replace_map.get(terms[0], "") if literal else ""
         rule_id = token(tuple(terms))
-        group = "wm-" + token([tuple(round(x, 4) for x in r.getRect()) for r in boxes],
-                              rule_id, rule, label, targeted)
+        prefix = "enh-" if origin == "enhance" else "wm-"
+        group = prefix + token([tuple(round(x, 4) for x in r.getRect()) for r in boxes],
+                               rule_id, rule, label, targeted)
         results.extend(grouped_parts(
-            boxes, label, group, origin="watermark", kind="deep" if deep else "quick",
+            boxes, label, group, origin=origin, kind="deep" if deep else "quick",
             rule=rule, rule_id=rule_id, action="targeted" if targeted else "scan",
-            status="suggested", review_hint="补读位置，请对照原图",
+            status="suggested", review_hint="图像增强补读" if origin == "enhance" else "补读位置，请对照原图",
             conflict=literal and len({worker.keyword_replace_map.get(t, "") for t in terms}) > 1,
             **({"reading_turn": frame.turn} if frame.turn else {})))
 

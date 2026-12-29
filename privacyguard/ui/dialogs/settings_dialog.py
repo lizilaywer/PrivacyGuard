@@ -347,6 +347,11 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         split_index = (len(rule_items) + 1) // 2
         for index, (name, pattern) in enumerate(rule_items):
             cb = QCheckBox(name)
+            if name in ("印章", "签名手印"):
+                cb.setText(name + "（PDF）")
+                cb.setToolTip("自动遮盖识别到的印章，疑似淡章请在复核栏确认。黑白章、残章需手工检查。"
+                              if name == "印章" else
+                              "自动遮盖识别到的手印，签字栏附近的笔迹需看原图确认。请手工检查其他签字和灰色手印。")
             if current_rules and pattern in current_rules: cb.setChecked(True)
             elif not current_rules and name in ["身份证号", "手机号码"]: cb.setChecked(True)
             self.checks[name] = cb
@@ -610,7 +615,8 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         calibrate_tip.setWordWrap(True)
         calibrate_card_layout.addWidget(calibrate_tip)
 
-        self.cb_enhance = QCheckBox("开启图像增强 (仅针对手写体)")
+        self.cb_enhance = QCheckBox("图像增强补读（含手写文字）")
+        self.cb_enhance.setToolTip("先识别原图，再补读部分漏行和低置信文字。新增位置须在脱敏复核中对照原图确认。")
         self.cb_enhance.setChecked(use_enhance)
         self.cb_enhance.toggled.connect(self._refresh_precision_summary)
         calibrate_card_layout.addWidget(self.cb_enhance)

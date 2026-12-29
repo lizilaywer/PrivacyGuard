@@ -192,5 +192,5 @@ def detect_signatures(img_np, scan_scale, page_origin=(0.0, 0.0)):
         return kept
 
     except Exception as e:
-        logger.error("[Signature Detection] 检测失败: %s: %s", type(e).__name__, e)
-        return []
+        logger.error("[Signature Detection] 检测失败: %s", type(e).__name__)
+        raise

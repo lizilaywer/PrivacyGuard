@@ -176,11 +176,17 @@ def _rulings(image, ink):
     return bars
 
 
-def _bands(details, deep, image, observed):
+def _bands(details, deep, image, observed, *, short=False):
     """Split at gutters and vertical rulings before asking OCR to read a row."""
     w = details.shape[1]
-    ink = (details < (195 if deep else 207)).astype(np.uint8)
-    bars = _rulings(image, ink)
+    if short:
+        # A long upright handwriting stroke may be as tall as a printed cell.
+        # Split only at sustained rulings, and keep delicate pen strokes.
+        ink = (details < min(226, int(np.median(details[::5, ::5])) - 25)).astype(np.uint8)
+        bars = cv2.morphologyEx(ink, cv2.MORPH_OPEN, np.ones((max(81, len(ink)//12 | 1), 1), np.uint8))
+    else:
+        ink = (details < (195 if deep else 207)).astype(np.uint8)
+        bars = _rulings(image, ink)
     # A skewed or compressed table rule has a jagged one-to-three pixel
     # fringe. Keep that fringe out of the first / last glyph measurement.
     # This only affects row discovery; read the unaltered colour crop.
@@ -188,7 +194,10 @@ def _bands(details, deep, image, observed):
     border = cv2.dilate(bars, np.ones((1, 2 * margin + 1), np.uint8))
     ink = cv2.subtract(ink, border)
     count = ink.sum(axis=1)
-    if deep:
+    if short:
+        active = (count >= 2).astype(np.uint8)[:, None]
+        active = cv2.morphologyEx(active, cv2.MORPH_CLOSE, np.ones((5, 1), np.uint8)).ravel().astype(bool)
+    elif deep:
         active = count > max(9, w * .023)
     else:
         # Spread-out print occasionally contains an internal blank scanline.
@@ -203,7 +212,7 @@ def _bands(details, deep, image, observed):
         if not 9 <= height <= 76:
             continue
         strip = ink[y:bottom]
-        xs = np.flatnonzero(strip.sum(axis=0) > 1)
+        xs = np.flatnonzero(strip.sum(axis=0) > (0 if short else 1))
         if len(xs) < 3:
             continue
         rulings = np.flatnonzero(bars[y:bottom].any(axis=0))
@@ -214,11 +223,12 @@ def _bands(details, deep, image, observed):
             # Keep short labels as barriers, even if they cannot be reread.
             if right - left >= height * .4 and len(observed) < 512:
                 observed.append(((y + bottom) / 2, left, right))
-            if not 3 * height < right - left < 60 * height:
+            if not (1.25 if short else 3) * height < right - left < 60 * height:
                 continue
-            if not .04 < strip[:, left:right].mean() < .67:
+            if not (.025 if short else .04) < strip[:, left:right].mean() < .67:
                 continue
-            yield max(0, left - 1), y, min(w, right + 1), bottom
+            pad = 1 if short else 0
+            yield max(0, left - 1), max(0, y-pad), min(w, right + 1), min(len(ink), bottom+pad)
 
 
 def _priority(rect, lines):
@@ -296,12 +306,14 @@ def _read(result, boxes, recognize, cancelled):
             result.rows.append(OCRResult(text, _box(rect), [], float(confidence), "rapidocr", 0))
 
 
-def read_interference(image, records, engine, cancelled, *, deep=False, max_rows=None):
+def read_interference(image, records, engine, cancelled, *, deep=False, max_rows=None, enhance=None):
     """Return an auxiliary pass, or None when the inexpensive gate found no reason.
 
     Only call inside OCR on an upright block, never during document opening.
     A deep pass is user-requested and does not depend on detector success.
     The caller owns the cumulative page budget and confirmation of matches.
+    The opt-in enhancement pass reuses this layout and its barriers for
+    uncertain or missing rows, including short words, on ordinary paper.
     """
     _check(cancelled)
     result = ReadPass(image, [], 0.)
@@ -315,9 +327,9 @@ def read_interference(image, records, engine, cancelled, *, deep=False, max_rows
     lines = []
     if not deep:
         lines = _measure(records[:512]) if records else []
-        if not _interference(image, lines):
+        if enhance is None and not _interference(image, lines):
             return None
-    limit = _DEEP_ROWS if deep else _AUTO_ROWS
+    limit = _DEEP_ROWS if deep else (6 if enhance is not None else _AUTO_ROWS)
     if max_rows is not None:
         limit = min(limit, max(0, int(max_rows)))
     recognize = getattr(engine, "recognize_lines", None)
@@ -325,7 +337,8 @@ def read_interference(image, records, engine, cancelled, *, deep=False, max_rows
         result.limited = True
         return result
     _check(cancelled)
-    details = _contrast(image, 5 if deep else 7)
+    details = (cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if enhance is not None
+               else _contrast(image, 5 if deep else 7))
     if deep:
         angle = _tilt(details)
         _check(cancelled)
@@ -337,7 +350,7 @@ def read_interference(image, records, engine, cancelled, *, deep=False, max_rows
             details = _contrast(result.image, 5)
     _check(cancelled)
     candidates, observed = [], []
-    for rect in _bands(details, deep, result.image, observed):
+    for rect in _bands(details, deep, result.image, observed, short=enhance is not None):
         rank = 0. if deep else _priority(rect, lines)
         if rank is not None:
             candidates.append((rank, rect))
@@ -359,7 +372,23 @@ def read_interference(image, records, engine, cancelled, *, deep=False, max_rows
     _check(cancelled)
     boxes.sort(key=lambda rect: (rect[1], rect[0]))
     observed.extend(_gap_barriers(details, boxes))
+    if enhance is not None:
+        # Measure partial words on a private, contrast-rescaled plane. Never
+        # use the thickened OCR input for final geometry or preview.
+        for x, y, r, b in boxes:
+            roi = details[y:b, x:r]
+            if int(roi.min()) > 100 and np.ptp(roi) >= 25:
+                cv2.normalize(roi, roi, 0, 255, cv2.NORM_MINMAX)
+        # Keep the worker's BGR contract without a second full-colour buffer.
+        result.image = np.broadcast_to(details[:, :, None], image.shape)
     del details
-    _read(result, boxes, recognize, cancelled)
+
+    def enhanced_rows(crops):
+        # _read supplies isolated copies. Only these copies may be modified.
+        prepared = [enhance(crop) for crop in crops]
+        _check(cancelled)
+        return recognize(prepared)
+
+    _read(result, boxes, enhanced_rows if enhance is not None else recognize, cancelled)
     result._skipped = _barriers(result, observed, lines)
     return result

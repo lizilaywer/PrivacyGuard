@@ -149,6 +149,7 @@ REQUIRED_CHECKS = frozenset({
     "position_scoped_financial_candidates", "literal_phrase_and_export_warning_choice",
     "offline_ocr_real_inference", "scanned_keyword_wrap_confirmation", "sideways_scan_and_export",
     "watermark_prompt_undo_and_export", "watermark_reread_preview_and_export",
+    "ink_review_and_vector_export",
     "version_resource",
     "wrapped_pdf_review_undo_and_encrypted_export", "wrapped_word_table_and_soft_break_export",
     "pdf_preview_navigation", "scan_completion_and_export", "mainwindow_and_docx_open_close",

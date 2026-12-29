@@ -37,7 +37,9 @@ class WordWorker(QThread):
         super().__init__(parent)
         self.word_doc = word_doc
         self.word_data = word_data
-        self.rules = list(rules or [])
+        # PDF-only detector tokens must never run as literal Word regexes.
+        self.rules = [rule for rule in (rules or [])
+                      if rule not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__")]
         self.keyword_replacements = configured_keywords(custom_keywords, custom_keyword_rules)
         self.keyword_patterns = compile_keyword_patterns(self.keyword_replacements)
         self.custom_keywords = [re.escape(term) for term in self.keyword_replacements]

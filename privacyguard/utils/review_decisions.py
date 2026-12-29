@@ -35,10 +35,22 @@ def page_fingerprint(page):
     return digest.hexdigest()
 
 
+def _preview_meta(info):
+    from .watermark_proposals import PREVIEW_ORIGINS
+    if isinstance(info, dict) and info.get("origin") in PREVIEW_ORIGINS:
+        return {k: info[k] for k in ("origin", "kind") if info.get(k)}
+    return {}
+
+
+def _preview_flags(info):
+    origin = _preview_meta(info).get("origin")
+    return {"needs_preview": True, origin: True} if origin else {}
+
+
 def _choice_key(info):
     """First rectangles may coincide for a word and a longer wrapped phrase."""
     from .pdf_hits import token
-    prefix = "wm:" if info.get("origin") == "watermark" else ""
+    prefix = {"watermark": "wm:", "ink": "ink:", "enhance": "enh:"}.get(_preview_meta(info).get("origin"), "")
     return prefix + token(info.get("parts", [info["geometry"]]), info.get("rule", ""),
                  info.get("rule_id", ""), info.get("replace_text", ""),
                  info.get("action") == "targeted")
@@ -48,8 +60,7 @@ def _hit_choice(group):
     from .pdf_hits import reading_turn, value
     hit = group[0]
     return {"geometry": geometry(hit), "parts": [geometry(h) for h in group],
-            **({"origin": "watermark"} if value(hit, "origin") == "watermark" else {}),
-            **({"kind": value(hit, "kind")} if value(hit, "origin") == "watermark" and value(hit, "kind") else {}),
+            **_preview_meta(hit),
             **({"reading_turn": reading_turn(hit)} if reading_turn(hit) else {}),
             "action": value(hit, "action"), "review_hint": value(hit, "review_hint"),
             "replace_text": next((value(h, "replace_text") for h in group if value(h, "replace_text")), ""),
@@ -63,7 +74,7 @@ def pdf_review_hits(entry, hits, fingerprint, *, targeted=False):
     positions = {tuple(geometry(h)) for h in hits} if targeted else set()
     choices = {}
     for decision in entry.get("_review", []):
-        if decision.get("origin") == "watermark":
+        if _preview_meta(decision):
             decision["stale"] = decision.get("fingerprint") != fingerprint
             continue
         if (decision.get("action") == "targeted") != targeted:
@@ -129,9 +140,11 @@ def pending_message(data):
     count = pending_count(data)
     if not count:
         return ""
-    from .watermark_proposals import is_proposal
-    kind = ("待确认项（含水印补读）" if any(is_proposal(h) for entry in data.values()
-            if isinstance(entry, dict) for h in entry.get("_pending", ())) else "跨行或关联候选")
+    origins = {_preview_meta(h).get("origin") for entry in data.values()
+               if isinstance(entry, dict) for h in entry.get("_pending", ())}
+    sources = [name for key, name in (("ink", "印章或签字"), ("enhance", "增强补读"),
+                                     ("watermark", "水印补读")) if key in origins]
+    kind = ("待确认项（含" + "、".join(sources) + "）") if sources else "跨行或关联候选"
     return f"还有 {count} 处{kind}尚未确认。这些位置尚未遮罩，继续导出不会应用待确认标记。请在「脱敏复核」中核对。"
 
 
@@ -198,7 +211,7 @@ def decide_pdf_group(entry, row, state, fingerprint):
         label = prior.get("replace_text", "")
         params = {k: prior[k] for k in ("rule", "rule_id", "action", "origin", "review_hint", "conflict",
                                         "reading_turn") if prior.get(k)}
-        if prior.get("origin") == "watermark":
+        if _preview_meta(prior):
             # Exclusion did not require a preview. Restore the whole proposal,
             # never bypass its normal original-page preview and confirmation.
             from .watermark_proposals import novel_groups
@@ -238,7 +251,7 @@ def decide_pdf_group(entry, row, state, fingerprint):
         selected = {id(h) for h in group}
         hits[:] = [h for h in hits if id(h) not in selected]
     if row["source"] == "_pending" and state == "confirmed":
-        explicit = value(hit, "action") == "targeted" or value(hit, "origin") == "watermark"
+        explicit = value(hit, "action") == "targeted" or bool(_preview_meta(hit))
         destination = "manual" if explicit else "ocr"
         active = entry[destination]
         active[:] = [h for h in active if not value(hit, "group") or value(h, "group") != value(hit, "group")]
@@ -261,15 +274,19 @@ def pdf_review_rows(page, entry):
             if source == "_pending":
                 if value(hit, "origin") == "watermark":
                     label = ("补读跨行 · " if len(group) > 1 else "水印补读 · ") + label
+                elif value(hit, "origin") == "ink":
+                    label = "疑似" + label
+                elif value(hit, "origin") == "enhance":
+                    label = "增强补读 · " + label
                 else:
                     label = ("跨行待确认 · " if len(group) > 1 else "关联待确认 · ") + label
             if value(hit, "conflict"):
                 label += " · 多条替换规则"
             hint = value(hit, "review_hint")
-            if hint and not (source == "_pending" and hint == "跨行"):
+            if hint and not (source == "_pending" and (hint == "跨行" or value(hit, "origin") in ("ink", "enhance"))):
                 label += " · " + hint
             yield {"page": page, "source": source, "index": index, "geometry": position, "choice_key": key,
-                   **({"watermark": True} if value(hit, "origin") == "watermark" else {}),
+                   **_preview_flags(hit),
                    "parts": [geometry(h) for h in group], "group": value(hit, "group"),
                    **({"reading_turn": reading_turn(hit)} if reading_turn(hit) else {}),
                    "reason": hint or label, "check_bounds": hint.startswith("图片框"),
@@ -281,10 +298,11 @@ def pdf_review_rows(page, entry):
             stale = d.get("stale", False)
             yield {"page": page, "source": "status" if stale else "ocr", "geometry": d["geometry"],
                    "choice_key": _choice_key(d),
-                   **({"watermark": True} if d.get("origin") == "watermark" else {}),
+                   **_preview_flags(d),
                    **({"reading_turn": reading_turn(d)} if reading_turn(d) else {}),
                    "parts": d.get("parts", [d["geometry"]]), "state": "stale" if stale else "excluded",
-                   "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")}
+                   "label": f"第 {page+1} 页 · " + ("原排除已失效，请重新复核" if stale else "已排除位置")
+                            + (" · " + d["rule"] if isinstance(d.get("rule"), str) and d["rule"] else "")}
 
 
 def valid_pdf_decisions(items):

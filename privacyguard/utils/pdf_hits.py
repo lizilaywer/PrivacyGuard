@@ -36,6 +36,11 @@ def group_key(hit):
     return value(hit, "group") or None
 
 
+def is_mark(hit):
+    """These graphic rules are independent decisions even inside a word box."""
+    return value(hit, "origin") == "ink" or value(hit, "rule") in ("印章", "签名手印")
+
+
 def hit_groups(hits):
     """Stable order, including legacy standalone QRectFs."""
     groups = {}
@@ -160,6 +165,14 @@ def merge_rectangles(items, *, topmost=False, iou=None):
                 if _same_part(item, old, rect, prev, topmost):
                     matches.append(idx)
                 continue
+            # Both passes of scan dedup must keep the source boxes. A repeated
+            # delivery of the same mark on an incomplete page is idempotent.
+            if not topmost and (is_mark(item) or is_mark(old)):
+                if (value(item, "rule") == value(old, "rule")
+                        and value(item, "origin") == value(old, "origin")
+                        and all(abs(a-b) <= .000101 for a, b in zip(rect.getCoords(), prev.getCoords()))):
+                    matches.append(idx)
+                continue
             if not _overlap(rect, prev):
                 continue
             if iou is not None:
@@ -199,6 +212,9 @@ def _resolve_groups(manual, auto):
     groups = [("manual", group) for group in reversed(hit_groups(manual))]
     groups.extend(("ocr", group) for group in sorted(
         reversed(hit_groups(auto)), key=len, reverse=True))
+    graphics = {i for i, (_, g) in enumerate(groups) if is_mark(g[0])}
+    labelled = {i for i, (_, g) in enumerate(groups)
+                if any(value(h, "replace_text") for h in g)} if graphics else set()
     parents = list(range(len(groups)))
 
     def root(i):
@@ -213,6 +229,12 @@ def _resolve_groups(manual, auto):
     for i, box in sorted(boxes, key=lambda pair: pair[1].top()):
         active = [(j, other) for j, other in active if other.bottom() > box.top()]
         for j, other in active:
+            # Never grow a signature into a surrounding rectangle on account
+            # of an offset handprint. A seal covering several words cannot
+            # join them into one giant replacement or move their labels.
+            if i in graphics or j in graphics:
+                if i in labelled or j in labelled or not (box.contains(other) or other.contains(box)):
+                    continue
             if i != j and _overlap(box, other):
                 a, b = root(i), root(j)
                 parents[max(a, b)] = min(a, b)
@@ -248,7 +270,7 @@ def _resolve_groups(manual, auto):
 def effective_entry(entry):
     """Manual masks win labels, never reduce coverage of an automatic hit."""
     manual, auto = entry.get("manual", []), entry.get("ocr", [])
-    if any(group_key(h) for layer in (manual, auto) for h in layer):
+    if any(group_key(h) or is_mark(h) for layer in (manual, auto) for h in layer):
         return _resolve_groups(manual, auto)
     if not manual or (len(manual) == 1 and not auto):
         return {"manual": manual, "ocr": auto}

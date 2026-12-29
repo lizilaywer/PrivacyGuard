@@ -9164,6 +9164,11 @@ sudo dnf install antiword
         if not any(self.active_rules) and not configured_keywords(self.custom_keywords, self.custom_keyword_rules):
             QMessageBox.information(self, "尚未选择规则", "请先在设置中勾选要查找的内容，或添加自定义关键词。已有遮罩保持不变。")
             return
+        if (self.word_doc and not any(r for r in self.active_rules
+                                     if r not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__"))
+                and not configured_keywords(self.custom_keywords, self.custom_keyword_rules)):
+            QMessageBox.information(self, "请先选择文字规则", "印章和签名手印检测仅用于 PDF。请检查 Word 中的图片，或转成 PDF 后再扫描。已有标记保持不变。")
+            return
         if self._source_revision is not None:
             try:
                 self._source_revision.verify()
