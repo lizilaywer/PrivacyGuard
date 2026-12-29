@@ -1,5 +1,11 @@
 # 交接现场
 
+## 2026-12-29 · v40.4.6 平铺水印与导出
+
+- `codex/release-40-4-6` 从试用 `47978f2` 继续，正式基线 `bd7b18b`。以 [v40.4.6 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6)、两个 ZIP 和两份 SHA-256 为准。远端 main 只快进，本机旧 main 保持独立。
+- [复验和限制](RELEASE_AUDIT_20261229_V4046.md)包含速度、样本和页外文字保护。不要分发试用包。正文同名字段须另行脱敏，图片内水印不擦除。回退用 [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) 独立解压，保留原件。
+- 依据[检查表](RELEASE_CHECKLIST.md)核对两端原生构建、附件和[网站更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-6)。私人卷宗、导出、备份、日志和本地配置留在仓库外。
+
 ## 2026-12-29 · Windows 平铺水印试用
 
 分支 `codex/watermark-tile-safety`，程序 `4a557ee`，基于正式 v40.4.5 的 `bd7b18b`。详见[平铺水印复验](WATERMARK_TILES_20261229.md)。试用目录 `releases/candidates/watermark-tile-preview/`，备份 `backups/wm_405_trial/`。只在本地试用，禁止替换正式附件。原件、测试数据、日志和包不入库。正式发布另行验证两端。
@@ -48,11 +54,4 @@
 - 程序入口、固定依赖与模型不变。真实样本、测试输出、配置和备份不进仓库。旧 Windows 试用包仅作差异比较。官网 `lizilaywer/privacyguard-site` 的首页、下载页、更新记录按 [发布检查表](RELEASE_CHECKLIST.md) 同步。
 - 发布核验查看 [CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 与正式页的两个 ZIP、两个同名校验文件。需回退时单独解压 [v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1)，保留原件并重新核对横向、倒置及密排行。
 
-## v40.4.1 发布交接留档
-
-- 2026-12-27 · v40.4.1 发布线。任务分支 `codex/dense-scan-wrap` 从远端 `main` 的 v40.4.0 继续。请以 [GitHub 标签](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) 和 [CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml) 核对实际发布状态。本机独立的 `main` 仍有旧历史，不要合回发布线。
-- 本轮包括密排扫描页补查、预览确认、短行与既有跨行命中保护、导出后复核状态恢复和 Windows ZIP 过滤。入口与边界见 [STATUS](STATUS.md)、[DEV_LOG](DEV_LOG.md)。无需拼接测试版文件。测试样本、用户配置及产物不入库。
-- 两端下载及校验在同一发布页，回退用 [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0)。Windows 为 x64，Mac 为 macOS 14+ 苹果芯片临时签名版，未验证 Intel Mac。官网独立仓库 `lizilaywer/privacyguard-site`，发布后核对首页、下载与更新记录。旧网盘不沿用新版摘要。
-- 后续发布按 [发布检查表](RELEASE_CHECKLIST.md) 操作。保留下方上一版交接，旧数字只属于对应标签。
-
-旧版留档含 v40.4.0 的[完整交接](https://github.com/lizilaywer/PrivacyGuard/blob/v40.4.4/docs/current/HANDOFF.md)和[整改记录](REMEDIATION_RESULTS_20261226.md)。勿合并本机独立 main，勿分发 v40.2.3 Windows。
+历史交接参见 [v40.4.5 存档](https://github.com/lizilaywer/PrivacyGuard/blob/v40.4.5/docs/current/HANDOFF.md)。勿合入独立本机 main，勿分发 v40.2.3 Windows。

@@ -1,5 +1,9 @@
 # Agent Context — 背景与历史（从 AGENTS.md 外移）
 
+## v40.4.6 · 证号平铺和页外文字（2026-12-29）
+
+cp40 首屏只读提示不能授权写入。`plan_text` 绑定可见项与页外副本，`watermark_tiles` 核对完整网格、样式及可疑残片，`watermark_edit` 定位重复操作数并核对未选字符和图形。`PageEdit.commit(prune=True)` 以 garbage=1 清理后重开，旧证号流仍可达时不得替换工作台。旧对象号检查依赖不重排 xref。详见[复验](RELEASE_AUDIT_20261229_V4046.md)。
+
 ## v40.4.5 · 印章、签字和图形保护（2026-12-29）
 
 - `mark_review` 和 `ink_candidates` 给出原图候选，复用原图复核和手工框。手印与文字分开保存，`pdf_hits` 只在有效输出范围去重。签字栏与印刷标点的边界优先用原生文字坐标。

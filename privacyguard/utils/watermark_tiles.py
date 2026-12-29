@@ -13,9 +13,8 @@ from collections import defaultdict
 import math
 import re
 
-import fitz
-
 _NUMBER = re.compile(r"[0-9]{8,20}")
+_TITLE = re.compile(r"^(?:(?:律师执业|律师|执业)证(?:书)?号:?|律师(?=[0-9]))")
 _MAX_TILES = 512
 
 
@@ -67,27 +66,38 @@ def extend(lines, rect, targets, *, credential, key, span_text, visible, light):
         if reason == "credential":
             anchors[key("".join(map(span_text, lines[i]["spans"])))].append(i)
     peers = defaultdict(list)
+    if len(anchors) > _MAX_TILES:
+        return set(), True
     numbers = {match[0] for text in anchors for match in _NUMBER.finditer(text)}
-    names = {name for text in anchors for name in re.findall(r"[\u3400-\u9fff]{2,4}", text)
-             if name not in ("律师", "律师执业", "执业证号")}
+    names = set()
+    for text, indices in anchors.items():
+        # An opaque caption may repeat the same ID as a pale stamp. Text
+        # equality alone does not authorize removal of both.
+        if len({all(light(s) for s in lines[i]["spans"]) for i in indices}) > 1:
+            return set(), True
+        name = _NUMBER.sub("", _TITLE.sub("", text)).strip("-_·/").removesuffix("律师")
+        if len(name) >= 2:
+            names.add(name)
+    # Fragments only veto a cut. Never infer an extra target from a prefix.
+    fragments = {part for n in numbers for k in range(6, len(n))
+                 for part in (n[:k], n[-k:])}
     for i, line in enumerate(lines):
         if i in targets:
             continue
-        diagonal = min(map(abs, line["dir"])) >= .34
-        if not anchors and not diagonal:
-            continue
+        x0, y0, x1, y1 = line["bbox"]
+        inside = x0 < rect.x1 and x1 > rect.x0 and y0 < rect.y1 and y1 > rect.y0
         # A diagonal's bounding box can touch the corner even when all
         # glyphs fall outside it. Do not ignore an unclassified duplicate.
-        on_page = fitz.Rect(line["bbox"]).intersects(rect) and visible(line)
-        if on_page and (not anchors or not diagonal):
+        on_page = inside and visible(line)
+        if on_page and (not anchors or min(map(abs, line["dir"])) < .34):
             continue
         text = key("".join(map(span_text, line["spans"])))
         if text in anchors:
             if on_page:
                 return set(), True
             peers[text].append(i)
-        elif (not on_page and (text in names or any(m[0] in numbers for m in _NUMBER.finditer(text))
-                               or (diagonal and credential.fullmatch(text)))):
+        elif (not on_page and (text in names or text in fragments or credential.fullmatch(text)
+                               or any(m[0] in numbers for m in _NUMBER.finditer(text)))):
             return set(), True
 
     extra = set()

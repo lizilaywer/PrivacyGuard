@@ -2,6 +2,15 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
+## [v40.4.6](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6) - 2026-12-29 · 加快平铺水印去除，核对纸面外的姓名和证号
+
+[Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-v40.4.6-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-40.4.6-macOS-arm64-portable.zip) · [操作示例](user-guides/用户使用手册.md#watermark) · [复验与限制](docs/current/RELEASE_AUDIT_20261229_V4046.md) · [回退到 v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)
+
+- 保留打开后的自动提示和工具栏入口。用户确认后才检查全文，打开时不启动 OCR。
+- 修复部分 PDF 无法去除斜排水印或只去掉纸面内文字的问题。一次处理能确认同组的姓名、证号及其页外副本。
+- 保护正文中的档案标题、独立编号和同名字段。遇到页外残片、样式冲突或被其他对象引用的旧水印时，保留相关内容并提示。
+- 旧版处理过敏感水印的文件建议从原件重新检查。印进扫描底图的水印仍会保留，导出后请重开复核。
+
 ## [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) - 2026-12-29 · 签字与淡章复核，清除遮罩下的绘图线条
 
 [Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.5/PrivacyGuard-v40.4.5-Windows-Portable.zip) · [macOS 14+ 苹果芯片](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.5/PrivacyGuard-40.4.5-macOS-arm64-portable.zip) · [操作示例](user-guides/用户使用手册.md#ink) · [复验与限制](docs/current/RELEASE_AUDIT_20261229_V4045.md) · [回退到 v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4)

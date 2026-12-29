@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新 2026-12-29 ｜ 正式基线 v40.4.5 ｜ [印章和签字复验](RELEASE_AUDIT_20261229_V4045.md)
+最后更新 2026-12-29 ｜ 正式基线 v40.4.6 ｜ [平铺水印复验](RELEASE_AUDIT_20261229_V4046.md)
 
 ---
 
@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 147 个 .py / 32,107 行（as of v40.4.5 本地水印试用）
+privacyguard/                    # 147 个 .py / 32,118 行（as of v40.4.6）
 ├── ink_diagnostics.py           # 签字和印章的桌面自检
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
@@ -196,10 +196,10 @@ releases/windows/
 
 ---
 
-## 当前版本信息（as of v40.4.5 本地水印试用）
+## 当前版本信息（as of v40.4.6）
 
-- **版本**：v40.4.5（`version.txt` 为唯一来源）
+- **版本**：v40.4.6（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
 - **`main.py`**：9,994 行
-- **`privacyguard/`**：147 个 Python 文件 / 32,107 行
-- **测试**：`tests/unit` 1,313 项（111 个 `test_*.py`），导航 33 项和水印 16 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
+- **`privacyguard/`**：147 个 Python 文件 / 32,118 行
+- **测试**：`tests/unit` 1,316 项（111 个 `test_*.py`），导航 33 项和水印 16 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。

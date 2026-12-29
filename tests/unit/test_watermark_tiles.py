@@ -194,6 +194,44 @@ class TileTests(unittest.TestCase):
                 self.assertFalse(wm.inspect_page(p, quick=True).count)
                 self.assertFalse(wm.inspect_page(p, manual=True).count)
 
+    def test_unmatched_credential_fragments_never_authorize_a_partial_cut(self):
+        for fragment in ("示例", "0" * 12, "0" * 6, "证号" + "0" * 17):
+            with self.subTest(fragment=fragment), fitz.open() as d:
+                p = d.new_page()
+                put(p, "律师执业证号" + "0" * 17 + "示例律师", size=19, alpha=.2)
+                put(p, fragment, x=-500, y=-250, size=19, alpha=.2)
+                original = p.read_contents()
+                self.assertEqual(wm.inspect_page(p, quick=True).count, 1)
+                self.assertTrue(wm.inspect_page(p).uncertain)
+                self.assertEqual(wm.remove_watermark_from_stream(d, p), 0)
+                self.assertEqual(p.read_contents(), original)
+
+    def test_full_off_sheet_credentials_warn_on_pages_without_visible_anchor(self):
+        for angle in (0, 45, 90, 180):
+            with self.subTest(angle=angle), fitz.open() as d:
+                p = d.new_page()
+                put(p, LABEL, x=1500, y=300, angle=angle)
+                self.assertEqual(wm.inspect_page(p, quick=True).count, 0)
+                self.assertTrue(wm.inspect_page(p).uncertain)
+                self.assertEqual(wm.remove_watermark_from_stream(d, p), 0)
+        with fitz.open() as d:
+            p = d.new_page()
+            put(p, LABEL, render_mode=3, alpha=.2)
+            self.assertTrue(wm.inspect_page(p).uncertain)
+
+    def test_dark_tilted_record_fields_and_conflicting_same_text_are_protected(self):
+        with fitz.open() as d:
+            p = d.new_page()
+            put(p, "档案" + "0" * 17, tone=0, size=20)
+            self.assertFalse(wm.inspect_page(p, quick=True).count)
+            p = d.new_page()
+            put(p, LABEL, alpha=.2, size=20)
+            put(p, LABEL, x=16, y=278, size=21, tone=0, angle=25)
+            before = p.read_contents()
+            self.assertTrue(wm.inspect_page(p).uncertain)
+            self.assertEqual(wm.remove_watermark_from_stream(d, p), 0)
+            self.assertEqual(p.read_contents(), before)
+
     def test_named_property_operators_or_failed_trial_do_not_mutate_original(self):
         with fitz.open() as d:
             p, _ = fixture(d)

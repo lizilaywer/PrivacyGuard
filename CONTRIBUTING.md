@@ -5,7 +5,7 @@
 > 多人 / 多机 / AI 接力前，先读 [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)
 > 与 [docs/current/HANDOFF.md](docs/current/HANDOFF.md)。
 
-当前开发基线为 v40.4.5。2026-12-29 Windows 回归 1,301 项，1,298 通过，3 跳过。导航 33 项和水印 14 项分别在独立进程执行，各计为一项。参见[当前状态](docs/current/STATUS.md)和[开发日志](docs/current/DEV_LOG.md)。
+当前开发基线为 v40.4.6。2026-12-29 Windows 回归 1,316 项，1,313 通过，3 跳过。导航 33 项和水印 16 项分别在独立进程执行，各计为一项。参见[当前状态](docs/current/STATUS.md)和[开发日志](docs/current/DEV_LOG.md)。
 
 ---
 

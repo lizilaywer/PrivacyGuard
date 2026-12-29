@@ -1,5 +1,10 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-29 · v40.4.6 平铺水印与页外文字
+
+- [操作对照](../../user-guides/用户使用手册.md#watermark) · [复验与限制](RELEASE_AUDIT_20261229_V4046.md) · [版本附件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6) · [回退](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)
+- 首屏后限量提示，用户确认后核查全文。完整的平铺文字按组处理，核对正文、图形及旧对象。无法确定的残片只阻止可疑去除，不能作为删除依据。Windows 本机回归 1,316 项，1,313 通过，3 项跳过。两端原生运行结果见同一发布提交的 CI。
+
 ## 2026-12-29 · Windows 平铺水印试用（未发布）
 
 - 基于正式 v40.4.5 的本地分支 `codex/watermark-tile-safety`，程序提交 `4a557ee`。保留自动提示，确认后核对页外重复文字、共享表单与导出副本。实际样本和速度见[平铺水印复验](WATERMARK_TILES_20261229.md)。

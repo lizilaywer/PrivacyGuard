@@ -1,5 +1,10 @@
 # Rollback Journal - Word Batch Replace Iteration
 
+## 2026-12-29 · v40.4.6 平铺水印（cp40）
+
+- 回退基线为 [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)，提交 `bd7b18b`。发布前核对双端 ZIP 和摘要，独立保留试用分支、源码备份与旧正式包。改动及反例见[复验](docs/current/RELEASE_AUDIT_20261229_V4046.md)。
+- 保留原件和已核对的输出，退出程序，将旧包解压到独立目录。旧版可能漏掉页外水印，不能依靠可见画面判断证号是否已经清除。
+
 ## 2026-12-29 · v40.4.5 签字、手印与印章
 
 - 上版 [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) 对应 `e057eae`。保留双端附件及同名摘要。试用 `ab626ce` 未包含发布前的两项交叠修正。详见[识别与导出复验](docs/current/RELEASE_AUDIT_20261229_V4045.md)。
