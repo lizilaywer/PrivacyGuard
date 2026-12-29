@@ -109,6 +109,44 @@ class PatternTests(unittest.TestCase):
             self.assertFalse(wm.inspect_page(p, quick=True).count)
             self.assertFalse(wm.remove_watermark_from_stream(doc, p))
 
+    def test_wide_glyphs_can_reach_the_last_shifted_column(self):
+        # Full-width digits have a wider bounding box. The outer column
+        # now touches the edge, though its origin is outside the paper.
+        with fitz.open() as doc:
+            p = doc.new_page(width=1240, height=1754)
+            p.insert_text((64, 170), "KEEP")
+            proof = edit.fingerprint(p)
+            for x in (-290, 131, 526, 920, 1315):
+                for y in (-263, 131, 526, 920, 1315, 1709):
+                    put(p, "示例（０１２３４５６７８９０１２３４５６）", x=x, y=1754-y,
+                        size=20, angle=-45, alpha=.15)
+            self.assertEqual(wm.inspect_page(p, quick=True).count, 20)
+            self.assertEqual(wm.remove_watermark_from_stream(doc, p), 20)
+            self.assertEqual(proof, edit.fingerprint(p))
+
+    def test_uniform_overprints_require_every_cell_and_every_copy(self):
+        for change in ("none", "lost", "hole", "misaligned"):
+            with self.subTest(change=change), fitz.open() as doc:
+                p = doc.new_page()
+                put(p, WRAPPED, x=52, y=161, size=15, angle=0)
+                proof = edit.fingerprint(p)
+                for x in (35, 164, 307, 457):
+                    for y in (93, 288, 461, 632, 798):
+                        corner = x == 35 and y == 93
+                        if change == "hole" and corner:
+                            continue
+                        for _ in range(1 if change == "lost" and corner else 2):
+                            put(p, WRAPPED, x=x - (30 if change == "misaligned" and corner else 0),
+                                y=y, size=21, tone=.26, alpha=.5, angle=-45)
+                old = p.read_contents()
+                expected = 20 if change == "none" else 0
+                self.assertEqual(wm.inspect_page(p, quick=True).count, expected)
+                self.assertEqual(wm.remove_watermark_from_stream(doc, p), expected)
+                if expected:
+                    self.assertEqual(edit.fingerprint(p), proof)
+                else:
+                    self.assertEqual(p.read_contents(), old)
+
     def test_small_unrelated_hidden_ocr_is_not_a_license(self):
         with fitz.open() as doc:
             p = doc.new_page(width=1900, height=2670)

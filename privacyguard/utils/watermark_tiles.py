@@ -9,7 +9,7 @@
 A visible hit alone never grants access to other text outside the crop box.
 Keep all text local to one page. Return indices and an uncertainty flag only.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 import math
 import re
 
@@ -67,9 +67,17 @@ def central_identity(line, rect, text):
             and abs((y0+y1)/2 - rect.height/2) <= rect.height * .22)
 
 
-def _regular(points, *, allow_margin=False):
+def _regular(points, *, allow_margin=False, credential=False):
     if len(points) < 4 or len(points) > _MAX_TILES:
         return False
+    # Repeated passes are evidence only if the exact same number of
+    # impressions is present at *every* origin. Never round away a stray.
+    cells = Counter(map(tuple, points))
+    overprint = len(cells) < len(points)
+    if overprint:
+        if not credential or len(set(cells.values())) != 1 or max(cells.values()) > 4:
+            return False
+        points = list(cells)
     axes = []
     for values in zip(*points):
         clusters = []
@@ -80,7 +88,7 @@ def _regular(points, *, allow_margin=False):
             if not clusters or v - clusters[-1] > .2:
                 clusters.append(v)
             indices[v] = len(clusters) - 1
-        if len(clusters) < 2:
+        if len(clusters) < (3 if overprint else 2):
             return False
         gaps = [b - a for a, b in zip(clusters, clusters[1:])]
         step = sorted(gaps)[len(gaps) // 2]
@@ -89,8 +97,11 @@ def _regular(points, *, allow_margin=False):
         for i, gap in enumerate(gaps):
             # Whole-point PDF writers round adjacent translations separately.
             # Only a complete outer row/column can have a shifted margin.
-            margin = allow_margin and len(gaps) >= 4 and i in (0, len(gaps)-1)
-            if abs(gap-step) > (max(1.1, step * .08) if margin else 1.1):
+            margin = allow_margin and len(gaps) >= 3 and i in (0, len(gaps)-1)
+            # Multi-pass stamps may have non-uniform spacing. Require
+            # at least 3 x 3 cells, aligned rows/columns and no holes.
+            tolerance = .15 if overprint else (.08 if margin else 0.)
+            if abs(gap-step) > max(1.1, step * tolerance):
                 return False
         axes.append((indices, len(clusters)))
     (xs, nx), (ys, ny) = axes
@@ -117,7 +128,7 @@ def patterns(lines, rect, groups, span_text):
         points = [lines[i]["spans"][0]["origin"] for i in indices]
         xs, ys = zip(*points)
         if (max(xs) - min(xs) <= rect.width * .18 or max(ys) - min(ys) <= rect.height * .18
-                or not _regular(points)):
+                or not _regular(points, allow_margin=True, credential=profile == "identity")):
             continue
         signature = appearance(lines[indices[0]], span_text)
         if any(appearance(lines[i], span_text) != signature for i in indices):
@@ -207,7 +218,9 @@ def extend(lines, rect, targets, *, credential, field, key, span_text, visible, 
         if not all(light(s) for s in lines[inside[0]]["spans"]):
             return set(), True
         points = [lines[i]["spans"][0]["origin"] for i in group]
-        if not _regular(points[:len(inside)]) or not _regular(points, allow_margin=True):
+        identified = bool(identity(text, field))
+        if not (_regular(points[:len(inside)], allow_margin=True, credential=identified)
+                and _regular(points, allow_margin=True, credential=identified)):
             return set(), True
         extra.update(outside)
     return extra, False
