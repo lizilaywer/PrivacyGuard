@@ -1,5 +1,11 @@
 # Rollback Journal - Word Batch Replace Iteration
 
+## 2026-12-31 · v40.4.7 双外观回退
+
+- `v40.4.7` 为清风蓝，`v40.4.7-classic` 为同功能经典外观。仅切换外观请先另存、退出，按系统下载同版本的另一套 ZIP 和对应的 SHA-256。两者使用同一系统用户配置，不要混拷程序目录。
+- `pre-ui-40.4.7` 指向 4635c79，完整保留改 UI 前的原始源码，供比对。若因兼容问题退回上一正式版，用 [v40.4.6](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6) 的独立目录。旧版本缺少新的遮挡与隐藏信息保护，敏感材料请用修复后的程序从原件重新导出。
+- [变更和验证](docs/current/RELEASE_AUDIT_20261230_V4047.md)覆盖界面、手工框选、提取与截去坐标、清理和保存。
+
 ## 2026-12-29 · v40.4.6 平铺水印（cp40）
 
 - 回退基线为 [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)，提交 `bd7b18b`。发布前核对双端 ZIP 和摘要，独立保留试用分支、源码备份与旧正式包。改动及反例见[复验](docs/current/RELEASE_AUDIT_20261229_V4046.md)。

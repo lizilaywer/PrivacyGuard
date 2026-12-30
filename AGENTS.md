@@ -8,7 +8,7 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.4.7
-**Last Updated**: 2026-12-30
+**Last Updated**: 2026-12-31
 
 所有协作者共用此入口。先按下方 Read First 查现场，再执行[协作与存放规程](docs/AI_COLLABORATION.md)。开发前按下列记录核对本轮边界。
 

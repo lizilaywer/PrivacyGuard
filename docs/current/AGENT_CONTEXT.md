@@ -1,5 +1,9 @@
 # Agent Context — 背景与历史（从 AGENTS.md 外移）
 
+## v40.4.7 · 清风蓝与经典外观（2026-12-31）
+
+两套外观分别出包。处理层与测试共用，经典外观只调整 `theme.py` 和 UI 下的 `toolbar_actions`、`home_page`、`document_bar`、`workspace_header`。主线后续改动不要从原始快照覆盖新版处理代码。每档缩放用独立进程执行 `tests/integration/desktop_release_check.py --output <空目录>`，检查窗口、导出确认、页高、原件与撤销。详见[本轮复验](RELEASE_AUDIT_20261230_V4047.md)。
+
 ## v40.4.6 · 证号平铺和页外文字（2026-12-29）
 
 cp40 首屏只读提示不能授权写入。`plan_text` 绑定可见项与页外副本，`watermark_tiles` 核对完整网格、样式及可疑残片，`watermark_edit` 定位重复操作数并核对未选字符和图形。`PageEdit.commit(prune=True)` 以 garbage=1 清理后重开，旧证号流仍可达时不得替换工作台。旧对象号检查依赖不重排 xref。详见[复验](RELEASE_AUDIT_20261229_V4046.md)。

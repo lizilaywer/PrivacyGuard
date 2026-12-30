@@ -2,7 +2,7 @@
 
 本文档记录了 PrivacyGuard 脱敏卫士的所有重要更新。
 
-## [v40.4.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7) - 2026-12-30 · 清风蓝工作台与经典外观，提取和截去可先核对
+## [v40.4.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7) - 2026-12-31 · 清风蓝工作台与经典外观，提取和截去可先核对
 
 - 清风蓝首页、PDF、Word、设置和导出统一布局。喜欢原布局可以下载同版本经典外观，两版共用识别和文档处理逻辑。
 - 提取和截去固定在 PDF 顶栏。提取新页立即显示，删页后预览、报告和导出连续编号。截去可先看拼接处，确认后能撤销。
@@ -941,11 +941,11 @@ v40.1.1 → v40.1.2
 
 ### 修改文件汇总
 
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — 双页按钮 8 处移除；_grid_hq_timer/纵横比缓存/
+- [main.py](main.py) — 双页按钮 8 处移除；_grid_hq_timer/纵横比缓存/
   _apply_fast_scaled_thumbs（性能）；_ctrl_zoom_last_ts 手势状态机
   （_on_grid_ctrl_wheel/handle_zoom_request）；fit_page 跨视图 + 延帧计算；
   page_clicked(int,bool,bool) + 锚点范围选；退出时定时器停止
-- [version.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/version.txt) / version_info.txt — 37.8.3 → 37.8.4
+- [version.txt](version.txt) / version_info.txt — 37.8.3 → 37.8.4
 
 ---
 
@@ -988,12 +988,12 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 ### 修改文件汇总
 
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — `PageGridScrollArea`、SinglePageCanvas 网格信号/grid_mode、
+- [main.py](main.py) — `PageGridScrollArea`、SinglePageCanvas 网格信号/grid_mode、
   页面视图容器+左侧工具栏+网格渲染/选中/页面操作方法簇、`_render_page_to_canvas` 抽取、
   五个纯函数、save_pdf derotation、各集成点（互斥/模式显隐/resize/清理）
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) / [workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — 旋转页命中/图片块坐标转 display
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) / [workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — 旋转页命中/图片块坐标转 display
 - assets/icons/page_rotate_left|right|insert|delete.svg — 新增线条图标
-- [version.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/version.txt) / version_info.txt — 37.8.2 → 37.8.3
+- [version.txt](version.txt) / version_info.txt — 37.8.2 → 37.8.3
 
 ---
 
@@ -1035,12 +1035,12 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 ### 修改文件汇总
 
-- [version.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/version.txt) / [version_info.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/version_info.txt) — 37.8.1 → 37.8.2
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — `ManualRegionRedactDialog` + `manual_region_prompt` 信号 +
+- [version.txt](version.txt) / [version_info.txt](packaging/windows/config/version_info.txt) — 37.8.1 → 37.8.2
+- [main.py](main.py) — `ManualRegionRedactDialog` + `manual_region_prompt` 信号 +
   `_handle_manual_region_prompt`/`_extract_region_text`/`_start_targeted_mask_scan`/
   `_on_targeted_page_result`/`_on_targeted_scan_finished`（cp65）；取消交互与专用按钮
   样式、工具栏对调（cp66）
-- [tests/unit/test_word_replace_rules.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_word_replace_rules.py) — +6 项全文遮罩辅助函数测试
+- [tests/unit/test_word_replace_rules.py](tests/unit/test_word_replace_rules.py) — +6 项全文遮罩辅助函数测试
 
 ---
 
@@ -1085,11 +1085,11 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 ### 修改文件汇总
 
-- [version.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/version.txt) / [version_info.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/version_info.txt) — 37.8.0 → 37.8.1
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — `resolve_word_ocr_replacements` + 四处合并接入（cp63）、
+- [version.txt](version.txt) / [version_info.txt](packaging/windows/config/version_info.txt) — 37.8.0 → 37.8.1
+- [main.py](main.py) — `resolve_word_ocr_replacements` + 四处合并接入（cp63）、
   `SettingsDialog.doc_context` + `_apply_doc_context_visibility`（cp62）、
   `_sync_manual_replace_prompt_to_canvases`（cp64）
-- [tests/unit/test_word_replace_rules.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_word_replace_rules.py) — +8 项行内替换与优先级测试
+- [tests/unit/test_word_replace_rules.py](tests/unit/test_word_replace_rules.py) — +8 项行内替换与优先级测试
 
 ---
 
@@ -1141,13 +1141,13 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 ### 修改文件汇总
 
-- [version.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/version.txt) — 37.7.19 → 37.8.0
-- [packaging/windows/config/version_info.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/version_info.txt) — 37.8.0.0
-- [privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — cp59 双通道印章 + cp60 `_detect_signatures` + signature_detection_enabled
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) / [mixed_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/mixed_pdf.py) — 签名哨兵跳过
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — 签名规则/标志传递、高亮筛选（逻辑+UI）、复选框/按钮/窗口/适应页面 UI、公众号文案
-- [config.json](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json) / [privacyguard/utils/config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py) — 新增“签名手印”规则
-- [assets/check_white.svg](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/assets/check_white.svg) — 新增（复选框白色对勾，随 assets 目录进包）
+- [version.txt](version.txt) — 37.7.19 → 37.8.0
+- [packaging/windows/config/version_info.txt](packaging/windows/config/version_info.txt) — 37.8.0.0
+- [privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — cp59 双通道印章 + cp60 `_detect_signatures` + signature_detection_enabled
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) / [mixed_pdf.py](privacyguard/ocr/mixed_pdf.py) — 签名哨兵跳过
+- [main.py](main.py) — 签名规则/标志传递、高亮筛选（逻辑+UI）、复选框/按钮/窗口/适应页面 UI、公众号文案
+- `config.json` / [privacyguard/utils/config.py](privacyguard/utils/config.py) — 新增“签名手印”规则
+- [assets/check_white.svg](assets/check_white.svg) — 新增（复选框白色对勾，随 assets 目录进包）
 - tests — 印章 31 项（含真实 PDF 回归）、高亮筛选 +7、OCR 集成 +7、config 对齐放宽
 
 ---
@@ -1168,8 +1168,8 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 - **cp53 关键词修复**：去除单字关键词 `SEAL_CHAR_KEYWORDS=[]`（"局""院""所"等在中文文档太常见）；OCR 关键词命中时要求 `circularity>0.5`；新增 `_make_block_failure_fn` 限制整块覆盖面积（超过页面 30% 不覆盖）
 
 **修改文件**：
-- [privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — `_detect_seals` 全面重写 + `_detect_star_in_roi` + `_ocr_seal_region` + `_make_block_failure_fn`
-- [tests/unit/test_seal_detection.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_seal_detection.py) — 新增 25 个测试用例
+- [privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — `_detect_seals` 全面重写 + `_detect_star_in_roi` + `_ocr_seal_region` + `_make_block_failure_fn`
+- [tests/unit/test_seal_detection.py](tests/unit/test_seal_detection.py) — 新增 25 个测试用例
 
 #### 问题 2：银行卡号导致超大遮罩（cp54-cp55）
 
@@ -1182,9 +1182,9 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 - **cp55 银行卡号 Luhn 校验**：新增 `_is_valid_luhn()` 函数，13-19 位纯数字串必须通过 Luhn 校验才视为有效银行卡号；案件编号、日期等不满足 Luhn 校验被过滤
 
 **修改文件**：
-- [privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — `calculate_sub_rect` + `_calculate_from_line` C 档
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) — 新增 `_is_valid_luhn()` + 文本型 PDF Luhn 校验
-- [privacyguard/ocr/mixed_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/mixed_pdf.py) — 图片 OCR 路径 Luhn 校验
+- [privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — `calculate_sub_rect` + `_calculate_from_line` C 档
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) — 新增 `_is_valid_luhn()` + 文本型 PDF Luhn 校验
+- [privacyguard/ocr/mixed_pdf.py](privacyguard/ocr/mixed_pdf.py) — 图片 OCR 路径 Luhn 校验
 
 #### 问题 3：身份证号被 Luhn 校验误伤（cp56）
 
@@ -1195,8 +1195,8 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 - Luhn 校验前先排除身份证号：匹配身份证号格式 → 跳过 Luhn 校验（保留）；不匹配 → 执行 Luhn 校验（过滤非银行卡号）
 
 **修改文件**：
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) — `_IDCARD_PATTERN` + `_looks_like_idcard()` + Luhn 校验前排除
-- [privacyguard/ocr/mixed_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/mixed_pdf.py) — 同步修复
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) — `_IDCARD_PATTERN` + `_looks_like_idcard()` + Luhn 校验前排除
+- [privacyguard/ocr/mixed_pdf.py](privacyguard/ocr/mixed_pdf.py) — 同步修复
 
 #### 已知限制
 
@@ -1213,16 +1213,16 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 #### 修改文件汇总
 
-- [version.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/version.txt) — 37.7.18 → 37.7.19
-- [packaging/windows/config/version_info.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/config/version_info.txt) — 重新生成 37.7.19.0
-- [privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — 印章检测重写 + OCR box 宽度限制 + C 档宽度上限
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) — Luhn 校验 + 身份证号排除
-- [privacyguard/ocr/mixed_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/mixed_pdf.py) — 图片 OCR 路径 Luhn 校验 + 身份证号排除
-- [tests/unit/test_seal_detection.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_seal_detection.py) — 新增 25 个测试用例
-- [config.json](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json) — 印章规则描述更新
-- [privacyguard/utils/config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py) — DEFAULT_CONFIG 同步
-- [config.json.template](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json.template) — 模板同步
-- [CHANGELOG.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) / [docs/current/STATUS.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/docs/current/STATUS.md) / [docs/current/DEV_LOG.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/docs/current/DEV_LOG.md) / [rollback_journal.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/rollback_journal.md) — 文档同步
+- [version.txt](version.txt) — 37.7.18 → 37.7.19
+- [packaging/windows/config/version_info.txt](packaging/windows/config/version_info.txt) — 重新生成 37.7.19.0
+- [privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — 印章检测重写 + OCR box 宽度限制 + C 档宽度上限
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) — Luhn 校验 + 身份证号排除
+- [privacyguard/ocr/mixed_pdf.py](privacyguard/ocr/mixed_pdf.py) — 图片 OCR 路径 Luhn 校验 + 身份证号排除
+- [tests/unit/test_seal_detection.py](tests/unit/test_seal_detection.py) — 新增 25 个测试用例
+- `config.json` — 印章规则描述更新
+- [privacyguard/utils/config.py](privacyguard/utils/config.py) — DEFAULT_CONFIG 同步
+- [config.json.template](config.json.template) — 模板同步
+- [CHANGELOG.md](CHANGELOG.md) / [docs/current/STATUS.md](docs/current/STATUS.md) / [docs/current/DEV_LOG.md](docs/current/DEV_LOG.md) / [rollback_journal.md](rollback_journal.md) — 文档同步
 
 ---
 
@@ -1246,12 +1246,12 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 新增 31 个单元测试，确保 Luhn 校验和 OCR box 宽度限制的正确性和稳定性：
 
-- [tests/unit/test_luhn_validation.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_luhn_validation.py) — 18 个测试用例
+- [tests/unit/test_luhn_validation.py](tests/unit/test_luhn_validation.py) — 18 个测试用例
   - `TestLuhnValidation`：Luhn 算法核心验证（有效银行卡号、案件编号过滤、空输入/非字符串防御）
   - `TestIdCardExclusion`：身份证号排除（15/18 位、省级前缀、年月日校验）
   - `TestBankCardPatternScope`：Luhn 校验作用域限定（带前缀 pattern 识别、非字符串防御）
   - `TestIterUniqueTextMatchesLuhn`：集成测试（案件号过滤、银行卡号保留、身份证号保留、去重）
-- [tests/unit/test_calculate_sub_rect_width_limit.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_calculate_sub_rect_width_limit.py) — 13 个测试用例
+- [tests/unit/test_calculate_sub_rect_width_limit.py](tests/unit/test_calculate_sub_rect_width_limit.py) — 13 个测试用例
   - 大框跳过（> 80% 图像宽度）
   - 正常框继续走原流程
   - img_region=None 时不触发宽度检查
@@ -1270,11 +1270,11 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 #### 修改文件汇总
 
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) — `_is_valid_luhn` 空输入防御 + `_is_bank_card_pattern` 移除 `^` 锚点
-- [tests/unit/test_luhn_validation.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_luhn_validation.py) — 新增 18 个 Luhn 校验测试
-- [tests/unit/test_calculate_sub_rect_width_limit.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_calculate_sub_rect_width_limit.py) — 新增 13 个宽度限制测试
-- [tests/unit/test_ocr_substring_precision_v4.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_ocr_substring_precision_v4.py) — `TestF19RapidOCRConfidence` 适配 `_init_failed` 标志
-- [CHANGELOG.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/CHANGELOG.md) / [docs/current/STATUS.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/docs/current/STATUS.md) / [docs/current/DEV_LOG.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/docs/current/DEV_LOG.md) / [rollback_journal.md](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/rollback_journal.md) — 文档同步
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) — `_is_valid_luhn` 空输入防御 + `_is_bank_card_pattern` 移除 `^` 锚点
+- [tests/unit/test_luhn_validation.py](tests/unit/test_luhn_validation.py) — 新增 18 个 Luhn 校验测试
+- [tests/unit/test_calculate_sub_rect_width_limit.py](tests/unit/test_calculate_sub_rect_width_limit.py) — 新增 13 个宽度限制测试
+- [tests/unit/test_ocr_substring_precision_v4.py](tests/unit/test_ocr_substring_precision_v4.py) — `TestF19RapidOCRConfidence` 适配 `_init_failed` 标志
+- [CHANGELOG.md](CHANGELOG.md) / [docs/current/STATUS.md](docs/current/STATUS.md) / [docs/current/DEV_LOG.md](docs/current/DEV_LOG.md) / [rollback_journal.md](rollback_journal.md) — 文档同步
 
 ---
 
@@ -1292,7 +1292,7 @@ add_redact_annot/get_text(clip=) 用未旋转坐标。适配四处：
 
 #### 修复方案
 
-收紧身份证号正则（[config.json](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json) / [main.py DEFAULT_RULES](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L188) / [privacyguard/utils/config.py DEFAULT_CONFIG](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py#L50-L57) 三处同步）：
+收紧身份证号正则（`config.json` / [main.py DEFAULT_RULES](main.py) / [privacyguard/utils/config.py DEFAULT_CONFIG](privacyguard/utils/config.py) 三处同步）：
 
 ```python
 r"(?<!\d)("
@@ -1314,7 +1314,7 @@ r")(?!\d)"
 
 #### 运行时自动迁移
 
-[main.py#L153-L182](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L153-L182) 新增 `_migrate_legacy_idcard_pattern(cfg)`：
+[main.py#L153-L182](main.py) 新增 `_migrate_legacy_idcard_pattern(cfg)`：
 
 - 启动时检测 config.json 中的身份证号正则是否是旧宽松版本
 - 若是，自动替换为 V2 严格版本并写回 config.json
@@ -1322,7 +1322,7 @@ r")(?!\d)"
 
 #### 验证
 
-新增 13 个测试用例到 [tests/unit/test_idcard_pattern_v2.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_idcard_pattern_v2.py)，覆盖：
+新增 13 个测试用例到 [tests/unit/test_idcard_pattern_v2.py](tests/unit/test_idcard_pattern_v2.py)，覆盖：
 
 | 类别 | 用例 | 期望 |
 |------|------|------|
@@ -1338,10 +1338,10 @@ r")(?!\d)"
 
 #### 修改文件
 
-- [config.json](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/config.json) — 身份证号正则收紧
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — DEFAULT_RULES 同步 + `_migrate_legacy_idcard_pattern` 自动迁移
-- [privacyguard/utils/config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py) — DEFAULT_CONFIG 同步
-- [tests/unit/test_idcard_pattern_v2.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_idcard_pattern_v2.py) — 新增 13 个测试用例
+- `config.json` — 身份证号正则收紧
+- [main.py](main.py) — DEFAULT_RULES 同步 + `_migrate_legacy_idcard_pattern` 自动迁移
+- [privacyguard/utils/config.py](privacyguard/utils/config.py) — DEFAULT_CONFIG 同步
+- [tests/unit/test_idcard_pattern_v2.py](tests/unit/test_idcard_pattern_v2.py) — 新增 13 个测试用例
 
 #### 回退方法
 
@@ -1366,7 +1366,7 @@ r")(?!\d)"
 
 **根因**：`_on_ocr_page_result` 仅在 OCR 完成后由 `_on_ocr_finished_safe` 调用 `render_view()` 重绘整个页面，过程中无中间状态更新。
 
-**修复**（[main.py#L12265-L12304](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L12265-L12304)）：
+**修复**（[main.py#L12265-L12304](main.py)）：
 
 - `_on_ocr_page_result` 改为原地更新 OCR 结果列表（`existing.clear()` + `existing.extend(deduped)`），保持 canvas 持有的 list 引用不变
 - 新增 `_maybe_refresh_visible_page`，节流 300ms 刷新当前可见页 canvas（仅重绘遮罩层，不重画 pix 图），节约资源
@@ -1375,7 +1375,7 @@ r")(?!\d)"
 
 **根因**：PyMuPDF 的 `page.search_for(needle)` 在 needle 跨越多个 text span 时（例如每个字符是独立 span），会为每个 span 返回一个 Rect。诊断 `提取自诉讼证据卷.pdf` 验证：搜索"王小明"返回 7 个 rect（应仅 5 个，对应文本中 5 次出现），其中第 1 次出现被拆分为 3 个 per-char rect（每个 ~27pt 宽，gap ~10pt）。这导致后续生成 3 个独立遮罩，每个遮罩各替换一次，产生"华子 华子 华子"重复替换 bug。
 
-**修复**（[privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py)）：
+**修复**（[privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py)）：
 
 新增 `_merge_adjacent_same_line_rects(hits)` 函数，将同一行（y0/height 相近）且 x 相邻（gap 小于较短 rect 宽度的 50%）的 rect 合并为单个 rect。判定条件：
 
@@ -1396,9 +1396,9 @@ r")(?!\d)"
 
 #### 修改文件
 
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — cp47 原地更新 + 节流刷新
-- [privacyguard/ocr/text_pdf.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/text_pdf.py) — cp48 新增 `_merge_adjacent_same_line_rects`
-- [tests/unit/test_pdf_text_hit_dedup.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_pdf_text_hit_dedup.py) — 新增 5 个测试用例覆盖合并逻辑
+- [main.py](main.py) — cp47 原地更新 + 节流刷新
+- [privacyguard/ocr/text_pdf.py](privacyguard/ocr/text_pdf.py) — cp48 新增 `_merge_adjacent_same_line_rects`
+- [tests/unit/test_pdf_text_hit_dedup.py](tests/unit/test_pdf_text_hit_dedup.py) — 新增 5 个测试用例覆盖合并逻辑
 
 #### 回退方法
 
@@ -1430,7 +1430,7 @@ r")(?!\d)"
 
 #### 修复方案
 
-删除 B 档算法，C 档（像素收紧权重估算）作为默认兜底方案（[privacyguard/workers/ocr_worker.py#L797-L801](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py#L797-L801)）：
+删除 B 档算法，C 档（像素收紧权重估算）作为默认兜底方案（[privacyguard/workers/ocr_worker.py#L797-L801](privacyguard/workers/ocr_worker.py)）：
 
 - **A 档保留**：段数严格等于文本长度时直接取段（精确度最高）
 - **B 档删除**：段数近似但不等时的累计权重 + 线性插值（根因所在）
@@ -1457,7 +1457,7 @@ C 档用段块整体宽度（含段间间隙）作为文本宽度估算，避免
 
 #### 修改文件
 
-- [privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — 删除 B 档算法 + 删除未使用的 `bisect` 导入 + 代码注释说明
+- [privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — 删除 B 档算法 + 删除未使用的 `bisect` 导入 + 代码注释说明
 
 #### 回退方法
 
@@ -1483,7 +1483,7 @@ C 档用段块整体宽度（含段间间隙）作为文本宽度估算，避免
 
 #### 修复方案
 
-##### 1. PDF 坐标系 padding（[privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py#L897-L905)）
+##### 1. PDF 坐标系 padding（[privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py)）
 
 在 `_calculate_from_line` 返回前加 padding，吸收 OCR v3.x box 偏差：
 
@@ -1498,14 +1498,14 @@ pdf_h += 2 * PAD_Y
 
 1pt ≈ 1.33px @96DPI，足以吸收 RapidOCR PP-OCRv6 行级 box 常见偏差。
 
-##### 2. 加强合并去重（[main.py#L12299-L12362](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py#L12299-L12362)）
+##### 2. 加强合并去重（[main.py#L12299-L12362](main.py)）
 
 - IoU 阈值 0.7 → 0.5（部分重叠即合并）
 - 新增 `_is_half_overlapping`：x 重叠 ≥ 50% 且 y 重叠 ≥ 50% → 取并集合并（合并 `replace_text` 取非空值）
 
 适用于 RapidOCR v3.x 同一文字行返回多个部分重叠 box 的场景，取并集后形成单一遮罩。
 
-##### 3. 修复左右偏移（[privacyguard/workers/ocr_worker.py#L289-L293](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py#L289-L293)）
+##### 3. 修复左右偏移（[privacyguard/workers/ocr_worker.py#L289-L293](privacyguard/workers/ocr_worker.py)）
 
 `_detect_text_boundaries` 的 mean>220 阈值 0.30 → 0.20：
 
@@ -1519,13 +1519,13 @@ elif mean_val > 220:
 
 #### 配套修复：测试设计缺陷
 
-`test_custom_keywords_matches` 原要求 DEFAULT_CONFIG 与 config.json 的 `custom_keywords` 严格一致。但 `custom_keywords` 是用户运行时可改的配置（GUI 修改并保存），强一致要求在用户操作后即失效。改为只验证字段存在和类型（[tests/unit/test_config_alignment.py#L43-L58](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_config_alignment.py#L43-L58)）。
+`test_custom_keywords_matches` 原要求 DEFAULT_CONFIG 与 config.json 的 `custom_keywords` 严格一致。但 `custom_keywords` 是用户运行时可改的配置（GUI 修改并保存），强一致要求在用户操作后即失效。改为只验证字段存在和类型（[tests/unit/test_config_alignment.py#L43-L58](tests/unit/test_config_alignment.py)）。
 
 #### 修改文件
 
-- [privacyguard/workers/ocr_worker.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/workers/ocr_worker.py) — padding + 阈值修正
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — `_deduplicate_rects` 加强合并 + 新增 `_is_half_overlapping`
-- [tests/unit/test_config_alignment.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_config_alignment.py) — 修正测试设计缺陷
+- [privacyguard/workers/ocr_worker.py](privacyguard/workers/ocr_worker.py) — padding + 阈值修正
+- [main.py](main.py) — `_deduplicate_rects` 加强合并 + 新增 `_is_half_overlapping`
+- [tests/unit/test_config_alignment.py](tests/unit/test_config_alignment.py) — 修正测试设计缺陷
 
 #### 验证
 
@@ -1555,7 +1555,7 @@ elif mean_val > 220:
 
 升级初版误以为 v3 返回结构与 v1 一致，导致 `result, elapse = engine(img)` 解包抛 `TypeError: cannot unpack non-iterable RapidOCROutput object`，OCR 返回空，触发 `mixed_pdf._cover_failed_block` 保守整块覆盖逻辑，最终整页被黑遮/白遮。
 
-修复方案（[privacyguard/ocr/rapidocr.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/rapidocr.py) `recognize` 方法）：
+修复方案（[privacyguard/ocr/rapidocr.py](privacyguard/ocr/rapidocr.py) `recognize` 方法）：
 - 优先按 v3.x 读取 `output.boxes / output.txts / output.scores` 三个平行序列
 - 将 ndarray 的 box 转换为 `list[list[float]]` 以兼容下游 `iter_ocr_lines` 与 `calculate_sub_rect`
 - 保留 v1.x 兼容分支（`isinstance(output, tuple)` 走旧解包路径）
@@ -1575,14 +1575,14 @@ elif mean_val > 220:
 
 #### 修改文件
 
-- [privacyguard/ocr/rapidocr.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/rapidocr.py) — 重构 `recognize` 适配 v3.x `RapidOCROutput`
-- [privacyguard/utils/config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/utils/config.py) — DEFAULT_CONFIG 与 config.json 同步
-- [tests/unit/test_app_config.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_app_config.py) — fallback 期望修正
-- [tests/unit/test_convergence.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_convergence.py) — fallback 期望修正
-- [tests/unit/test_config_alignment.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/tests/unit/test_config_alignment.py) — default_level 期望修正
-- [main.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/main.py) — OCR 错误提示文案
-- [requirements.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/requirements.txt) — `rapidocr==3.9.2`
-- [verify_dependencies.py](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/packaging/windows/scripts/verify_dependencies.py) — 模块检查项
+- [privacyguard/ocr/rapidocr.py](privacyguard/ocr/rapidocr.py) — 重构 `recognize` 适配 v3.x `RapidOCROutput`
+- [privacyguard/utils/config.py](privacyguard/utils/config.py) — DEFAULT_CONFIG 与 config.json 同步
+- [tests/unit/test_app_config.py](tests/unit/test_app_config.py) — fallback 期望修正
+- [tests/unit/test_convergence.py](tests/unit/test_convergence.py) — fallback 期望修正
+- [tests/unit/test_config_alignment.py](tests/unit/test_config_alignment.py) — default_level 期望修正
+- [main.py](main.py) — OCR 错误提示文案
+- [requirements.txt](requirements.txt) — `rapidocr==3.9.2`
+- [verify_dependencies.py](packaging/windows/scripts/verify_dependencies.py) — 模块检查项
 - 3 个 spec 文件 — `collect_all('rapidocr')`、`hiddenimports` 列表
 - 2 个测试文件 — `test_ocr_api.py`、`test_package_imports.py` 导入路径
 
@@ -1620,10 +1620,10 @@ elif mean_val > 220:
 #### 当前状态（升级前基线）
 
 - **OCR 引擎**: RapidOCR（包名 `rapidocr-onnxruntime`）
-- **锁定版本**: `rapidocr-onnxruntime==1.2.3`（见 [requirements.txt](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/requirements.txt#L21)）
+- **锁定版本**: `rapidocr-onnxruntime==1.2.3`（见 [requirements.txt](requirements.txt)）
 - **推理后端**: onnxruntime
 - **默认模型**: PP-OCRv4
-- **导入路径**: `from rapidocr_onnxruntime import RapidOCR`（见 [privacyguard/ocr/rapidocr.py#L27](file:///c:/Users/<用户目录>/Desktop/ClaudeCodeHub/PrivacyGuardApp/privacyguard/ocr/rapidocr.py#L27)）
+- **导入路径**: `from rapidocr_onnxruntime import RapidOCR`（见 [privacyguard/ocr/rapidocr.py#L27](privacyguard/ocr/rapidocr.py)）
 - **调用方式**: `RapidOCR()` 无参构造，`engine(image)` 返回 `(result, _)` 二元组，每条 `line = [box, text, confidence]`
 
 #### 备份内容

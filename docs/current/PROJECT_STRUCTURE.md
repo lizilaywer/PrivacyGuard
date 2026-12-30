@@ -3,7 +3,7 @@
 > 仅保留当前生效结构与路径，不再混用旧版目录命名和历史脚本名。
 > 目录增删必须同步本文件与 `ARCHITECTURE.md` §3（规则见 `docs/AI_COLLABORATION.md` §3）。
 
-最后更新 2026-12-30（含本地试用） ｜ 正式基线 v40.4.6 ｜ [平铺水印复验](RELEASE_AUDIT_20261229_V4046.md)
+最后更新 2026-12-31 ｜ 正式基线 v40.4.7 ｜ [双平台复验](RELEASE_AUDIT_20261230_V4047.md)
 
 ---
 
@@ -213,9 +213,9 @@ releases/candidates/<topic>/    # 独立试用，禁止替代正式包
 
 ---
 
-## 当前版本信息（as of v40.4.6）
+## 当前版本信息（as of v40.4.7）
 
-- **版本**：v40.4.6（`version.txt` 为唯一来源）
+- **版本**：v40.4.7（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **模块与测试** 参见[当前复验](RECHECK_AUDIT_20261230.md)。用例由 `tests/unit` 自动发现，`tests/legacy` 不参与。
+- **模块与测试** 参见[当前复验](RELEASE_AUDIT_20261230_V4047.md)。`tests/integration/desktop_release_check.py` 在 Windows 和 macOS 原生 Qt 后端核对多档缩放与画布坐标。用例由 `tests/unit` 自动发现，`tests/legacy` 不参与。
 - **存放与清理** 统一查阅[协作规程 §3](../AI_COLLABORATION.md)。交接、日志与状态各自保留一个入口。
