@@ -1,0 +1,2 @@
+# A line-ending conversion changes the byte offsets in PDF cross-reference tables.
+*.pdf -text

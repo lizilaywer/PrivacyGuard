@@ -2,6 +2,8 @@
 
 ## 2026-12-30 · Windows 安全整改本地试用 · 7/7
 
+- 七阶段程序在 `4aee6df`，另补测试 PDF 的归档规则。回退使用本地逐文件核对过的 `-exact.zip`。历史提交导出源码请用 `git -c core.autocrlf=false archive`。
+
 - 当前在 `codex/safety-slim-406`，起点 `e7a1ed4`。正式 v40.4.6 和上次试用包保留，未推送。工作区以 `git status -sb` 和 `git log -1` 为准。
 - 完成可恢复归档，复核旋转、表格和便携包输入。Windows `venv_win` 全量 1403，3 跳过（as of v40.4.6）。试用反馈须说明导出方式。工作台草稿、保留版式附加信息以及待确认位置仍需核对。
 - 先看[安全整改复验](SAFETY_SLIM_AUDIT_20261230.md)，本机脚本、真实卷宗、导出和备份不入库。未做 macOS 原生复测。
