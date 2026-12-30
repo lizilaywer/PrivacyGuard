@@ -9,16 +9,16 @@
 一个由中国基层律师从真实文书工作需求出发、借助 AI 持续开发的开源桌面工具。
 
 [![CI](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/release-v40.4.6-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6)
+[![Version](https://img.shields.io/badge/release-v40.4.7-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Desktop](https://img.shields.io/badge/desktop-Windows%20%7C%20macOS-526479)](#下载与运行)
 [![Stars](https://img.shields.io/github/stars/lizilaywer/PrivacyGuard?style=social)](https://github.com/lizilaywer/PrivacyGuard/stargazers)
 
 [官网](https://lizilaywer.github.io/privacyguard-site/) · [下载与运行](#下载与运行) · [更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html) · [功能一览](#功能一览) · [使用手册](user-guides/用户使用手册.md) · [English](README_EN.md) · [反馈问题](https://github.com/lizilaywer/PrivacyGuard/issues)
 
-**[下载 Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-v40.4.6-Windows-Portable.zip)　·　[下载 macOS 苹果芯片版](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-40.4.6-macOS-arm64-portable.zip)**
+**[下载 Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip)　·　[下载 macOS 苹果芯片版](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip)**
 
-v40.4.6　·　[版本说明与校验文件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6)　·　[新手指南](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)
+[喜欢旧布局？下载经典外观版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)　·　[版本说明与校验文件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)　·　[新手指南](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)
 
 </div>
 
@@ -31,6 +31,30 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 它来自实际工作中的需要，也欢迎更多使用者带着匿名样本、问题和改进一起参与。
 
 ## 看看实际界面
+
+### v40.4.7 · 清风蓝工作台
+
+![清风蓝工作台左侧为页缩略图，中间为虚构的授权委托书，右侧为逐项复核区](assets/showcase/pdf-v40.4.7.webp)
+
+从左侧缩略图选页，在中间查看遮罩，点右边的复核项检查原文。缩小窗口后，**提取**和**截去**仍在 PDF 顶栏。以下为 Windows 实机截图，材料均为虚构示例。
+
+| 提取原文，分段排成新文档 | 截去中间一段，查看拼接处 |
+| --- | --- |
+| ![左侧原页和右侧提取结果](assets/showcase/extract-v40.4.7.webp) | ![选择范围和截去预览](assets/showcase/crop-v40.4.7.webp) |
+| 新建结果页、移动或替换片段，导出前核对页序。 | 确认前看剩余高度和上下两段的衔接，操作可撤销。 |
+
+> **不要把提取件直接当作脱敏件发送。** 提取会保留原文，不继承工作台的遮罩和导出密码。提取时要保存脱敏后的主文件，请点 **更多 → 导出主文档**。要处理提取件，请回炉打开后重新脱敏并检查成品。
+
+| [首页与四个入口](assets/showcase/home-v40.4.7.webp) | [Word 原文与结果](assets/showcase/word-v40.4.7.webp) | [分类设置](assets/showcase/settings-v40.4.7.webp) |
+| --- | --- | --- |
+| ![拖入文件或选模式](assets/showcase/home-v40.4.7.webp) | ![Word 双栏](assets/showcase/word-v40.4.7.webp) | ![规则与设置](assets/showcase/settings-v40.4.7.webp) |
+
+**选择外观**　默认下载清风蓝。[经典外观版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)保留熟悉的视觉布局，两版共用 v40.4.7 的文档处理、识别、遮罩和导出逻辑。请分别解压到独立目录。原始[改版前源码快照](https://github.com/lizilaywer/PrivacyGuard/tree/pre-ui-40.4.7)供对照，缺少后续交互修复。只想换外观时请选择同版本的经典版。
+
+[分步操作](user-guides/用户使用手册.md#desktop407) · [复验范围](docs/current/RELEASE_AUDIT_20261230_V4047.md) · [更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-7)
+
+<details>
+<summary>以往版本图解 · 水印、印章、方向、跨行与导出</summary>
 
 ### v40.4.6 · 纸面上看不见的水印，也要检查
 
@@ -138,19 +162,7 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 </details>
 
-以下为 **v40.2.5 Windows 源码运行实拍**，文档由脚本生成，内容全部虚构。页面遮罩属于编辑预览，实际脱敏结果以导出并复核的文件为准。
-
-### 一个入口，四种工作方式
-
-![首页：PDF、Word、批量替换与图片合并入口](assets/showcase/home.png)
-
-### PDF：扫描发现候选项，人工检查后导出
-
-![PDF 智能脱敏工作台，虚构手机号码已标记](assets/showcase/pdf.png)
-
-### Word：原文与替换结果并排检查
-
-![Word 原文与替换后预览](assets/showcase/word.png)
+</details>
 
 [观看两分钟操作快闪（B站）](https://www.bilibili.com/video/BV1NPDYB4EP1)
 
@@ -177,16 +189,16 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 ### 直接使用
 
-**[v40.4.6 正式版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6)**　请下载对应平台的 ZIP 并完整解压，无需另装 Python。打开前可对照同名的 SHA-256 文件核验。
+**[v40.4.7 正式版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)**　请下载对应平台的 ZIP 并完整解压，无需另装 Python。打开前可对照同名的 SHA-256 文件核验。
 
 | 平台 | 便携包 | 校验文件 | 如何运行 |
 |---|---|---|---|
-| Windows 10 / 11，64 位 | [下载 Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-v40.4.6-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-v40.4.6-Windows-Portable.zip.sha256) | 运行 `PrivacyGuard\PrivacyGuard.exe`，程序未签名 |
-| macOS 14 及以上，Apple Silicon | [下载 macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-40.4.6-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.6/PrivacyGuard-40.4.6-macOS-arm64-portable.zip.sha256) | 打开 `PrivacyGuard.app`，临时签名，未公证，不支持 Intel Mac |
+| Windows 10 / 11，64 位 | [下载 Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip.sha256) | 运行 `PrivacyGuard\PrivacyGuard.exe`，程序未签名 |
+| macOS 14 及以上，Apple Silicon | [下载 macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip.sha256) | 打开 `PrivacyGuard.app`，临时签名，未公证，不支持 Intel Mac |
 
 首次使用请看[官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html)和[跨行复核示例](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-1)。升级时建议保留原文件夹，新版解压到新目录。
 
-- **需要回退时**　请保留原件，完成当前复核并另存。建议先下载 [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) 或 [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) 并独立解压。更早版本有 [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) 或 [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)。[v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) 和 [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) 均保留 Windows 和 macOS 便携包及校验文件。
+- **需要回退时**　请保留原件，完成当前复核并另存。建议先下载 [v40.4.6](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6)、[v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5) 或 [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4) 并独立解压。更早版本有 [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) 或 [v40.4.2](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2)。[v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) 和 [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) 均保留 Windows 和 macOS 便携包及校验文件。
 - 更早版本保留 [Windows v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) 和 [macOS v40.3.7](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7)。
 - 历史 **v40.2.3 Windows 包不可分发**，请勿使用或转发。验收范围见 [当前状态](docs/current/STATUS.md)。
 - v40.3.0 源码、便携候选包与平台验证状态见 [升级验收记录](docs/current/UPGRADE_COMPLETION_20261119.md)；只有通过原生验证的包才可分发，BuildKit 是源码资料包。
@@ -244,7 +256,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 .\venv_win\Scripts\python.exe main.py --self-test
 ```
 
-v40.4.6 的离线自检核对平铺水印、页外副本和去除后的正文，也会执行印章与手写复核、导出后原绘图线条检查。原有自检覆盖水印补读、排除后恢复、原图核对、撤销和导出检查。继续验证四种扫描方向、导出位置、跨行确认前后的遮罩数量、两段位置和整词替换。回归结果只说明已测试的场景，不能据此推算其他文档的识别准确率。[查看本版验证记录](docs/current/STATUS.md) · [查看自动构建](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
+v40.4.7 的离线自检核对平铺水印、页外副本和去除后的正文，也会执行印章与手写复核、导出后原绘图线条检查。原有自检覆盖水印补读、排除后恢复、原图核对、撤销和导出检查。继续验证四种扫描方向、导出位置、跨行确认前后的遮罩数量、两段位置和整词替换。回归结果只说明已测试的场景，不能据此推算其他文档的识别准确率。[查看本版验证记录](docs/current/STATUS.md) · [查看自动构建](https://github.com/lizilaywer/PrivacyGuard/actions/workflows/ci.yml)
 
 [贡献指南](CONTRIBUTING.md) · [架构](ARCHITECTURE.md) · [开发约定](AGENTS.md) · [更新日志](CHANGELOG.md) · [安全反馈](SECURITY.md)
 

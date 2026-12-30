@@ -1,5 +1,9 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-30 · v40.4.7 清风蓝与经典外观
+
+版本号 40.4.7。原生窗口检查包括遮罩、提取原文与截去后的坐标变换。下载以对应的 GitHub Release 及 SHA-256 为准。 见[双平台复验](RELEASE_AUDIT_20261230_V4047.md)。
+
 ## 2026-12-30 · 清风蓝 A 桌面试用
 
 本地分支 codex/sky-desktop-406，Windows 试用包由 a94ce87 构建，57 个界面状态可离线查看，未合入、未发布。见[桌面复验](SKY_DESKTOP_AUDIT_20261230.md)。保留 c636a09 及前版便携包，macOS 真机验收尚未完成。

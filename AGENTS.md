@@ -7,12 +7,12 @@ This file is the primary development guide for Codex and other coding agents wor
 ## Project Overview
 
 **Project**: PrivacyGuard 脱敏卫士  
-**Current Version**: v40.4.6
+**Current Version**: v40.4.7
 **Last Updated**: 2026-12-30
 
 所有协作者共用此入口。先按下方 Read First 查现场，再执行[协作与存放规程](docs/AI_COLLABORATION.md)。开发前按下列记录核对本轮边界。
 
-当前清风蓝桌面试用见[七阶段复验](docs/current/SKY_DESKTOP_AUDIT_20261230.md)，上一版见[初版记录](docs/current/BLUE_UI_AUDIT_20261230.md)。所有界面改动遵守[统一设计规范](docs/UI_DESIGN.md)。PDF 顶栏始终保留提取和截去，主文档与原文提取的导出分开验证。
+v40.4.7 见[双平台复验](docs/current/RELEASE_AUDIT_20261230_V4047.md)。此前清风蓝桌面试用见[七阶段复验](docs/current/SKY_DESKTOP_AUDIT_20261230.md)，上一版见[初版记录](docs/current/BLUE_UI_AUDIT_20261230.md)。所有界面改动遵守[统一设计规范](docs/UI_DESIGN.md)。PDF 顶栏始终保留提取和截去，主文档与原文提取的导出分开验证。
 
 首页本地变更见[薄荷绿首页与双码](docs/current/MINT_HOME_AUDIT_20261230.md)。
 
@@ -24,11 +24,11 @@ Windows 本地试用基线先读[七阶段复验](docs/current/SAFETY_SLIM_AUDIT
 
 开发前阅读[交接现场](docs/current/HANDOFF.md)和[抗水印复验](docs/current/RELEASE_AUDIT_20261228_V4044.md)。首屏后限量抽查，不在打开时启动 OCR。手动检查与确认后的处理均须核对正文、图形和工作副本，保留撤销及原件保护。
 
-回退用正式标签 [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5)。Precision-Test、Orientation-Test、Watermark-Preview、OCR-Watermark-Test、Ink-Test、Watermark-Tile-Test 为历史试用包，勿替代正式发布附件。
+回退用正式标签 [v40.4.6](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6)。Precision-Test、Orientation-Test、Watermark-Preview、OCR-Watermark-Test、Ink-Test、Watermark-Tile-Test 为历史试用包，勿替代正式发布附件。
 
 开发前先读 [整改与复验记录](docs/current/REMEDIATION_RESULTS_20261226.md)，原始问题见 [独立审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
-**Status**: v40.4.6，确认去水印时核对平铺与页外副本，无法确认时保留并提示。签字与淡章核对原图后再确认，导出清除遮罩下的绘图路径并复验。两个便携包及校验文件使用同一标签。补读只在 OCR 时执行，新增位置原图确认后生效，恢复排除项须重新确认。跨行姓名、关键词和手机号按一次命中分段复核，保留原来的单行入口。扫描块按阅读方向定位并映回原页，仅明确确认才旋转工作副本。PDF 编辑后校验再切换，工作台用单一线程处理 PyMuPDF 调用。Word 预览和导出按 XML 位置对应。RapidOCR 3.9.2 和既有模型保持不变，字符候选仍默认关闭。回退版本保留 v40.3.7，Windows 独立标签 `v40.3.7-windows`，v40.2.3 Windows 包仍不可分发。GPL-3.0-only、署名、NOTICE 和分阶段协作流程保持不变。
+**Status**: v40.4.7，确认去水印时核对平铺与页外副本，无法确认时保留并提示。签字与淡章核对原图后再确认，导出清除遮罩下的绘图路径并复验。两个便携包及校验文件使用同一标签。补读只在 OCR 时执行，新增位置原图确认后生效，恢复排除项须重新确认。跨行姓名、关键词和手机号按一次命中分段复核，保留原来的单行入口。扫描块按阅读方向定位并映回原页，仅明确确认才旋转工作副本。PDF 编辑后校验再切换，工作台用单一线程处理 PyMuPDF 调用。Word 预览和导出按 XML 位置对应。RapidOCR 3.9.2 和既有模型保持不变，字符候选仍默认关闭。回退版本保留 v40.3.7，Windows 独立标签 `v40.3.7-windows`，v40.2.3 Windows 包仍不可分发。GPL-3.0-only、署名、NOTICE 和分阶段协作流程保持不变。
 
 PrivacyGuard 是 Python + PyQt6 离线桌面应用。能力与检查点见 [AGENT_CONTEXT](docs/current/AGENT_CONTEXT.md)，结构和调用边界见 [ARCHITECTURE](ARCHITECTURE.md)。
 

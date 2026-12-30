@@ -88,6 +88,26 @@ jobs:
           print('=== ALL VERSION SOURCES CONSISTENT ===')
           "
 
+      - name: Check native Qt workspaces at multiple scales
+        if: env.VERIFY_PORTABLE == 'true'
+        shell: bash
+        env:
+          PYTHONUTF8: "1"
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+        run: |
+          set -euo pipefail
+          for scale in 1 1.25 1.5 2; do
+            QT_SCALE_FACTOR="$scale" python -B tests/integration/desktop_release_check.py --output "build/desktop-check/$scale"
+          done
+      - name: Save synthetic workspace screenshots
+        if: always() && env.VERIFY_PORTABLE == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-check-${{ runner.os }}
+          path: build/desktop-check/*/*.png
+          if-no-files-found: error
+          retention-days: 5
+
       - name: Prepare pinned Windows x64 candidate
         if: runner.os == 'Windows' && env.VERIFY_PORTABLE == 'true'
         run: python -m pip install -r requirements.txt -r requirements-dev.txt
