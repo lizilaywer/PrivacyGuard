@@ -25,7 +25,7 @@ class PdfExportOptionsDialog(QDialog):
         layout.addWidget(label)
         self.group = QButtonGroup(self)
         for i, (text, detail) in enumerate((
-            ("保持版式（默认）", "会保留裁边外的原文和文档属性等附加内容。页面批注将移除。"),
+            ("保持版式（默认）", "会保留裁边外的原文和文档属性等附加内容。含可见批注或疑似覆盖的页面可能转为图片。"),
             ("清理隐藏信息", "清除裁边外内容、属性、链接、附件和自动动作，保留内部书签。复杂页面建议选纯图。"),
             ("纯图导出", "只保留遮罩后的可见页面，不能选字，体积可能增大。"),
         )):
@@ -36,7 +36,7 @@ class PdfExportOptionsDialog(QDialog):
             description = QLabel(detail)
             description.setWordWrap(True)
             layout.addWidget(description)
-        note = QLabel("纯图模式不保留书签、表单值、附件及签名。任何修改都可能使原数字签名失效。三种方式均不能代替人工检查是否漏选敏感内容。")
+        note = QLabel("可见批注会按外观保留，半透明笔迹仍可能透字，请用遮罩补盖。纯图不保留书签、表单值、附件及数字签名。任何修改都可能使原数字签名失效。导出前请核对敏感内容。")
         note.setWordWrap(True)
         layout.addWidget(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)

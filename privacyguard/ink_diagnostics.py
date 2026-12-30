@@ -28,6 +28,45 @@ def make_sample():
         return doc.tobytes()
 
 
+def verify_source_covers(root):
+    """Exercise the packaged renderer and actual saved bytes in all modes."""
+    import fitz
+    from .utils.export_transaction import save_verified_pdf
+    from .utils.pdf_redaction import PdfRedaction
+    from .utils.pdf_sanitize import POLICIES, prepare_pdf_output
+
+    with fitz.open() as src:
+        page = src.new_page(width=280, height=180)
+        page.insert_text((25, 42), "ANNOTATION")
+        page.insert_text((25, 91), "RECTANGLE")
+        annot = page.add_rect_annot((16, 21, 128, 55))
+        annot.set_colors(stroke=(0, 0, 0), fill=(0, 0, 0))
+        annot.update()
+        page.draw_rect((16, 70, 128, 104), fill=(0, 0, 0), color=None)
+        page.set_rotation(90)
+        for mode in POLICIES:
+            job = PdfRedaction(src, {}, (0, 0, 0), mode)
+            path = root / ("cover-" + mode + ".pdf")
+            with fitz.open(stream=src.tobytes(), filetype="pdf") as work:
+                if mode != "raster":
+                    job.apply_vector(work)
+                out = prepare_pdf_output(work, mode, redaction=job)
+                try:
+                    save_verified_pdf(out, path, {}, {}, policy=mode, redaction=job,
+                                      confirm_text_warnings=lambda pages: True)
+                finally:
+                    if work is not out:
+                        out.close()
+            with fitz.open(path) as saved:
+                p = saved[0]
+                if p.get_text() or p.get_fonts() or list(p.annots()):
+                    raise AssertionError("A covered source layer survived export")
+                for y in (28, 77):
+                    clip = fitz.Rect(25, y, 119, y+20) * page.rotation_matrix
+                    if max(p.get_pixmap(clip=clip, annots=False).samples):
+                        raise AssertionError("A visible cover disappeared")
+
+
 def verify_ink_export(window, root, run_scan):
     import fitz
     from unittest.mock import patch

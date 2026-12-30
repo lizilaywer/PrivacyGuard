@@ -681,6 +681,9 @@ def run_self_test(window_factory=None, report_path=None):
                     finally:
                         rebuilt.close()
                 checks["verified_word_and_pixel_pdf_exports"] = True
+                from .ink_diagnostics import verify_source_covers
+                verify_source_covers(root)
+                checks["verified_source_covers"] = True
                 from privacyguard.utils.pdf_inventory import inventory_pdf
                 from privacyguard.utils.export_transaction import ExportValidationError
                 with fitz.open(stream=synthetic_sparse_pdf(), filetype="pdf") as sparse:

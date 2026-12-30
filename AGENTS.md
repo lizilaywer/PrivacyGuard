@@ -10,6 +10,8 @@ This file is the primary development guide for Codex and other coding agents wor
 **Current Version**: v40.4.6
 **Last Updated**: 2026-12-29
 
+Windows 本地试用先读[安全整改与架构整理](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。试用分支不代表正式发布。
+
 开发前先读[平铺水印与页外核对](docs/current/RELEASE_AUDIT_20261229_V4046.md)。
 
 再读[印章、签字与导出复验](docs/current/RELEASE_AUDIT_20261229_V4045.md)。图形和字词独立复核，淡章与笔迹建议须看原图确认。验证导出时同时核查绘图路径、邻字、像素和原件。
@@ -266,6 +268,8 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 ---
 
 ## Main Files
+
+- `privacyguard/utils/pdf_source_covers.py` 在导出、裁剪和提取时保护原有覆盖效果，保留可见像素，排除表单值。改动须重跑 `tests/unit/test_pdf_source_covers.py`。
 
 - `privacyguard/ocr/{ink_candidates,mark_review,enhanced_read}.py` 提供签字与淡章候选和原图优先补读。`privacyguard/utils/pdf_vector_guard.py` 处理相交图形及保存后复查。`privacyguard/ink_diagnostics.py` 负责打包时的虚构样例复测。
 

@@ -5,12 +5,11 @@
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
 """Explicit PDF export policies; operate only on the redacted export copy."""
-import math
-
 import fitz
 
 from .export_transaction import ExportValidationError
 from .pdf_inventory import inventory_pdf
+from .pdf_source_covers import render_visible
 from .pdf_structure import reachable_pdf_xrefs
 
 POLICIES = ("preserve", "sanitize", "raster")
@@ -18,11 +17,7 @@ POLICIES = ("preserve", "sanitize", "raster")
 
 def render_for_raster(page, dpi):
     """Keep the same size limits and original-pixel source in both raster paths."""
-    scale = dpi / 72
-    if not 72 <= dpi <= 240 or math.ceil(page.rect.width * scale) * math.ceil(page.rect.height * scale) > 24000000:
-        raise ExportValidationError("页面超出纯图导出像素上限，请先拆分或裁剪页面。")
-    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), colorspace=fitz.csRGB, alpha=False, annots=False)
-    return pix, scale
+    return render_visible(page, dpi)
 
 
 def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None, redaction=None):
@@ -31,6 +26,9 @@ def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None, redact
     if policy == "preserve":
         return doc
     if policy == "raster":
+        if redaction is None:
+            from .pdf_redaction import PdfRedaction
+            redaction = PdfRedaction(doc, {}, (0, 0, 0), "raster")
         result = fitz.open()
         try:
             for page in doc:
@@ -39,8 +37,7 @@ def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None, redact
                 # Do not import source objects into the output, even if the
                 # corresponding content is currently clipped or hidden.
                 pix, scale = render_for_raster(page, dpi)
-                if redaction is not None:
-                    redaction.paint_raster(page, pix, scale)
+                redaction.paint_raster(page, pix, scale)
                 output = result.new_page(width=page.rect.width, height=page.rect.height)
                 output.insert_image(output.rect, pixmap=pix, keep_proportion=False)
             return result

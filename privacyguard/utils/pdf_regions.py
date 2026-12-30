@@ -111,14 +111,18 @@ def copy_visible_pdf_region(target_page, target_rect, source_doc, page_number, d
     show_pdf_page(clip=...) alone hides, but does not remove, original streams.
     Compact and reopen before grafting so even unused image/text streams are gone.
     """
+    from .pdf_source_covers import copy_protected_clip
+    source = source_doc[page_number]
+    visible = fitz.Rect(display_clip) & source.rect
+    if visible.is_empty or visible.is_infinite:
+        raise ValueError("Empty PDF region")
+    if copy_protected_clip(target_page, target_rect, source, visible):
+        return
     with fitz.open() as isolated:
         isolated.insert_pdf(source_doc, from_page=page_number, to_page=page_number,
                             links=False, annots=False, widgets=False)
         page = isolated[0]
         rotation = page.rotation
-        visible = fitz.Rect(display_clip) & page.rect
-        if visible.is_empty or visible.is_infinite:
-            raise ValueError("Empty PDF region")
         keep = (visible * page.derotation_matrix).normalize()
         # Graft from an unrotated source, then explicitly restore the display
         # orientation. The clip and redactions must use the same coordinates.

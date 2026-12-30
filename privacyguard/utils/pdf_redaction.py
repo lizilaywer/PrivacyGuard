@@ -16,6 +16,7 @@ from .export_transaction import ExportValidationError
 from .export_validation import _hit_rect
 from .helpers_pdf import compute_replace_text_fontsize
 from .pdf_hits import reading_turn, value
+from .pdf_source_covers import cover_regions, remove_covered_links, render_visible
 from .pdf_structure import PDF_ENGINE_ERRORS
 from .pdf_text_integrity import glyphs, retained_glyphs, same_positions, remove_pdf_content
 from .pdf_vector_guard import graphics_mode, incoming_areas, rebuild_page, release_inherited_resources, verify_vectors
@@ -132,22 +133,25 @@ class PdfRedaction:
                 progress("正在写入脱敏遮罩…", number, len(document))
             items = list(self._areas(page, writing=True))
             angle = page.rotation
+            covers = cover_regions(page)
+            areas = [area for area, _, _ in items]
+            remove_covered_links(page, areas + covers)
+            # Preserve /NoRotate appearances exactly as shown before editing
+            # the disposable page in its unrotated coordinate system.
+            rendered = render_visible(page, 180, unrotated=True) if angle and covers else None
             try:
                 if angle:
                     page.set_rotation(0)
-                # v37.3: annotations are not part of the printable page. Keep
-                # incoming redaction requests until their areas have been read.
-                for annot in list(page.annots()):
-                    if annot.type[0] != fitz.PDF_ANNOT_REDACT:
-                        page.delete_annot(annot)
-                areas = [area for area, _, _ in items]
-                graphics = graphics_mode(page, areas)
+                graphics = None if covers else graphics_mode(page, areas)
                 if (areas or graphics is None) and document.xref_get_key(page.xref, "Thumb")[0] != "null":
                     document.xref_set_key(page.xref, "Thumb", "null")
                 if graphics is None:
-                    rebuild_page(page, items, self)
-                    for annot in list(page.annots()):
-                        page.delete_annot(annot)
+                    rebuild_page(page, items, self, covers=covers, rendered=rendered)
+                # v37.3: drop annotation objects only after capturing visible
+                # covers and applying every pending redaction.
+                for annot in list(page.annots()):
+                    page.delete_annot(annot)
+                if graphics is None:
                     continue
                 # cp39 / cp65: remove source pixels and characters first. Draw
                 # all opaque fills before inserting any replacement labels.
@@ -167,9 +171,9 @@ class PdfRedaction:
         Original content, including fonts, clipped images and XML, never enters
         the new PDF. Work in device pixels, rounding each protected area out.
         """
-        items = list(self._areas(page, writing=True)) if items is None else list(items)
+        items = list(self._areas(page, writing=True)) if items is None else items
         # An incoming unapplied redact annotation is also a request to hide.
-        items.extend((rect, "", 0) for rect in incoming_areas(page))
+        items = [(rect, "", 0) for rect in incoming_areas(page)] + items
         matrix = page.rotation_matrix * fitz.Matrix(scale, scale)
         color = tuple(round(255 * c) for c in self.fill)
         if not items:

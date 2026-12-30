@@ -88,6 +88,7 @@ privacyguard/                    # 147 个 .py / 32,118 行（as of v40.4.6）
 │   ├── word_parts.py / word_crypto.py / word_layout.py / word_wrap.py
 │   ├── pdf_owner.py / pdf_workspace.py / pdf_page_edit.py / pdf_hits.py
 │   ├── pdf_vector_guard.py      # 矢量保护与单页重建
+│   ├── pdf_source_covers.py     # 保护可见覆盖、定位链接和重建局部页面
 │   ├── pdf_bounds.py / pdf_redaction.py / pdf_text_integrity.py
 │   ├── image_import.py / config_recovery.py / scan_state.py / text_ranges.py
 │   ├── pdf_inventory.py / pdf_sanitize.py / pdf_structure.py / pdf_regions.py / pdf_navigation.py

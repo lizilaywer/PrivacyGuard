@@ -153,7 +153,7 @@ def graphics_mode(page, masks):
     return fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED
 
 
-def rebuild_page(page, items, redaction):
+def rebuild_page(page, items, redaction, *, covers=(), rendered=None):
     """Replace only this export page's contents/resources, never shared streams."""
     if page.first_widget is not None:
         raise ExportValidationError(
@@ -161,7 +161,7 @@ def rebuild_page(page, items, redaction):
         )
     from .pdf_sanitize import render_for_raster
 
-    pix, scale = render_for_raster(page, 180)
+    pix, scale = rendered or render_for_raster(page, 180)
     redaction.paint_raster(page, pix, scale, items=items)
     # Keep the page xref, media box and TOC destinations. Directly replace its
     # references rather than editing a resource dictionary shared by other pages.
@@ -169,13 +169,8 @@ def rebuild_page(page, items, redaction):
     doc.xref_set_key(page.xref, "Contents", "null")
     doc.xref_set_key(page.xref, "Resources", "<<>>")
     page.insert_image(page.rect, pixmap=pix, keep_proportion=False)
-    links = page.get_links()
-    if links:
-        protected = [rect for rect, _, _ in items] + list(incoming_areas(page))
-        for link in links:
-            if any(link["from"].intersects(rect) for rect in protected):
-                page.delete_link(link)
-    redaction.issues[page.number + 1].add("为清除遮罩内的图形，本页已转为图片，不能选字，请核对版面")
+    reason = "为保留原有覆盖效果并移除底层原文" if covers else "为清除遮罩内的图形"
+    redaction.issues[page.number + 1].add(reason + "，本页已转为图片，不能选字，请核对版面")
 
 
 def release_inherited_resources(document, rebuilt):

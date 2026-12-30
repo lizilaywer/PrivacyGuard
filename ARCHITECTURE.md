@@ -129,6 +129,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `ocr/ink_candidates`、`ocr/mark_review` | 有限尺寸的淡红章检测与局部签字栏检查。优先复用已有 OCR 行，输出页面坐标及复核类型 |
 | `ocr/enhanced_read` | 仅增强待补读行，防止极淡独立文字的整行遮罩收窄 |
 | `utils/pdf_vector_guard` | 矢量相交检查、单页重建、继承资源处理与成品复验 |
+| `utils/pdf_source_covers` | 检查已有覆盖与绘制顺序，按屏幕方向保留批注外观，统一裁剪和提取的安全渲染 |
 | `ink_diagnostics` | 便携包自检，包括原图确认、撤销、重做、导出和线条残留检查 |
 
 ### 3.1 `privacyguard/utils/` — 纯函数与基础设施

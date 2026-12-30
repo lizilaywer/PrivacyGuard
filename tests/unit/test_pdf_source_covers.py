@@ -1,0 +1,185 @@
+# Copyright (C) 2026 汪立 · PrivacyGuard 脱敏卫士
+# SPDX-License-Identifier: GPL-3.0-only
+# 本文件是 PrivacyGuard 脱敏卫士 的组成部分，按 GNU GPL 第 3 版授权。
+# 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
+# This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
+
+"""Incoming covers must survive all page-output paths without a recoverable layer."""
+from itertools import product
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+import fitz
+from PyQt6.QtCore import QRectF
+
+from privacyguard.utils.export_transaction import save_verified_pdf
+from privacyguard.utils.pdf_redaction import PdfRedaction
+from privacyguard.utils.pdf_regions import copy_visible_pdf_region
+from privacyguard.utils.pdf_sanitize import POLICIES, prepare_pdf_output
+
+COVER = fitz.Rect(20, 19, 145, 54)
+MANUAL = fitz.Rect(20, 75, 145, 110)
+
+
+def sheet(doc, kind, turn=0, tone=0.0):
+    page = doc.new_page(width=270, height=186)
+    page.set_cropbox((11, 8, 259, 179))
+    page.insert_text((27, 43), "HIDDEN-ORIGINAL", fontsize=12)
+    page.insert_text((27, 99), "APP-PRIVATE", fontsize=12)
+    page.insert_text((164, 44), "KEEP", fontsize=12)
+    color = (tone,) * 3
+    if kind == "square":
+        annot = page.add_rect_annot(COVER)
+        annot.set_colors(stroke=color, fill=color)
+        annot.set_info(content="COMMENT-PRIVATE")
+        annot.update()
+    elif kind == "native":
+        page.draw_rect(COVER, color=None, fill=color)
+    elif kind == "patch":
+        patch = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 36, 15), False)
+        patch.clear_with(int(tone * 255))
+        page.insert_image(COVER, pixmap=patch, keep_proportion=False)
+    elif kind == "stroke":
+        page.draw_line((20, 37), (145, 37), width=32, color=color)
+    elif kind == "ink":
+        annot = page.add_ink_annot([[(20, 37), (145, 37)]])
+        annot.set_border(width=31)
+        annot.set_colors(stroke=color)
+        annot.update()
+    elif kind == "pending":
+        page.add_redact_annot(COVER, fill=False, cross_out=False)
+    else:
+        raise ValueError(kind)
+    page.insert_link({"kind": fitz.LINK_URI, "from": COVER, "uri": "https://example.org/private"})
+    page.insert_link({"kind": fitz.LINK_URI, "from": fitz.Rect(185, 30, 220, 56),
+                      "uri": "https://example.org/keep"})
+    page.set_rotation(turn)
+    return page
+
+
+def output(source, path, policy, masks, *, encrypted=False):
+    job = PdfRedaction(source, masks, (0, 0, 0), policy)
+    kwargs = (dict(user_pw="user", owner_pw="owner", encryption=fitz.PDF_ENCRYPT_AES_256)
+              if encrypted else {})
+    with fitz.open(stream=source.tobytes(), filetype="pdf") as work:
+        if policy != "raster":
+            job.apply_vector(work)
+        result = prepare_pdf_output(work, policy, redaction=job)
+        try:
+            save_verified_pdf(result, path, kwargs, masks, policy=policy, redaction=job,
+                              confirm_text_warnings=lambda pages: True)
+        finally:
+            if result is not work:
+                result.close()
+    return job
+
+
+def clip_rgb(page, box):
+    return page.get_pixmap(clip=box, alpha=False, annots=False).samples
+
+
+class SourceCoverTests(unittest.TestCase):
+    def test_original_and_application_covers(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "output.pdf"
+            for kind, policy, angle in product(("square", "native", "ink", "stroke", "patch"), POLICIES, range(0, 360, 90)):
+                with self.subTest(kind=kind, policy=policy, angle=angle), fitz.open() as src:
+                    sheet(src, kind, angle)
+                    src.new_page().insert_text((80, 82), "SELECTABLE")
+                    rot = src[0].rotation_matrix
+                    manual = MANUAL * rot
+                    masks = {0: {"manual": [QRectF(manual.x0, manual.y0, manual.width, manual.height)]}}
+                    job = output(src, path, policy, masks, encrypted=angle == 270)
+                    self.assertIn("HIDDEN-ORIGINAL", src[0].get_text())
+                    with fitz.open(path) as doc:
+                        if doc.needs_pass:
+                            self.assertGreater(doc.authenticate("user"), 0)
+                        page = doc[0]
+                        for box in (COVER, MANUAL):
+                            self.assertEqual(max(clip_rgb(page, (box + (10, 10, -10, -10)) * rot)), 0)
+                        self.assertLess(min(clip_rgb(page, fitz.Rect(160, 28, 210, 55) * rot)), 100)
+                        self.assertFalse(page.get_text().strip() or page.get_fonts() or list(page.annots()))
+                        self.assertIn(0, job.raster_digests)
+                        self.assertEqual([link["uri"] for link in page.get_links()],
+                                         ["https://example.org/keep"] if policy == "preserve" else [])
+                        for xref in range(1, doc.xref_length()):
+                            self.assertNotIn("COMMENT-PRIVATE", doc.xref_object(xref))
+                            if doc.xref_is_stream(xref) and doc.xref_get_key(xref, "Subtype")[1] != "/Image":
+                                stream = doc.xref_stream(xref).lower()
+                                self.assertNotIn(b"hidden-original", stream)
+                                self.assertNotIn(b"HIDDEN-ORIGINAL".hex().encode(), stream)
+                        if policy != "raster":
+                            self.assertIn("SELECTABLE", doc[1].get_text())
+                            self.assertNotIn(1, job.raster_digests)
+
+    def test_patch_over_scan_has_no_recoverable_photo(self):
+        for policy in POLICIES:
+            with self.subTest(policy=policy), TemporaryDirectory() as tmp, fitz.open() as src:
+                page = src.new_page(width=220, height=150)
+                scan = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 220, 150), False)
+                scan.clear_with(255)
+                scan.set_rect((30, 23, 135, 49), (40, 17, 199))
+                page.insert_image(page.rect, pixmap=scan)
+                patch = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 36, 15), False)
+                patch.clear_with(0)
+                page.insert_image(COVER, pixmap=patch, keep_proportion=False)
+                path = Path(tmp) / "photo.pdf"
+                output(src, path, policy, {})
+                with fitz.open(path) as doc:
+                    self.assertEqual(max(clip_rgb(doc[0], COVER + (5, 5, -5, -5))), 0)
+                    images = [i for i in range(1, doc.xref_length())
+                              if doc.xref_get_key(i, "Subtype")[1] == "/Image"]
+                    self.assertEqual(len(images), 1)
+                    self.assertNotIn(bytes((40, 17, 199)) * 12, fitz.Pixmap(doc, images[0]).samples)
+
+    def test_widget_value_not_published_and_no_rotate_matches_preview(self):
+        from privacyguard.utils.pdf_source_covers import render_visible
+
+        for angle in range(0, 360, 90):
+            with self.subTest(angle=angle), fitz.open() as src:
+                p = sheet(src, "square", angle)
+                annot = p.first_annot
+                annot.set_flags(annot.flags | fitz.PDF_ANNOT_IS_NO_ROTATE)
+                before = p.get_pixmap(annots=True, matrix=p.derotation_matrix * fitz.Matrix(2, 2))
+                widget = fitz.Widget()
+                widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+                widget.field_name, widget.field_value = "sample", "FORM-PRIVATE"
+                widget.rect = fitz.Rect(15, 118, 145, 159)
+                p.add_widget(widget)
+                after = render_visible(p, 144, unrotated=True)[0]
+                self.assertEqual(before.digest, after.digest)
+
+    def test_pending_transparent_and_old_blackout_both_covered(self):
+        with TemporaryDirectory() as tmp, fitz.open() as src:
+            p = sheet(src, "square", 90)
+            p.add_redact_annot(MANUAL, fill=False, cross_out=False)
+            for policy in POLICIES:
+                path = Path(tmp) / (policy + ".pdf")
+                output(src, path, policy, {})
+                with fitz.open(path) as doc:
+                    for box in (COVER, MANUAL):
+                        self.assertEqual(max(clip_rgb(doc[0], (box + (5, 5, -5, -5)) * p.rotation_matrix)), 0)
+
+    def test_whiteout_without_added_masks(self):
+        with TemporaryDirectory() as tmp:
+            for kind, policy in product(("native", "square"), POLICIES):
+                with self.subTest(kind=kind, policy=policy), fitz.open() as src:
+                    sheet(src, kind, 90, tone=1)
+                    path = Path(tmp) / "clean.pdf"
+                    output(src, path, policy, {})
+                    with fitz.open(path) as doc:
+                        self.assertNotIn("HIDDEN", doc[0].get_text())
+                        self.assertEqual(min(clip_rgb(doc[0], (COVER + (5, 5, -5, -5)) * src[0].rotation_matrix)), 255)
+
+    def test_extract_and_crop_do_not_discard_old_covers(self):
+        for kind, angle in product(("square", "native", "pending"), range(0, 360, 90)):
+            with self.subTest(kind=kind, angle=angle), fitz.open() as src, fitz.open() as target:
+                p = sheet(src, kind, angle)
+                clip = fitz.Rect(10, 10, 218, 68) * p.rotation_matrix
+                page = target.new_page(width=clip.width, height=clip.height)
+                copy_visible_pdf_region(page, page.rect, src, 0, clip)
+                roi = ((COVER + (8, 8, -8, -8)) * p.rotation_matrix) + (-clip.x0, -clip.y0, -clip.x0, -clip.y0)
+                self.assertEqual(max(clip_rgb(page, roi)), 0)
+                self.assertFalse(page.get_text().strip() or page.get_fonts())
+                self.assertIn("HIDDEN", src[0].get_text())
