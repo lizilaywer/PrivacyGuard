@@ -189,7 +189,8 @@ def _success(window, fname, title, body, report=None):
         box.setText(body + ("\n\n点“显示详细信息”可查看脱敏报告。" if report else ""))
         save = None
         if report:
-            box.setDetailedText(report)
+            from privacyguard.ui.office_style import set_report_details
+            set_report_details(box, report)
             save = box.addButton("导出报告", QMessageBox.ButtonRole.ActionRole)
         open_doc = box.addButton("打开文档", QMessageBox.ButtonRole.ActionRole)
         box.addButton(QMessageBox.StandardButton.Ok)

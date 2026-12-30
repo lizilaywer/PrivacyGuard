@@ -35,6 +35,29 @@ class RegionUiTests(unittest.TestCase):
         self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         self.addCleanup(self.window.close)
 
+    def test_report_details_keep_both_labels_and_do_not_dismiss_the_result(self):
+        from PyQt6.QtWidgets import QMessageBox, QTextEdit
+        from privacyguard.ui.office_style import set_report_details, shell_rules
+        box = QMessageBox()
+        self.addCleanup(box.deleteLater)
+        box.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+        box.setStyleSheet(shell_rules())
+        box.setText("已保存")
+        set_report_details(box, "第 1 页")
+        save = box.addButton("导出报告", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Ok)
+        box.show()
+        self.app.processEvents()
+        button = next(b for b in box.buttons() if b.text() == "显示详细信息")
+        for state in (True, False):
+            button.click()
+            self.app.processEvents()
+            self.assertTrue(box.isVisible() and save.isEnabled())
+            self.assertEqual(box.findChild(QTextEdit).isVisible(), state)
+            self.assertEqual(button.text(), "收起详细信息" if state else "显示详细信息")
+            self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()) + 16)
+        box.close()
+
     def test_review_preserves_filters_preview_scope_and_pending_decisions(self):
         panel = RedactionReviewPanel()
         self.window.setCentralWidget(panel)

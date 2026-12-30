@@ -117,3 +117,24 @@ def fit_dialog(dialog, width, height):
         width = min(width, max(300, area.width() - 24))
         height = min(height, max(210, area.height() - 52))
     dialog.resize(width, height)
+
+
+def set_report_details(box, report):
+    """保留 Qt 原生详情展开与复制行为，避免固定窄按钮截断系统翻译。"""
+    from PyQt6.QtWidgets import QMessageBox, QTextEdit
+    existing = tuple(box.buttons())
+    box.setDetailedText(report)
+    for button in box.buttons():
+        if button in existing or box.buttonRole(button) != QMessageBox.ButtonRole.ActionRole:
+            continue
+        button.ensurePolished()
+        width = button.fontMetrics().horizontalAdvance("显示详细信息") + 8
+        button.setStyleSheet(f"QPushButton {{min-width:{width}px; padding:5px 8px;}}")
+        button.setText("显示详细信息")
+
+        def reflect():
+            details = box.findChild(QTextEdit)
+            button.setText("收起详细信息" if details and details.isVisibleTo(box) else "显示详细信息")
+
+        button.clicked.connect(reflect)
+        break

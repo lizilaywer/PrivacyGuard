@@ -407,10 +407,12 @@ class ExtractMixin:
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle("提取完成")
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(
             f"已提取 {len(doc)} 页内容保存到：\n{fname}\n\n"
             f"点\"显示详细信息\"可查看提取报告。")
-        box.setDetailedText(report_text)
+        from privacyguard.ui.office_style import set_report_details
+        set_report_details(box, report_text)
         btn_export_report = box.addButton("导出报告", QMessageBox.ButtonRole.ActionRole)
         btn_open_doc = box.addButton("打开文档", QMessageBox.ButtonRole.ActionRole)
         btn_reload = box.addButton("回炉打开", QMessageBox.ButtonRole.ActionRole)
