@@ -70,6 +70,8 @@ def open_word(window, fname, *, method=None):
         notes = {}
         data = build_word_data(doc, risks=notes)
         revision.verify()
+        from .word_preview_resources import ensure_word_views
+        ensure_word_views(window)
     except (OSError, ValueError, TypeError, KeyError, SyntaxError, PackageNotFoundError, BadZipFile,
             ExportValidationError, ConversionError, subprocess.SubprocessError, RuntimeError) as error:
         # W7: 文件损坏、转换超时等错误也不能提前清空已打开的文档。
@@ -80,7 +82,7 @@ def open_word(window, fname, *, method=None):
             QMessageBox.critical(window, "错误", f"打开 Word 文档失败: {detail}")
         return False
     else:
-        window._cleanup_before_open()
+        window._cleanup_before_open(keep_word_views=True)
         window._cleanup_temp_file()
         window.converted_temp_dir, directory = directory, None
     finally:

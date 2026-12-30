@@ -75,11 +75,28 @@ class TestWindowsPortableBuilder(unittest.TestCase):
             (self.internal / name).write_bytes(b"synthetic model")
         for name in ("LICENSE", "NOTICE"):
             (self.app / name).write_text("license text", encoding="utf-8")
+        self.qt = self.internal / "PyQt6/Qt6"
+        for name in builder.QT_RUNTIME:
+            path = self.qt / name
+            if path.suffix in (".dll", ".exe"):
+                write_pe(path)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"example")
 
     def test_complete_x64_bundle_passes(self):
         report = builder.validate_bundle(self.app, "40.2.5")
         self.assertEqual(report["errors"], [])
-        self.assertEqual(report["binary_count"], 4)
+        self.assertEqual(report["binary_count"], 4 + sum(p.endswith((".dll", ".exe")) for p in builder.QT_RUNTIME))
+
+    def test_debug_pak_and_flat_plugins_cannot_replace_runtime_assets(self):
+        (self.qt / "resources/qtwebengine_resources.pak").rename(self.qt / "resources/qtwebengine_resources.debug.pak")
+        (self.qt / "plugins/platforms/qwindows.dll").rename(self.qt / "bin/qwindows.dll")
+        (self.qt / "bin/opengl32sw.dll").write_bytes(b"")
+        errors = builder.validate_bundle(self.app, "40.2.5")["errors"]
+        self.assertIn("Missing Qt runtime: plugins/platforms/qwindows.dll", errors)
+        self.assertIn("Missing Qt runtime: resources/qtwebengine_resources.pak", errors)
+        self.assertIn("Missing Qt runtime: bin/opengl32sw.dll", errors)
 
     def test_rejects_missing_or_empty_license_files(self):
         (self.app / "NOTICE").unlink()
@@ -185,6 +202,46 @@ class TestWindowsPortableBuilder(unittest.TestCase):
         self.assertFalse(dest.with_suffix(".zip.sha256").exists())
         self.assertFalse(list(self.root.glob("pg_windows_*")))
         self.assertTrue((self.app / "PrivacyGuard.exe").is_file())
+
+    def test_transient_dll_lock_is_retried_before_publication(self):
+        output = self.root / "portable.zip"
+        cleanup = builder.shutil.rmtree
+        failures = [32, 5]
+        def occupied(folder):
+            self.assertFalse(output.exists())
+            if failures:
+                error = PermissionError("synthetic")
+                error.winerror = failures.pop()
+                raise error
+            cleanup(folder)
+        with patch.object(builder.shutil, "rmtree", side_effect=occupied), patch.object(builder.time, "sleep") as nap:
+            builder.archive_bundle(self.app, output, verify_unpacked=lambda _folder: None)
+        self.assertTrue(output.exists())
+        self.assertEqual(nap.call_count, 2)
+
+    def test_persistent_lock_blocks_publication_without_an_unbounded_wait(self):
+        output = self.root / "portable.zip"
+        error = PermissionError("synthetic")
+        error.winerror = 5
+        with (patch.object(builder.tempfile, "gettempdir", return_value=str(self.root)),
+              patch.object(builder.shutil, "rmtree", side_effect=error),
+              patch.object(builder.time, "sleep") as nap, self.assertRaises(PermissionError)):
+            builder.archive_bundle(self.app, output, verify_unpacked=lambda _folder: None)
+        self.assertFalse(output.exists())
+        self.assertFalse(output.with_suffix(".zip.sha256").exists())
+        self.assertFalse(list(self.root.glob("pg_windows_*")))
+        self.assertEqual(nap.call_count, 6)
+        self.assertLess(sum(c.args[0] for c in nap.call_args_list), 4)
+
+    def test_replaced_verification_directory_is_never_removed(self):
+        with (patch.object(builder.tempfile, "gettempdir", return_value=str(self.root)),
+              self.assertRaisesRegex(RuntimeError, "directory changed")):
+            with builder.verification_workspace("pg-zip-") as directory:
+                folder = Path(directory)
+                folder.rename(self.root / "previous")
+                folder.mkdir()
+                (folder / "other.txt").write_bytes(b"KEEP")
+        self.assertEqual((folder / "other.txt").read_bytes(), b"KEEP")
 
     def test_frozen_check_isolates_python_user_and_working_directory(self):
         env = {"PYTHONPATH": "build-tree", "VIRTUAL_ENV": "build-tree", "APPDATA": "developer",

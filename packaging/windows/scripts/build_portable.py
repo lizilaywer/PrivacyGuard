@@ -6,6 +6,7 @@
 
 """Native Windows x64 release builder. Never cross-compile or hide a failed gate."""
 
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 from importlib.metadata import version as distribution_version
@@ -17,6 +18,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -63,6 +65,20 @@ def pe_machine(path):
         return struct.unpack_from("<H", signature, 4)[0]
 
 
+# Offscreen smoke tests alone cannot verify the native Windows platform or software renderer.
+QT_RUNTIME = (
+    "bin/QtWebEngineProcess.exe", "bin/Qt6WebEngineCore.dll", "bin/Qt6WebEngineWidgets.dll",
+    "bin/Qt6WebChannel.dll", "bin/opengl32sw.dll", "bin/d3dcompiler_47.dll",
+    "plugins/platforms/qwindows.dll", "plugins/platforms/qoffscreen.dll",
+    "plugins/iconengines/qsvgicon.dll", "plugins/imageformats/qsvg.dll",
+    "plugins/imageformats/qjpeg.dll", "plugins/imageformats/qtiff.dll", "plugins/imageformats/qwebp.dll",
+    "resources/icudtl.dat", "resources/v8_context_snapshot.bin", "resources/qtwebengine_devtools_resources.pak",
+    "resources/qtwebengine_resources.pak", "resources/qtwebengine_resources_100p.pak",
+    "resources/qtwebengine_resources_200p.pak", "translations/qtwebengine_locales/zh-CN.pak",
+    "translations/qtwebengine_locales/en-US.pak",
+)
+
+
 def validate_bundle(app_dir, version):
     errors, binaries = [], 0
     internal = app_dir / "_internal"
@@ -100,6 +116,10 @@ def validate_bundle(app_dir, version):
     for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
         if not (app_dir / name).is_file() and not (internal / name).is_file():
             errors.append(f"Missing portable VC++ runtime: {name}")
+    for relative in QT_RUNTIME:
+        asset = internal / "PyQt6/Qt6" / relative
+        if not asset.is_file() or not asset.stat().st_size:
+            errors.append(f"Missing Qt runtime: {relative}")
     return {"version": version, "target": "Windows-x64", "binary_count": binaries, "errors": errors}
 
 
@@ -121,9 +141,34 @@ def verify_onnx_binaries(source, bundled):
     return expected
 
 
+@contextmanager
+def verification_workspace(prefix):
+    """Only retry transient Windows locks in this run's unmodified scratch directory."""
+    workspace = Path(tempfile.mkdtemp(prefix=prefix))
+    original = workspace.lstat()
+    location = workspace.resolve(strict=True)
+    try:
+        yield str(workspace)
+    finally:
+        delays = (0, .05, .1, .25, .5, 1, 2)
+        for attempt, delay in enumerate(delays):
+            if delay:
+                time.sleep(delay)
+            if (not os.path.samestat(workspace.lstat(), original)
+                    or workspace.resolve(strict=True) != location):
+                raise RuntimeError("Verification directory changed; refusing to remove it")
+            try:
+                shutil.rmtree(workspace)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32, 33, 145) or attempt == len(delays) - 1:
+                    raise
+            else:
+                break
+
+
 def verify_frozen_startup(executable, version, env, *, platform):
     """Run from an isolated directory without the build tree or Python on PATH."""
-    with tempfile.TemporaryDirectory(prefix="pg-smoke-") as tmp:
+    with verification_workspace("pg-smoke-") as tmp:
         profile = Path(tmp)
         test_env = dict(env, APPDATA=tmp, LOCALAPPDATA=tmp, USERPROFILE=tmp,
                         HOME=tmp, TEMP=tmp, TMP=tmp, QT_QPA_PLATFORM=platform,
@@ -175,7 +220,7 @@ def archive_bundle(app_dir, destination, *, verify_unpacked=None):
                 raise ValueError(f"ZIP CRC failure: {corrupt}")
             if verify_unpacked is not None:
                 # Extract our own pending archive before publishing its final name or hash.
-                with tempfile.TemporaryDirectory(prefix="pg-zip-") as tmp:
+                with verification_workspace("pg-zip-") as tmp:
                     unpack = Path(tmp) / "便携 验证"
                     archive.extractall(extended_directory(unpack))
                     verify_unpacked(unpack / app_dir.name)

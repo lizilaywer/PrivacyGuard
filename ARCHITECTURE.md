@@ -6,7 +6,7 @@
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
 正式基线为 v40.4.6。以下数量含 2026-12-30 的[本地试用改动](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。
-`main.py` 6,625 行，`privacyguard/` 158 个 Python 文件，共 36,509 行。
+`main.py` 6,593 行，`privacyguard/` 158 个 Python 文件，共 36,571 行。
 
 ---
 
@@ -16,7 +16,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（6,625 行，v40.4.6）      │
+│  main.py — MainWindow 协调器（6,593 行，v40.4.6）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（158 文件 / 36,509 行）             │
+│  privacyguard/ — 共享模块包（158 文件 / 36,571 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -203,7 +203,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `document_export.py` | 保存范围和权限确认，成功反馈与释放资源。PDF 交给 `utils/pdf_export.py` 的独立工作副本 |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |
-| `word_preview_resources.py` | Word 预览的私有 WebEngine scheme、请求拦截、导航限制、页面就绪核对与单次恢复 |
+| `word_preview_resources.py` | 仅首次打开 Word 才建立私有预览，检查导航、拦截外部资源和核对页面就绪。切回 PDF 后释放页面 |
 
 ### 3.5 顶层业务模块
 
@@ -344,8 +344,8 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 118 个 test_*.py，1,392 项（as of v40.4.6），参与 discover
-├── integration/   # 3 文件，桌面集成 33 项，含真实 MainWindow
+├── unit/          # 118 个 test_*.py，1,397 项（as of v40.4.6），参与 discover
+├── integration/   # 导航 34 项，水印 18 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```
 

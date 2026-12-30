@@ -11,7 +11,9 @@ from uuid import uuid4
 from weakref import ref
 
 from PyQt6 import sip
-from PyQt6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QObject, QTimer, QUrl
+from PyQt6.QtCore import QBuffer, QByteArray, QFile, QIODevice, QObject, Qt, QTimer, QUrl
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtWidgets import QApplication
 from PyQt6.QtWebEngineCore import (
     QWebEngineLoadingInfo, QWebEnginePage, QWebEngineProfile, QWebEngineSettings, QWebEngineUrlRequestInterceptor,
     QWebEngineUrlRequestJob, QWebEngineUrlScheme, QWebEngineUrlSchemeHandler,
@@ -231,12 +233,60 @@ def stop_word_preview(window):
         resources.clear()
 
 
-def install_word_preview_pages(app, *views):
-    profile = QWebEngineProfile(app)
-    resources = WordPreviewResources(profile)
-    profile.installUrlSchemeHandler(SCHEME, resources)
-    resources.request_interceptor = _OfflinePreviewRequests(profile)
-    profile.setUrlRequestInterceptor(resources.request_interceptor)
+def ensure_word_views(window):
+    """Create both pages together, before replacing the validated workspace."""
+    if window.word_preview is not None:
+        return
+    views = []
+    try:
+        for layout in (window.original_panel_layout, window.replaced_panel_layout):
+            view = QWebEngineView(layout.parentWidget())
+            views.append(view)
+            view.hide()
+            layout.addWidget(view)
+        views[1].setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        resources = install_word_preview_pages(QApplication.instance(), *views,
+                                               resources=window._word_preview_resources)
+        if window._word_preview_resources is None:
+            window.destroyed.connect(resources.parent().deleteLater)
+            window._word_preview_resources = resources
+        loads = {name: WordPreviewLoad(window, name, view.page())
+                 for name, view in zip(("original", "replaced"), views)}
+    except Exception:
+        for view in views:
+            view.deleteLater()
+        raise
+    window._word_loads = loads
+    window.word_preview, window.word_preview_replaced = views
+
+
+def reset_word_views(window, *, keep):
+    """Retain pages for adjacent Word documents only. Detach callbacks before release."""
+    if not keep:
+        window._word_loads = {}
+    for name in ("word_preview", "word_preview_replaced"):
+        view = getattr(window, name, None)
+        if view is None or sip.isdeleted(view):
+            continue
+        view.hide()
+        if keep:
+            clear_word_view(view)
+        else:
+            view.page().setWebChannel(None)
+            view.stop()
+            view.deleteLater()
+            setattr(window, name, None)
+
+
+def install_word_preview_pages(app, *views, resources=None):
+    if resources is None:
+        profile = QWebEngineProfile(app)
+        resources = WordPreviewResources(profile)
+        profile.installUrlSchemeHandler(SCHEME, resources)
+        resources.request_interceptor = _OfflinePreviewRequests(profile)
+        profile.setUrlRequestInterceptor(resources.request_interceptor)
+    else:
+        profile = resources.parent()
     for view in views:
         view.setPage(_WordPreviewPage(profile, resources, view))
         settings = view.settings()

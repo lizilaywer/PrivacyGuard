@@ -23,6 +23,8 @@ class ReleaseInputs(TestCase):
         self.assertIn("watermark_prompt_undo_and_export", REQUIRED_CHECKS)
         self.assertIn("watermark_reread_preview_and_export", REQUIRED_CHECKS)
         self.assertIn("ink_review_and_vector_export", REQUIRED_CHECKS)
+        self.assertIn("verified_source_covers", REQUIRED_CHECKS)
+        self.assertIn("word_preview_lazy_reopen", REQUIRED_CHECKS)
         report = dict(status="ok", version="12", checks=dict.fromkeys(REQUIRED_CHECKS, True))
         verify_smoke_result(report, "12")
         for key in REQUIRED_CHECKS:
@@ -41,6 +43,9 @@ class ReleaseInputs(TestCase):
     def test_failure_diagnostics_do_not_echo_input_or_unknown_check_names(self):
         report = dict(status="failed", error="AssertionError: Word preview self-test failed: page not ready")
         with self.assertRaisesRegex(RuntimeError, "Word preview: page not ready"):
+            verify_smoke_result(report, "12", 1)
+        report.update(error="RuleBudgetError: 规则处理进程未就绪，文件未导出。")
+        with self.assertRaisesRegex(RuntimeError, "regex worker handshake"):
             verify_smoke_result(report, "12", 1)
         report.update(error="private-file.docx", checks={"private-path": False})
         with self.assertRaises(RuntimeError) as failure:

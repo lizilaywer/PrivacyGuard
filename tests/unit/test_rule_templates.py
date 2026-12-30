@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from docx import Document
 
@@ -110,3 +111,22 @@ class GuardedRegexTests(unittest.TestCase):
     def test_oversize_text_fails_closed(self):
         with self.assertRaises(RuleBudgetError):
             self.service.spans("x", "x"*1000001)
+
+    def test_invalid_startup_never_sends_text_or_reuses_an_unready_worker(self):
+        for message in (b"", b"[]", b'{"ready": false}', b'{"ready": 1}', b"broken"):
+            with self.subTest(message=message):
+                service = RegexService()
+                self.addCleanup(service.close)
+                process = Mock()
+                process.poll.return_value = None
+                with (patch("privacyguard.utils.guarded_regex.subprocess.Popen", return_value=process),
+                      patch("privacyguard.utils.guarded_regex.threading.Thread"),
+                      patch("privacyguard.utils.guarded_regex.queue.Queue") as inbox):
+                    inbox.return_value.get.return_value = message
+                    with self.assertRaises(RuleBudgetError):
+                        service.spans("x", "ONLY EXAMPLE")
+                process.stdin.write.assert_not_called()
+                self.assertIsNone(service.process)
+                process.kill.assert_called_once()
+                process.stdout.close.assert_called_once()
+                process.stdin.close.assert_called_once()

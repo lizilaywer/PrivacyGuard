@@ -38,12 +38,14 @@ releases/windows/PrivacyGuard-v40.4.1-Windows-Portable.validation.json
 1. 确认原生 Windows x64 Python，拒绝 Mac、32 位或 ARM64 原生解释器。
 2. `pip check`、编译检查、自动发现并运行 `tests/unit` 全量回归。
 3. 运行 `verify_dependencies.py` 和 `generate_version_info.py`；EXE 版本资源不手编。
-4. 使用当前解释器 `python -m PyInstaller` 和标准 Windows spec 构建。
-5. 检查 EXE/DLL/PYD 全部为 x64，版本、JS、配置模板及三个离线 OCR 模型齐全。
+4. 使用当前解释器 `python -m PyInstaller` 和标准 Windows spec 构建。Qt 插件按原目录收集，保留软件绘制与 D3D 支持。排除 WebEngine 调试资源副本和仅用于视频的 OpenCV 插件。
+5. 检查 EXE/DLL/PYD 全部为 x64，版本、JS、配置模板及三个离线 OCR 模型齐全。再次核对运行版预览资源、中文和英文语言包、平台插件、图像和图标插件。
 6. 要求三个 VC++ DLL 在根目录或 `_internal`，必要时从本机 System32 复制。
 7. 拒绝私有 `config.json`、日志、草稿和符号链接混入成品。
-8. 运行冻结程序 `--self-test`（含真实离线 OCR、含图 Word 转换/替换、窗口关闭），180 秒超时中止。
+8. 运行冻结程序 `--self-test`（含真实离线 OCR、原有覆盖效果、含图 Word 转换和替换、切回 PDF 后再开 Word、窗口关闭），180 秒超时中止。
 9. 再检查成品，ZIP 保留全部隐藏资源与 `_internal`。CRC 通过后先解压到独立路径，隔离用户目录和开发环境，再跑冻结自检并核对包内容。通过后写正式文件名、SHA256 和验证报告。
+
+验证结束后，若 Windows 短暂占用验证目录中的 DLL，清理前核对原目录身份，最多额外等 3.9 秒。长期占用、目录被换掉或任一验证失败都不能生成交付 ZIP。
 
 只清理本目标的 `dist/windows-portable/PrivacyGuard`，不会删除其他平台和安装版输出。
 缓存和中间文件位于 `build/windows-portable`。已有同名发布 ZIP 时拒绝覆盖，请先备份移走。

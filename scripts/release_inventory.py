@@ -144,7 +144,7 @@ def build_inventory(root):
 # These checks exercise the shipped program with its GUI on both platforms.
 REQUIRED_CHECKS = frozenset({
     "xml", "decimal", "docx_image_preview_and_replace", "pdf_vector_region_security",
-    "isolated_regex_worker", "verified_word_and_pixel_pdf_exports",
+    "isolated_regex_worker", "verified_word_and_pixel_pdf_exports", "verified_source_covers",
     "sparse_pdf_export_and_broken_reference_guard", "reviewed_source_and_destination_guard",
     "position_scoped_financial_candidates", "literal_phrase_and_export_warning_choice",
     "offline_ocr_real_inference", "scanned_keyword_wrap_confirmation", "sideways_scan_and_export",
@@ -153,6 +153,7 @@ REQUIRED_CHECKS = frozenset({
     "version_resource",
     "wrapped_pdf_review_undo_and_encrypted_export", "wrapped_word_table_and_soft_break_export",
     "pdf_preview_navigation", "scan_completion_and_export", "mainwindow_and_docx_open_close",
+    "word_preview_lazy_reopen",
 })
 
 
@@ -171,6 +172,14 @@ def verify_smoke_result(report, version, returncode=0):
                                          "image incomplete or wrong size")
                       if error == f"AssertionError: Word preview self-test failed: {state}"), None)
         detail = f"Word preview: {stage}" if stage else f"missing or failed: {', '.join(missing) or 'none'}"
+        # Only expose allowlisted categories. Never echo errors, filenames or rule contents.
+        detail = {
+            "RuleBudgetError: 规则处理进程无法启动，文件未导出。": "regex worker startup",
+            "RuleBudgetError: 规则处理进程未就绪，文件未导出。": "regex worker handshake",
+            "RuleBudgetError: 这条正则执行过慢，已停止；文件未按不完整结果导出。请改用精确词或简化正则。":
+                "regex worker deadline",
+            "AssertionError: Isolated regex process failed": "regex worker result",
+        }.get(error, detail)
         raise RuntimeError(f"Frozen self-test failed (exit {returncode}, {detail}); no release archive created")
 
 

@@ -412,6 +412,9 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
     window.bookmark_redact_enabled = False
     with patch.object(QMessageBox, "information", return_value=QMessageBox.StandardButton.Ok):
         window._handle_dropped_files([str(source)])
+        if (window.word_preview is not None or window.word_preview_replaced is not None
+                or window._word_loads or window._word_scroll_sync_timer.isActive()):
+            raise AssertionError("Previous Word views still active in PDF mode")
         _verify_preview_navigation(window)
         for attempt in range(2):
             run_scan(f"PDF scan {attempt + 1}", window.btn_scan.click)
@@ -442,6 +445,8 @@ def _verify_scan_completion(window, root, word_path, sample_image, checks):
         checks["ink_review_and_vector_export"] = True
 
         window._handle_dropped_files([str(word_path)])
+        _verify_word_image(window)
+        checks["word_preview_lazy_reopen"] = True
         run_scan("Word scan", window.btn_scan.click)
         if not any(data["ocr"] for data in window.word_data.values()):
             raise AssertionError("Word scan did not retain replacement matches")
@@ -787,6 +792,8 @@ def run_self_test(window_factory=None, report_path=None):
                         window = window_factory()
                         try:
                             window.show()
+                            if window.word_preview is not None or window._word_preview_resources is not None:
+                                raise AssertionError("Unexpected preview initialization before opening Word")
                             window._open_word_docx(str(path))
                             if not window.word_doc or "word_image_" not in window._word_base_html:
                                 raise AssertionError("Application Word image preview was not built")

@@ -168,8 +168,10 @@ for dll_name in vc_dlls:
         vcrt_binaries.append((dll_path, '.'))
         print(f"[INFO] Including Library/bin DLL: {dll_name}")
 
-# 收集 PyQt6 WebEngine 相关 DLL（可能缺失）
-pyqt6_binaries = collect_dynamic_libs('PyQt6', destdir='PyQt6/Qt6/bin')
+# 让 Qt hooks 按依赖保存插件目录。不要把全部插件、设计器和多媒体库平铺到 bin。
+# 为旧显卡与无独显电脑保留软件绘制及 D3D 编译器。
+pyqt6_binaries = collect_dynamic_libs(
+    'PyQt6', destdir='PyQt6/Qt6/bin', search_patterns=['opengl32sw.dll', 'd3dcompiler_47.dll'])
 
 # 收集 privacyguard 包的所有子模块（修复 ModuleNotFoundError）
 privacyguard_hiddenimports = collect_submodules('privacyguard')
@@ -417,6 +419,17 @@ print(f"[INFO] Removed {_crt_before - len(a.binaries)} legacy VC++ CRT copies fr
 _system_icu = {'icu.dll', 'icuin.dll', 'icuuc.dll'}
 a.binaries = [entry for entry in a.binaries
               if os.path.basename(entry[0]).lower() not in _system_icu]
+
+# 仅排除随 wheel 附带的调试版副本和 OpenCV 的可选视频解码插件。
+# 运行版 .pak、语言包、图像解码器和 OCR 模型由原 hooks 正常收集。
+def runtime_entry(entry):
+    name = entry[0].replace('\\', '/').lower()
+    if name.startswith('pyqt6/qt6/resources/'):
+        return not name.endswith(('.debug.pak', '/v8_context_snapshot.debug.bin'))
+    return not (name.startswith('cv2/opencv_videoio_ffmpeg') and name.endswith('.dll'))
+
+a.datas = [item for item in a.datas if runtime_entry(item)]
+a.binaries = [item for item in a.binaries if runtime_entry(item)]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

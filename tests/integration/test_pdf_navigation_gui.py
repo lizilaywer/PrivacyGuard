@@ -236,15 +236,53 @@ class PreviewInputTests(unittest.TestCase):
         w.undo()
         self.assertEqual([p.rotation for p in w.doc], [0]*4)
 
+    def test_word_views_are_lazy_released_and_safe_to_reopen(self):
+        from docx import Document
+        from privacyguard.ui import word_preview_resources as resources
+
+        w = self.window
+        original_doc = w.doc
+        self.assertIsNone(w.word_preview)
+        self.assertIsNone(w._word_preview_resources)
+        source = Path(self.root.name) / "deferred.docx"
+        doc = Document()
+        doc.add_paragraph("EXAMPLE")
+        doc.save(source)
+        with patch.object(resources, "QWebEngineView", side_effect=RuntimeError), patch.object(QMessageBox, "critical"):
+            self.assertFalse(w._open_word_docx(str(source)))
+        self.assertIs(w.doc, original_doc)
+        self.assertFalse(original_doc.is_closed)
+        self.assertFalse(w._word_loads)
+        for _ in range(2):
+            self.assertTrue(w._open_word_docx(str(source)))
+            views = (w.word_preview, w.word_preview_replaced)
+            self.assertTrue(views[0].page().profile().isOffTheRecord())
+            self.assertEqual(w.original_panel_layout.count(), 1)
+            self.assertEqual(w.replaced_panel_layout.count(), 1)
+            # Switch with outstanding asynchronous loads.
+            w._open_pdf_file(str(self.path))
+            self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+            self.app.processEvents()
+            self.assertFalse(w._word_loads)
+            self.assertIsNone(w.word_preview)
+            self.assertIsNone(w.word_preview_replaced)
+            self.assertTrue(all(sip.isdeleted(view) for view in views))
+            self.assertFalse(w._word_preview_resources._documents)
+            self.assertFalse(w._word_preview_resources._images)
+            self.assertFalse(w._word_scroll_sync_timer.isActive())
+            self.assertEqual(w.doc_type, "pdf")
+
     def test_word_preview_recovers_missing_native_completion_across_documents(self):
         from docx import Document
         from PIL import Image
 
         from privacyguard.diagnostics import _verify_word_image
+        from privacyguard.ui.word_preview_resources import ensure_word_views
 
         # Reproduce a cold WebEngine navigation which reports only about:blank.
         w = self.window
         w.word_replace_rules = []
+        ensure_word_views(w)
         page = w.word_preview.page()
         page.loadingChanged.disconnect(w._word_loads["original"]._changed)
         previous = ""

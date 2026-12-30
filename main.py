@@ -65,12 +65,9 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
 from PyQt6.QtGui import QPixmap, QColor, QCursor, QIcon, QDesktopServices, QFont, QShortcut, QKeySequence, QPainter
 from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker,
                           QTimer, QUrl, pyqtSignal, QThread, QEvent)
-from PyQt6.QtWebEngineWidgets import QWebEngineView
 from privacyguard.utils.pdf_owner import start_pdf_worker, retire_pdf_worker
 from privacyguard.ui.word_bridge import WebViewBridge as WebViewBridge  # 兼容旧导入路径
-from privacyguard.ui.word_preview_resources import (
-    WordPreviewLoad, clear_word_view, install_word_preview_pages, register_preview_scheme,
-)
+from privacyguard.ui.word_preview_resources import reset_word_views, register_preview_scheme
 from PyQt6 import sip
 
 # 导入主题系统
@@ -793,9 +790,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # cp68: Shift 范围选择锚点（最近一次非 Shift 点击的页码）
         self._grid_anchor_page = None
 
-        # 预先创建 word_preview
+        # 首份 Word 通过校验后再创建预览。
         self.word_preview = None
         self.word_preview_replaced = None
+        self._word_loads = {}
+        self._word_preview_resources = None
         # 预览高亮按来源筛选状态（默认全部显示）
         self._preview_highlight_sources = list(HIGHLIGHT_FILTER_SOURCES)
         self.bridge = None
@@ -1243,7 +1242,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     # ============== 拖拽功能结束 ==============
 
-    def _cleanup_before_open(self):
+    def _cleanup_before_open(self, *, keep_word_views=False):
         """v37.0.6: 打开新文档前的完整资源清理
 
         解决问题：
@@ -1298,21 +1297,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         pdf_workspace.reset_history(self)
         self._stop_worker_safely(active, label="旧任务", retire=True)
 
-        # 2. 清理 QWebEngineView（Word 预览）
-        # QWebEngineView 占用大量资源，需要正确清理
-        if hasattr(self, 'word_preview') and self.word_preview:
-            try:
-                clear_word_view(self.word_preview)
-                # 隐藏
-                self.word_preview.hide()
-            except Exception as e:
-                logger.warning("[清理] 清理 word_preview 时出错: %s", type(e).__name__)
-        if hasattr(self, 'word_preview_replaced') and self.word_preview_replaced:
-            try:
-                clear_word_view(self.word_preview_replaced)
-                self.word_preview_replaced.hide()
-            except Exception as e:
-                logger.warning("[清理] 清理 word_preview_replaced 时出错: %s", type(e).__name__)
+        # 2. 连续打开 Word 复用私有预览。进入 PDF、图片或批处理时释放两页。
+        reset_word_views(self, keep=keep_word_views)
 
         # 3. 关闭 PDF 文档
         if self.doc:
@@ -1965,18 +1951,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 设置 canvas 大小策略
         for canvas in [self.canvas_left, self.canvas_right]:
             canvas.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-
-        # 预先创建 Word 预览视图（左：原文，右：替换后）
-        self.word_preview = QWebEngineView()
-        self.word_preview_replaced = QWebEngineView()
-        self._word_preview_resources = install_word_preview_pages(
-            QApplication.instance(), self.word_preview, self.word_preview_replaced)
-        self.destroyed.connect(self._word_preview_resources.parent().deleteLater)
-        self.word_preview_replaced.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-        self._word_loads = {
-            "original": WordPreviewLoad(self, "original", self.word_preview.page()),
-            "replaced": WordPreviewLoad(self, "replaced", self.word_preview_replaced.page()),
-        }
 
         self.idle_workspace_container = QWidget()
         idle_outer_layout = QVBoxLayout(self.idle_workspace_container)
@@ -2767,7 +2741,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         original_panel_layout.setContentsMargins(1, 1, 1, 1)
         original_panel_layout.setSpacing(0)
         self.original_panel_layout = original_panel_layout
-        original_panel_layout.addWidget(self.word_preview)
 
         self.word_preview_replaced_panel = QWidget()
         self.word_preview_replaced_panel.setObjectName("wordPreviewShell")
@@ -2776,7 +2749,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         replaced_panel_layout.setContentsMargins(1, 1, 1, 1)
         replaced_panel_layout.setSpacing(0)
         self.replaced_panel_layout = replaced_panel_layout
-        replaced_panel_layout.addWidget(self.word_preview_replaced)
 
         word_compare_layout.addWidget(self.word_preview_original_panel, stretch=1)
         word_compare_layout.addWidget(self.word_preview_replaced_panel, stretch=1)
@@ -2809,8 +2781,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.merge_workspace_container.hide()
         self.word_compare_container.hide()
         self.word_preview_replaced_panel.hide()
-        self.word_preview.hide()
-        self.word_preview_replaced.hide()
 
         # 设置 container 为固定的 widget
         self.scroll.setWidget(self.main_container)
@@ -5162,8 +5132,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 切换显示：显示 canvas，隐藏 Word 预览
         self.canvas_container.show()
         self.word_compare_container.hide()
-        self.word_preview.hide()
-        self.word_preview_replaced.hide()
         self._sync_ui_mode()
 
         # v37.7.11 cp40: 混合 PDF 也可能含独立文字水印或水印批注，保留手动全文入口。

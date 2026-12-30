@@ -45,14 +45,17 @@ class RegexService:
                 pass
             finally:
                 messages.put(None)
-        threading.Thread(target=read, daemon=True, name="PrivacyGuard-regex-reader").start()
         try:
+            threading.Thread(target=read, daemon=True, name="PrivacyGuard-regex-reader").start()
             ready = self.messages.get(timeout=4)
-            if not ready or not json.loads(ready).get("ready"):
-                raise RuleBudgetError("规则处理进程未就绪，文件未导出。")
-        except (queue.Empty, ValueError) as error:
+            state = json.loads(ready) if ready else None
+        except (queue.Empty, ValueError, RuntimeError, OSError) as error:
             self.close()
             raise RuleBudgetError("规则处理进程无法启动，文件未导出。") from error
+        if not isinstance(state, dict) or state.get("ready") is not True:
+            # Only a verified child may receive the next request's document text.
+            self.close()
+            raise RuleBudgetError("规则处理进程未就绪，文件未导出。")
 
     def close(self):
         process, self.process = self.process, None
