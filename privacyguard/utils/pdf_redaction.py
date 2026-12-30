@@ -128,7 +128,7 @@ class PdfRedaction:
         """Never offer the temporary overlay used in raster mode as a PDF."""
         if self.policy == "raster":
             raise ValueError("纯图输出必须从独立原页渲染。")
-        checked_structure = False
+        has_redactions = False
         for page in document:
             number = page.number + 1
             if progress:
@@ -137,9 +137,9 @@ class PdfRedaction:
             angle = page.rotation
             covers = cover_regions(page)
             areas = [area for area, _, _ in items]
-            if not checked_structure and (areas or covers or next(incoming_areas(page), None) is not None):
+            if not has_redactions and (areas or covers or next(incoming_areas(page), None) is not None):
                 verify_structure(document)
-                checked_structure = True
+                has_redactions = True
             require_separable(page, areas)
             remove_covered_links(page, areas + covers)
             try:
@@ -173,7 +173,8 @@ class PdfRedaction:
             finally:
                 if angle:
                     page.set_rotation(angle)
-        release_inherited_resources(document, self.raster_digests)
+        if has_redactions:
+            release_inherited_resources(document)
 
     @staticmethod
     def _text_survived(page, areas):

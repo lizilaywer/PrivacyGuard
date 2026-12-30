@@ -81,6 +81,53 @@ def clip_rgb(page, box):
 
 
 class SourceCoverTests(unittest.TestCase):
+    def test_solid_patch_hides_ocr_in_either_paint_order(self):
+        from privacyguard.utils.pdf_source_covers import cover_regions
+
+        with TemporaryDirectory() as tmp:
+            for kind, after, angle in product(("image", "rectangle"), (False, True), range(0, 360, 90)):
+                with self.subTest(kind=kind, after=after, angle=angle), fitz.open() as src:
+                    page = src.new_page(width=240, height=180)
+                    page.insert_text((31, 43), "PRIVATE-OCR", render_mode=3)
+                    if kind == "rectangle":
+                        page.draw_rect(COVER, color=None, fill=(0, 0, 0), overlay=not after)
+                    else:
+                        patch = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 30, 20), False)
+                        patch.clear_with(0)
+                        page.insert_image(COVER, pixmap=patch, keep_proportion=False, overlay=not after)
+                    page.set_rotation(angle)
+                    self.assertIn("PRIVATE-OCR", page.get_text())
+                    self.assertTrue(cover_regions(page))
+                    path = Path(tmp) / f"{kind}-{after}-{angle}.pdf"
+                    output(src, path, "preserve", {})
+                    with fitz.open(path) as doc:
+                        self.assertFalse(doc[0].get_text() or doc[0].get_fonts())
+                        scale = fitz.Matrix(2.5, 2.5)  # compare on the 180 dpi output grid
+                        self.assertEqual(doc[0].get_pixmap(matrix=scale).digest, page.get_pixmap(matrix=scale).digest)
+
+    def test_searchable_scans_do_not_trigger_patch_fallback(self):
+        from privacyguard.utils.pdf_source_covers import cover_regions
+
+        for kind, after in product(("scan", "bands", "transparent", "region"), (False, True)):
+            with self.subTest(kind=kind, after=after), fitz.open() as src:
+                page = src.new_page(width=240, height=180)
+                page.insert_text((31, 43), "SEARCHABLE", render_mode=3)
+                if kind == "transparent":
+                    page.draw_rect(COVER, color=None, fill=(0, 1, 0), fill_opacity=.2, overlay=not after)
+                else:
+                    photo = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 240, 90), False)
+                    photo.clear_with(255)
+                    photo.set_rect((40, 32, 69, 43), (0,))
+                    boxes = ((0, 0, 240, 90), (0, 90, 240, 180)) if kind == "bands" else (
+                        COVER if kind == "region" else page.rect,)
+                    for box in boxes:
+                        page.insert_image(box, pixmap=photo, keep_proportion=False, overlay=not after)
+                render = fitz.Page.get_pixmap
+                with patch_method.object(fitz.Page, "get_pixmap", autospec=True, side_effect=render) as sample:
+                    self.assertFalse(cover_regions(page))
+                    self.assertEqual(sample.call_count, int(kind == "region"))
+                self.assertIn("SEARCHABLE", page.get_text())
+
     def test_thin_hollow_seal_retains_text_but_solid_paint_is_protected(self):
         from privacyguard.utils.pdf_source_covers import cover_regions
 

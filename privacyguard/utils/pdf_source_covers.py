@@ -67,16 +67,19 @@ def _opaque_path(path):
 
 def _native_covers(page):
     # A white page background drawn BEFORE text must stay selectable. Check
-    # paint order as well as geometry. Do not request image or font payloads.
+    # paint order as well as geometry, without extracting images or fonts.
     log = paint_log(page, annotations=True)
+    hidden = [bounds for kind, bounds in log if kind == "ignore-text"]
     paths = any(kind in ("fill-path", "stroke-path") for kind, _ in log)
-    if not paths and not any(kind == "fill-image" for kind, _ in log[1:]):
+    if not paths and not hidden and not any(kind == "fill-image" for kind, _ in log[1:]):
         return
     # A pasted opaque patch can itself be an image. Keep a separate list of
     # visible text so that the ordinary hidden OCR layer of a scan is not
     # mistaken for printed content that was later obscured by its scan.
     by_seq = {p["seqno"]: p for p in display_drawings(page)} if paths else {}
     earlier, printed = [], []
+    sample = None
+    paper = page.rect
     budget = 2_000_000
     for seq, (kind, bounds) in enumerate(log):
         if kind in ("fill-text", "stroke-text", "ignore-text"):
@@ -95,7 +98,10 @@ def _native_covers(page):
             continue
         if box is None:
             continue
-        budget -= len(targets)
+        # OCR can be added AFTER a patch. Do not sample full scans or scan
+        # strips, where the image normally supplies the visible text itself.
+        patch = bool(hidden) and 4 <= box.width < paper.width * .95 and 4 <= box.height < paper.height * .95
+        budget -= len(targets) + (len(hidden) if patch else 0)
         if budget < 0:
             # Contain pathological drawing lists without an unbounded search.
             yield page.rect * page.derotation_matrix
@@ -105,6 +111,20 @@ def _native_covers(page):
         if any(x0 < box.x1 - margin and x1 > box.x0 + margin
                and y0 < box.y1 - margin and y1 > box.y0 + margin for x0, y0, x1, y1 in targets):
             yield box * page.derotation_matrix
+        elif patch and any(box.intersects(b) for b in hidden):
+            # A solid patch over invisible OCR must not leave selectable
+            # text. Reuse one bounded grayscale view, ignoring edge blending.
+            if sample is None:
+                scale = min(2, 800 / max(paper.width, paper.height))
+                matrix = fitz.Matrix(scale, scale)
+                sample = page.get_pixmap(matrix=matrix, colorspace=fitz.csGRAY, annots=False)
+            inside = ((box & paper) * matrix + (2, 2, -2, -2)).irect
+            budget -= inside.get_area()
+            if budget < 0:
+                yield paper * page.derotation_matrix
+                return
+            if inside.width >= 2 and inside.height >= 2 and sample.color_count(clip=inside) == 1:
+                yield box * page.derotation_matrix
         if kind == "fill-image":
             printed.append(bounds)
 

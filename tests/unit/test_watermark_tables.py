@@ -36,6 +36,93 @@ def form(page, drawing):
 
 
 class TableReview(unittest.TestCase):
+    def test_identical_run_split_between_fields_and_free_overlay(self):
+        # Half the positions are in the form. Keep an ambiguous run only
+        # when three different cells independently pair with their captions.
+        for mode, turn in product(("paired", "outside", "two", "shift", "different"), (0, 90)):
+            with self.subTest(mode=mode, turn=turn), fitz.open() as d:
+                p = paper(d, scan=True)
+                for i, (x, y) in enumerate(GRID[::2]):
+                    if i < 2 or mode != "two":
+                        p.draw_rect((x-35, y-158, x+215, y+38), width=1.6)
+                    dx = 218 if mode == "outside" else (i*24 if mode == "shift" else 0)
+                    p.insert_text((x+dx, y-133), f"Item {i+1}", fontsize=11)
+                for x, y in GRID[1::2]:
+                    p.insert_text((x-15, y-24), "Separate body text", fontsize=11)
+                p.set_rotation(turn)
+                before = edit.fingerprint(p)
+                overprint(p, "已核对", points=GRID[::2], size=22)
+                if mode == "different":
+                    before = edit.fingerprint(p)
+                overprint(p, OFFICE if mode == "different" else "已核对",
+                          points=GRID[1::2], size=24 if mode == "different" else 22)
+                if mode == "paired":
+                    before = edit.fingerprint(p)
+                count = {"paired": 0, "different": 3}.get(mode, 6)
+                for opts in ({"quick": True}, {}, {"manual": True}):
+                    self.assertEqual(wm.inspect_page(p, **opts).count, count)
+                self.assertEqual(wm.remove_watermark_from_stream(d, p), count)
+                with fitz.open(stream=d.tobytes(garbage=1)) as out:
+                    self.assertEqual(edit.fingerprint(out[0]), before)
+
+    def test_paired_pale_status_and_independent_overlay(self):
+        # A fixed field/status pairing matters even when the form has no border
+        # and the label matches a traditional watermark or organization suffix.
+        crossing = [(x, y) for y in (92, 372, 652) for x in (72, 383)]
+        for scan, turn, word, overlay in product(
+                (False, True), (0, 90, 180, 270), ("已核对", "样例公司", "草稿"), (False, True)):
+            with self.subTest(scan=scan, turn=turn, word=word, overlay=overlay), fitz.open() as d:
+                p = paper(d, blank=True, scan=scan)
+                form(p, "borderless")
+                overprint(p, word, size=22, alpha=.21 if turn % 180 else 1, tone=.67)
+                p.set_rotation(turn)
+                before = edit.fingerprint(p)
+                if overlay:
+                    overprint(p, OFFICE, points=crossing, alpha=.22, size=26, angle=40)
+                expected = 6 if overlay else 0
+                with patch.object(fitz.Page, "get_pixmap", side_effect=AssertionError):
+                    self.assertEqual(wm.inspect_page(p, quick=True).count, expected)
+                for manual in (False, True):
+                    self.assertEqual(wm.inspect_page(p, manual=manual).count, expected)
+                self.assertEqual(wm.remove_watermark_from_stream(d, p), expected)
+                with fitz.open(stream=d.tobytes(garbage=1)) as out:
+                    self.assertEqual(edit.fingerprint(out[0]), before)
+
+    def test_skewed_vector_boxes_without_nearby_captions(self):
+        for turn, skew in ((0, 1.1), (90, -2.5), (180, -.9), (270, 1.9)):
+            with self.subTest(turn=turn, skew=skew), fitz.open() as d:
+                p = paper(d, blank=True)
+                p.insert_text((35, 36), "Review results")
+                for x, y in GRID:
+                    p.draw_rect((x-35, y-158, x+215, y+38), width=1.6,
+                                morph=(fitz.Point(x, y), fitz.Matrix(skew)))
+                overprint(p, "已核对", size=22, alpha=.21)
+                p.set_rotation(turn)
+                before = p.read_contents()
+                with patch.object(fitz.Page, "get_pixmap", side_effect=AssertionError):
+                    self.assertFalse(wm.inspect_page(p, quick=True).count)
+                self.assertFalse(wm.remove_watermark_from_stream(d, p))
+                self.assertEqual(p.read_contents(), before)
+
+    def test_pairing_does_not_override_crossed_rules_or_off_sheet_extension(self):
+        for outside in (True, False):
+            with self.subTest(outside=outside), fitz.open() as d:
+                p = paper(d, blank=True)
+                form(p, "borderless")
+                positions = list(GRID)
+                if outside:
+                    positions.extend([(-234, y) for y in (232, 512, 792)])
+                else:
+                    for x in (30, 110, 342, 422, 654):
+                        p.draw_line((x, 38), (x, 878))
+                    for y in (38, 318, 598, 878):
+                        p.draw_line((30, y), (654, y))
+                before = edit.fingerprint(p)
+                overprint(p, "示例外印", points=positions, size=22)
+                self.assertEqual(wm.inspect_page(p, quick=True).count, 6)
+                self.assertEqual(wm.remove_watermark_from_stream(d, p), 6)
+                self.assertEqual(edit.fingerprint(p), before)
+
     def test_skewed_scanned_cells_and_free_overlay_are_separated(self):
         # A slight scan skew breaks straight horizontal and vertical runs.
         import cv2

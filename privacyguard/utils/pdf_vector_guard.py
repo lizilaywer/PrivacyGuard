@@ -25,21 +25,67 @@ def _overlap(box, masks):
     return any(m.x0 < x1 and m.x1 > x0 and m.y0 < y1 and m.y1 > y0 for m in masks)
 
 
+def _preview_fits_parts(page, annot, parts):
+    """Never narrow a pending /Redact whose appearance covers extra content."""
+    mu = fitz.mupdf
+    # annot.vertices also reads /Vertices or /L before /QuadPoints. Neither
+    # alternative, nor a truncated array, is authority to reveal a gap.
+    obj = mu.pdf_annot_obj(annot.this)
+    points = mu.pdf_dict_gets(obj, "QuadPoints")
+    if (mu.pdf_array_len(points) != 8 * len(parts)
+            or any(not mu.pdf_is_null(mu.pdf_dict_gets(obj, k)) for k in ("Vertices", "L"))
+            or any(not mu.pdf_is_number(mu.pdf_array_get(points, i)) for i in range(8 * len(parts)))):
+        return False
+
+    class Preview(fitz.JM_new_bbox_device_Device):
+        def stroke_path(self, ctx, path, stroke, ctm, *args):
+            # Ignore only thin preview outlines / crosses. The matrix norm
+            # bounds pen scale even for an anisotropic appearance transform.
+            if stroke.linewidth * math.hypot(ctm.a, ctm.b, ctm.c, ctm.d) > 2:
+                super().stroke_path(ctx, path, stroke, ctm, *args)
+
+    ops = []
+    dev = Preview(ops, False)
+    try:
+        mu.pdf_run_annot(annot.this, dev, mu.FzMatrix(), mu.FzCookie())
+    finally:
+        mu.fz_close_device(dev)
+    if len(ops) * len(parts) > 250_000:
+        return False
+    unrotate = page.derotation_matrix
+    for _, bounds in ops:
+        box = fitz.Rect(bounds) * unrotate
+        if not any(part.contains(box) for part in parts):
+            return False
+    return True
+
+
 def incoming_areas(page):
     """Honor transparent pending redactions, including outlying QuadPoints."""
     for annot in page.annots(types=[fitz.PDF_ANNOT_REDACT]):
         outer = fitz.Rect(annot.rect)
-        yield outer
         points = annot.vertices or ()
         if len(points) % 4:
             raise ExportValidationError(f"第 {page.number + 1} 页的原有涂黑批注不完整，请核对原件。")
+        parts = []
+        envelope = fitz.Rect()
+        split = len(points) >= 8
         for start in range(0, len(points), 4):
-            xs, ys = zip(*points[start:start + 4])
+            vertices = points[start:start + 4]
+            xs, ys = zip(*vertices)
             if not all(math.isfinite(v) for v in (*xs, *ys)):
                 raise ExportValidationError(f"第 {page.number + 1} 页的原有涂黑批注位置异常，请核对原件。")
             quad = fitz.Rect(min(xs), min(ys), max(xs), max(ys))
-            if not outer.contains(quad):
-                yield quad
+            parts.append(quad)
+            envelope |= quad
+            split = split and len(set(vertices)) == 4 and len(set(xs)) == len(set(ys)) == 2
+        # A line-wrapped selection has one /Rect around multiple text runs.
+        # Keep the envelope on conflicting, incomplete or oblique geometry.
+        if split and envelope == outer and _preview_fits_parts(page, annot, parts):
+            yield from parts
+        else:
+            yield outer
+            yield from (part for part in parts if not outer.contains(part))
 
 
 def _footprint(path):
@@ -186,20 +232,19 @@ def rebuild_page(page, items, redaction, *, covers=(), rotation=0):
     redaction.issues[page.number + 1].add(reason + "，本页已转为图片，不能选字，请核对版面")
 
 
-def release_inherited_resources(document, rebuilt):
-    """Prevent an ancestor /Pages from keeping discarded form streams alive.
+def release_inherited_resources(document):
+    """Prevent /Pages from retaining discarded images, soft masks and forms.
 
-    First give every dependent leaf its original resource reference. A clean
-    non-incremental save can then prune unused entries per page. We must not
-    modify a shared resource dictionary or remove a form used on another page.
+    A separate branch of the page tree may share the same resources without
+    painting them. Resolve inheritance for all leaves before detaching any
+    ancestor. The mandatory clean, non-incremental save then prunes unused
+    objects per page without removing resources in use on a sibling.
     """
-    if not rebuilt:
-        return
     mu = fitz.mupdf
     pdf = mu.PdfDocument(document.this)
     ancestors = {}
     seen = set()
-    for index in rebuilt:
+    for index in range(len(document)):
         node = mu.pdf_lookup_page_obj(pdf, index)
         while not mu.pdf_is_null(node := mu.pdf_dict_gets(node, "Parent")):
             key = mu.pdf_to_num(node)

@@ -151,25 +151,6 @@ def _crosses_body(lines, boxes):
     return False
 
 
-def _paired_captions(body, boxes, rect):
-    """A borderless form may repeat a status at a fixed offset from each field."""
-    if len(body) < 3 or len(boxes) < 3 or len(body) * len(boxes) > 500_000:
-        return False
-    offsets = Counter()
-    for x0, y0, x1, y1 in set(map(tuple, boxes)):
-        nearby = set()
-        for line in body:
-            a, b, c, d = line["bbox"]
-            dx, dy = a - x0, b - y0
-            if abs(dx) > rect.width * .28 or abs(dy) > rect.height * .28:
-                continue
-            if a < x1 and c > x0 and b < y1 and d > y0:
-                continue
-            nearby.add((round(dx / 4), round(dy / 4)))
-        offsets.update(nearby)
-    return max(offsets.values(), default=0) >= max(3, len(boxes) * .75)
-
-
 def _scan_area(rect, images):
     """Recognize scans stored as bands. Repeated logos never add area twice."""
     area = rect.get_area() * .5
@@ -222,8 +203,6 @@ def _separate(lines, group, boxes, rect, ops, layout, faint, body):
     if same and same >= len(other):
         return False
     if scan:
-        if not faint and _paired_captions(other, boxes, rect) and not _crosses_body(other, boxes):
-            return False
         return faint or (layout == "grid" and len(boxes) >= 6)
     if not other:
         return False
@@ -274,6 +253,33 @@ def _passes(candidates, lines):
             break
         else:
             yield sorted(combined), combined, boxes, layout, faint
+
+
+def _recheck_tiles(lines, groups, rect, existing, tiled, ordinary):
+    """Reconcile the legacy classifier with the body's writing direction and tile layout."""
+    if not tiled:
+        return existing.copy()
+    # A familiar organization suffix must not override evidence of
+    # a page full of writing in the very same direction.
+    reference = [line for _, line in ordinary]
+    blocked = set()
+    for direction in tiled:
+        same, other = _directions(direction, reference)
+        if same and same >= len(other):
+            blocked.add(direction)
+    result = {i: kind for i, kind in existing.items()
+              if kind != "tiled" or lines[i]["dir"] not in blocked}
+    # Keep legacy in-page behavior, but never let a familiar suffix
+    # bypass the off-sheet checks or count text hidden below a scan.
+    for indices in groups.values():
+        if not any(result.get(i) == "tiled" for i in indices):
+            continue
+        approved = [i for i in indices if result.get(i) in ("tiled", "label")]
+        boxes = [lines[i]["bbox"] for i in approved]
+        if (len(approved) != len(indices)
+                or _layout(boxes, rect, lines[indices[0]]["spans"][0]["size"])):
+            result.update(dict.fromkeys(approved, "overlay"))
+    return result
 
 
 def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, field, quick=False):
@@ -338,28 +344,7 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
         excluded.update(indices)
     ordinary = [(i, line) for i, line in enumerate(lines) if i not in existing
                 and visible(line) and rect.intersects(line["bbox"])]
-    result = existing.copy()
-    if tiled:
-        # A familiar organization suffix must not override evidence of
-        # a page full of writing in the very same direction.
-        reference = [line for _, line in ordinary]
-        blocked = set()
-        for direction in tiled:
-            same, other = _directions(direction, reference)
-            if same and same >= len(other):
-                blocked.add(direction)
-        result = {i: kind for i, kind in existing.items()
-                  if kind != "tiled" or lines[i]["dir"] not in blocked}
-        # Keep legacy in-page behavior, but never let a familiar suffix
-        # bypass the off-sheet checks or count text hidden below a scan.
-        for indices in groups.values():
-            if not any(result.get(i) == "tiled" for i in indices):
-                continue
-            approved = [i for i in indices if result.get(i) in ("tiled", "label")]
-            boxes = [lines[i]["bbox"] for i in approved]
-            if (len(approved) != len(indices)
-                    or _layout(boxes, rect, lines[indices[0]]["spans"][0]["size"])):
-                result.update(dict.fromkeys(approved, "overlay"))
+    result = _recheck_tiles(lines, groups, rect, existing, tiled, ordinary)
     try:
         ops = _paint_log(page)
     except Exception:
@@ -375,10 +360,12 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
                                           if kind == "fill-image"]):
                 for i in indices:
                     result.pop(i, None)
-    protected = cell_labels(page, lines, groups, ops, quick=quick)
+    # Apply the same field evidence to familiar labels and unknown overlays.
+    ordinary = [(i, line) for i, line in ordinary if i not in excluded]
+    protected = cell_labels(page, lines, groups, ops, [line for _, line in ordinary], quick=quick)
     # A run confined to separate form cells is not evidence that the body
     # shares the angle of an independent overlay crossing the table.
-    body = [line for i, line in ordinary if i not in excluded and i not in protected]
+    body = [line for i, line in ordinary if i not in protected]
     for indices, inside, boxes, layout, faint in candidates:
         if protected.isdisjoint(indices) and _separate(lines, indices, boxes, rect, ops, layout, faint, body):
             result.update(dict.fromkeys(inside, "overlay"))
