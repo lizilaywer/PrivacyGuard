@@ -97,6 +97,7 @@ releases/**/*.sha256
 # Local preview examples and screenshots travel with test builds only.
 releases/candidates/**/*.pdf
 releases/candidates/**/*.png
+releases/candidates/*/界面对照/
 releases/macos/PrivacyGuard.app/
 
 # Windows build

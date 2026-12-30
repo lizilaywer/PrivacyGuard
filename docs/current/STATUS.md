@@ -2,7 +2,7 @@
 
 ## 2026-12-30 · 清风蓝 A 桌面试用
 
-本地分支 codex/sky-desktop-406，未合入、未发布。见[桌面复验](SKY_DESKTOP_AUDIT_20261230.md)。保留 c636a09 及前版便携包，macOS 真机验收尚未完成。
+本地分支 codex/sky-desktop-406，Windows 试用包由 a94ce87 构建，57 个界面状态可离线查看，未合入、未发布。见[桌面复验](SKY_DESKTOP_AUDIT_20261230.md)。保留 c636a09 及前版便携包，macOS 真机验收尚未完成。
 
 ## 2026-12-30 · 清风蓝 Windows 本地试用
 

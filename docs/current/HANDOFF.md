@@ -3,7 +3,7 @@
 ## 2026-12-30 · 清风蓝 A 桌面试用 · 本地
 
 - 当前分支 codex/sky-desktop-406，源自 c636a09。先核对分支、状态与 version.txt，再读[桌面复验](SKY_DESKTOP_AUDIT_20261230.md)与[设计规范](../UI_DESIGN.md)。未改版本，未推送或发布。
-- 保留 c636a09 源码备份与 c900bbe 试用包。新包与对照位于 releases/candidates/sky-desktop-preview/。提取时顶部主按钮导出原文，「更多」另有主文档导出。不可合并两个授权流程。
+- 本次 Windows 试用包由 a94ce87 构建，核对摘要后独立解压。保留 c636a09 源码备份与 c900bbe 试用包。新包与对照位于 releases/candidates/sky-desktop-preview/。提取时顶部主按钮导出原文，「更多」另有主文档导出。不可合并两个授权流程。
 - macOS 只做分支和打包入口检查，仍待真机。正式附件沿用 v40.4.6。
 
 ## 2026-12-30 · Windows 清风蓝本地试用 · 未发布
