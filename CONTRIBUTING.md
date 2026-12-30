@@ -5,9 +5,7 @@
 > 多人 / 多机 / AI 接力前，先读 [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)
 > 与 [docs/current/HANDOFF.md](docs/current/HANDOFF.md)。
 
-当前开发基线为 v40.4.6。2026-12-29 Windows 回归 1,316 项，1,313 通过，3 跳过。导航 33 项和水印 16 项分别在独立进程执行，各计为一项。参见[当前状态](docs/current/STATUS.md)和[开发日志](docs/current/DEV_LOG.md)。
-
----
+当前版本读 `version.txt`。试用、验证、正式发布分别查[交接](docs/current/HANDOFF.md)、[开发日志](docs/current/DEV_LOG.md)和[状态](docs/current/STATUS.md)。
 
 ## 1. 项目定位
 
@@ -57,58 +55,14 @@ pip install -r requirements.txt
 
 > 完整规则见 [AGENTS.md](AGENTS.md#architecture-rules-for-new-features铁律)。
 
-**核心原则：新功能必须作为独立模块开发，禁止直接往 `main.py` 添加方法。**
-
-判断标准：超过 50 行的非 UI 布局代码，几乎一定不应直接写在 `main.py` 里。
-
-| 新增类型 | 放置位置 | 通信方式 |
-|---------|---------|---------|
-| 后台 Worker（线程） | `privacyguard/workers/xxx_worker.py` | `pyqtSignal` |
-| 弹窗 Dialog | `privacyguard/ui/dialogs/xxx_dialog.py` | 构造参数 / 信号 / 属性 |
-| UI 面板 / 功能域 | `privacyguard/ui/panels/xxx_panel.py` | `layout.addWidget()` + 信号 |
-| 纯逻辑（算法/规则/转换） | `privacyguard/utils/` 或 `privacyguard/ocr/` | 独立单元测试 |
-| Mixin 方法组（深度耦合 MainWindow） | `privacyguard/ui/mixins/xxx_mixin.py` | 类 docstring 写明接口契约 |
-
-`main.py` 仅允许新增：信号接线（`connect`）、菜单/工具栏按钮创建、快捷键绑定、对独立模块的调用编排。
-
----
+新功能按领域独立开发。先定位现有入口和复用点。不得在主窗口添加方法，也不要把长函数移到一个新的杂项文件。具体放置、限制、异常流程和协作边界见 [开发与协作规程 §2–5](docs/AI_COLLABORATION.md)。
 
 ## 4. 开发流程
 
-### 4.1 修改前：阅读当前状态
-
-按下面顺序读，只读最新一节，避免回看整段历史：
-
-1. `docs/current/STATUS.md`（顶部最新节）
-2. `docs/current/DEV_LOG.md`（最近一条）
-3. `docs/current/PRIORITY_REMEDIATION_PLAN.md`（待办与历史记录）
-4. [AGENTS.md](AGENTS.md)
-
-### 4.2 修改前：建立 checkpoint
-
-在 `backups/iteration_checkpoints/` 下建立新 checkpoint，记录 `key_files_manifest.txt` 与 `preflight_meta.json`，并更新 `rollback_journal.md`。回滚参考 `ROLLBACK_GUIDE.md`。
-
-### 4.3 修改后：最小验证
-
-```powershell
-# 语法检查
-.\venv_win\Scripts\python.exe -m compileall -q main.py privacyguard tests
-
-# 全量回归（unittest discover 自动发现 tests/unit，新测试文件自动纳入）
-powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
-```
-
-当前 Windows 基线：`741`（738 passed + 3 skipped）。两项依赖未公开真实样本，另一项在 Windows 跳过符号链接创建；这不代表对应路径已经实机验证。
-
-### 4.4 修改后：更新文档
-
-每次影响运行路径、版本、打包方案或恢复方式的改动，都要同步更新：
-
-- `README.md` ｜ `AGENTS.md`
-- `CHANGELOG.md` ｜ `docs/current/STATUS.md` ｜ `docs/current/DEV_LOG.md`
-- `rollback_journal.md`（如建了 checkpoint）
-
----
+1. 依照 [AGENTS.md](AGENTS.md) 读取现场。确认任务分支、基线、现有改动、接口和文件负责人，记录回退点。需要恢复时查 [安全回退](ROLLBACK_GUIDE.md)。
+2. 修复先用虚构样本复现问题，保留可重复的测试。新功能先明确集成入口、默认行为、取消、撤销和失败处理。先跑专项，再跑全量。
+3. 在项目虚拟环境执行 `python scripts/check_architecture.py --tracked`、许可检查和[常用检查](AGENTS.md#common-commands)。暂存后重查清单。无 Git 的源码包省略 `--tracked`。
+4. 按[协作规程 §6](docs/AI_COLLABORATION.md) 更新文档，清楚标明未覆盖的平台、数据和风险。
 
 ## 5. 测试规范
 
@@ -128,16 +82,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 
 ### 5.3 CI 流水线
 
-CI 定义在 `.github/workflows/ci.yml`，运行于 `windows-latest`，包含：
-
-1. 依赖安装
-2. `compileall` 语法检查
-3. `unittest discover -s tests/unit`（`QT_QPA_PLATFORM=offscreen`）
-4. 版本一致性校验（`version.txt` → `version_info.txt` → `main.py` → `privacyguard/__init__.py`）
-
-提交前请确保本地通过上述检查。
-
----
+[CI](.github/workflows/ci.yml) 使用 Windows 和 macOS 的 Python 3.11，检查架构、Ruff、编译、测试、许可、离线自检和版本。便携包构建有独立触发条件，按[检查清单](docs/current/RELEASE_CHECKLIST.md)实施。
 
 ## 6. 提交规范
 
@@ -203,41 +148,15 @@ fix: settings nav highlight not updating on scroll to bottom (OCR section)
 
 ## 8. Pull Request 流程
 
-1. 从 `main` 拉取最新代码，创建特性分支：`feat/<简述>` / `fix/<简述>`
-2. 完成开发并通过本地回归（`scripts/run_regression.ps1`）
-3. 确认文档已同步（见 §4.4）
-4. 提交清晰规范的 commit message（见 §6）
-5. 推送分支并创建 PR，标题与描述遵循模板：
-
-   ```markdown
-   ## Summary
-   - <1-3 条要点>
-
-   ## Test plan
-   - [ ] 本地 compileall 通过
-   - [ ] 本地 run_regression 基线对齐（418）
-   - [ ] 相关功能手工验证
-   ```
-
-6. 等待 CI 通过，回应 review 意见
-
-提交 Pull Request，即表示你同意自己的贡献按本项目的许可证（GPL-3.0 与 `NOTICE` 中的附加条款）授权。
-
----
+1. 指明目标上游和已核对的基准提交。外部贡献者从上游基线建自己的主题分支。本机旧归档分支与发布线保持分开。
+2. 按主题单独提交，提交前逐文件读差异，排除私有资料和构建产物。需要提交 PR 时只推送自己的主题分支并遵循[模板](.github/pull_request_template.md)。
+3. 在目标分支合入后的状态再测试。提交 Pull Request 表示同意贡献按本项目的 GPL-3.0-only 和 `NOTICE` 附加条款授权。
 
 ## 9. 问题反馈与联系
 
-- Bug / 功能建议：通过 GitHub Issues 提交，附版本号、复现步骤、错误日志
-- 抖音 / 小红书 / 微信公众号：池州有个汪律师
+通过 GitHub Issues 提交版本、系统、最小虚构复现和预期结果。不要提交原始日志、真实卷宗、路径、个人配置或密钥。安全问题先看 [SECURITY.md](SECURITY.md)。
 
-提交 Issue 时请附：
-
-1. PrivacyGuard 版本号（`version.txt` 内容）
-2. 操作系统与 Python 版本
-3. 复现步骤与预期/实际行为
-4. 错误日志（`%TEMP%/privacyguard_logs/` 下的最新日志，见 `privacyguard/utils/logger.py`）
-
----
+抖音、小红书和微信公众号均为“池州有个汪律师”。
 
 ## 10. 行为准则
 

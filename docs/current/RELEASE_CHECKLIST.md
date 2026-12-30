@@ -14,7 +14,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 
 - 必须 `OK`（允许既定 skip）；记录 `Ran N` 数字与上一基线对比，增减须能解释
 
-## 2. 版本号（两处）
+## 2. 版本源与生成资源
 
 - `version.txt` → 新版本号（唯一来源）
 - 运行 `python packaging/windows/scripts/generate_version_info.py` 自动生成 `version_info.txt`，禁止手工修改版本资源
@@ -29,9 +29,9 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 | `docs/current/STATUS.md` | 顶部新节（状态 + 发布概要 + 验证/未验证） | 版本/行为 |
 | `docs/current/DEV_LOG.md` | 顶部新条（改了什么/文件/验证/交接） | 任何改动 |
 | `docs/current/HANDOFF.md` | 分支、HEAD、未提交、未验证、下一位注意 | 任何改动 |
-| `AGENTS.md` | Status 行 + 能力清单 + 基线数字 | 版本/能力 |
-| `ARCHITECTURE.md` | 头部版本与 `as of` 数字；模块表 | 版本/模块 |
-| `CONTRIBUTING.md` | 头部版本与回归基线 | 版本 |
+| `AGENTS.md` | 状态行和专题链接 | 版本/能力 |
+| `ARCHITECTURE.md` | 版本引用与模块表 | 版本/模块 |
+| `CONTRIBUTING.md` | 核对开发入口和测试链接 | 版本 |
 | `README.md` / `README_EN.md` | 版本徽章、下载链接、功能表 | 版本/用户可见 |
 | `docs/current/AGENT_CONTEXT.md` | 能力详解 + 检查点条目 | 能力 |
 | `docs/current/PROJECT_STRUCTURE.md` | 目录树与模块清单 | 模块 |
@@ -45,15 +45,11 @@ powershell -ExecutionPolicy Bypass -File scripts/run_regression.ps1
 
 - 本批次各 cp 条目：backup 位置 / changes / verification / rollback 步骤
 
-## 5. 提交
+## 5. 暂存和提交
 
-```powershell
-$env:PATH += ';C:\Program Files\Git\bin'
-git add -A
-git diff --cached --name-only   # 核验无杂物（测试产物/临时文件）
-git commit -m "vX.Y.Z: ..."     # 消息含 cp 编号；被沙箱误判时用 git commit -F 消息文件
-git tag vX.Y.Z                  # cp89 起每次定版打 tag（回滚锚点）
-```
+1. 先确认任务分支、上游、授权、全量测试、未跟踪和已暂存文件。只用 `git add -- <本次明确文件>`。禁止全量添加、强制添加忽略文件或提交样本及私人记录。
+2. 核实 `git diff --cached --name-only`、`git diff --cached` 和 `git diff --cached --check`。执行 `python scripts/check_architecture.py --tracked`、`python scripts/license_headers.py check`。
+3. 仅提交审完的内容。实测基线、待合入提交、构建来源和发布目标需一致。试用不打正式标签。获得发布授权并核对目标后才执行正式标记和对外操作，保留历史附件。
 
 ## 6. 提交后
 

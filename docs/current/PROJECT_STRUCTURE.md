@@ -19,6 +19,8 @@ PrivacyGuard/
 ├── requirements-dev.txt     # 打包/质量工具
 ├── ruff.toml                # lint 配置（E9 + F）
 ├── README.md / README_EN.md
+├── .github/                 # CI、PR 模板、Copilot 指引和问题模板
+├── scripts/                 # 开发及复验工具，含 check_architecture.py 与 architecture_limits.json
 ├── AGENTS.md                # 开发指南（单一事实来源）
 ├── CLAUDE.md                # 指向 AGENTS.md 的指针
 ├── CONTRIBUTING.md
@@ -35,7 +37,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 158 个 .py / 36,633 行（as of v40.4.6）
+privacyguard/                    # 运行时模块，详细计数按复验提交核对
 ├── ink_diagnostics.py           # 签字和印章的桌面自检
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
@@ -90,7 +92,7 @@ privacyguard/                    # 158 个 .py / 36,633 行（as of v40.4.6）
 │   ├── helpers_bookmark.py      # 书签转换
 │   ├── word_parts.py / word_crypto.py / word_layout.py / word_wrap.py
 │   ├── pdf_owner.py / pdf_workspace.py / pdf_page_edit.py / pdf_hits.py
-│   ├── pdf_vector_guard.py      # 矢量保护与单页重建
+│   ├── pdf_vector_guard.py      # 矢量、多段涂黑、继承资源和单页重建
 │   ├── pdf_source_covers.py     # 保护可见覆盖、定位链接和重建局部页面
 │   ├── pdf_export.py           # 导出快照、工作副本和复验
 │   ├── pdf_exposure.py          # 表单与独立替代文字保护
@@ -199,6 +201,7 @@ backups/iteration_checkpoints/   # 本地检查点
 build/  dist/                    # PyInstaller 产物
 releases/macos/                  # 便携包与校验（二进制被 .gitignore 排除）
 releases/windows/
+releases/candidates/<topic>/    # 独立试用，禁止替代正式包
 ```
 
 ---
@@ -207,6 +210,5 @@ releases/windows/
 
 - **版本**：v40.4.6（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：6,593 行
-- **`privacyguard/`**：158 个 Python 文件 / 36,633 行
-- **测试**：`tests/unit` 1,403 项（118 个 `test_*.py`），导航 34 项和水印 18 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
+- **模块与测试** 参见[当前复验](RECHECK_AUDIT_20261230.md)。用例由 `tests/unit` 自动发现，`tests/legacy` 不参与。
+- **存放与清理** 统一查阅[协作规程 §3](../AI_COLLABORATION.md)。交接、日志与状态各自保留一个入口。

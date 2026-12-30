@@ -1,2 +1,4 @@
 # A line-ending conversion changes the byte offsets in PDF cross-reference tables.
 *.pdf -text
+# Keep the cross-platform entry points runnable in Git Bash.
+scripts/*.sh text eol=lf

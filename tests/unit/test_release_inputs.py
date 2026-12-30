@@ -57,8 +57,14 @@ class ReleaseInputs(TestCase):
             "NOTICE",
             "LICENSE",
             "tests/integration/test_pdf_navigation_gui.py",
+            "tests/integration/test_watermark_gui.py",
             "scripts/license_headers.py",
             "scripts/release_inventory.py",
+            "scripts/check_architecture.py",
+            "scripts/architecture_limits.json",
+            "scripts/check_progress.py",
+            "assets/logo/macos/AppIcon.icns",
+            "assets/logo/windows/app_icon.ico",
             "packaging/macos/scripts/check_macos_bundle.py",
         ):
             self.assertIn(name, ROOT_FILES)
@@ -82,17 +88,29 @@ class ReleaseInputs(TestCase):
             with self.subTest(name=name):
                 self.assertTrue(private_input(Path(name)))
         self.assertFalse(private_input(Path("config.json.template")))
+
+    def test_kit_filters_local_images_and_notes_without_git(self):
+        project = Path(__file__).resolve().parents[2]
+        required = set(ROOT_FILES)
+        required.update(Path(path).relative_to(project).as_posix() for path, _ in runtime_assets(project))
+        required.update(("tests/unit/test_case.py", "privacyguard/app.py",
+                         "packaging/windows/scripts/build_portable.py",
+                         "packaging/windows/config/PrivacyGuard_windows.spec"))
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name in ROOT_FILES:
+            root = Path(tmp).resolve()
+            for name in required | {"assets/notes.png", "assets/showcase/screen.jpg",
+                                    "packaging/windows/scripts/local.txt", "packaging/windows/assets/scan.png"}:
                 path = root / name
                 path.parent.mkdir(exist_ok=True, parents=True)
                 path.write_text("ok", encoding="utf-8")
-            (root / "assets").mkdir()
-            self.assertTrue(collect_files(root))
-            (root / "assets/p.pgdraft.json").write_bytes(b"local")
-            with self.assertRaises(ValueError):
-                collect_files(root)
+            self.assertEqual({path.relative_to(root).as_posix() for path in collect_files(root)}, required)
+            for folder in ("assets", "packaging/windows"):
+                draft = root / folder / "private-case.pgdraft.json"
+                draft.write_bytes(b"local")
+                with self.assertRaises(ValueError) as error:
+                    collect_files(root)
+                self.assertNotIn(draft.name, str(error.exception))
+                draft.unlink()
 
     def test_only_pristine_default_template_is_allowed(self):
         with TemporaryDirectory() as tmp:

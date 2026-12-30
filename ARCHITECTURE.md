@@ -5,10 +5,7 @@
 > [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-正式基线为 v40.4.6。以下数量含 2026-12-30 的[本地试用改动](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。
-`main.py` 6,593 行，`privacyguard/` 158 个 Python 文件，共 36,633 行。
-
----
+正式基线为 v40.4.6。后续本地试用详见[七阶段整理](docs/current/SAFETY_SLIM_AUDIT_20261230.md)及[复查](docs/current/RECHECK_AUDIT_20261230.md)。文件数量与复测结果以对应提交的记录为准。
 
 ## 1. 总体架构
 
@@ -29,7 +26,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（158 文件 / 36,633 行）             │
+│  privacyguard/ — 共享模块包（按业务职责独立实现）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -150,7 +147,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | 扫描和编辑 | `scan_state.py`、`pdf_owner.py`、`pdf_workspace.py`、`pdf_page_edit.py` | 页终态、线程归属、工作台状态、页面编辑事务 |
 | 复核与写出 | `pdf_hits.py`、`text_ranges.py`、`pdf_bounds.py`、`pdf_redaction.py`、`pdf_text_integrity.py` | 保护范围合并、组内写字、裁边、邻字检查 |
 | Word 定位 | `word_layout.py`、`word_wrap.py` | 原文索引、软换行和替换区间 |
-| 导出 | `export_transaction.py`、`export_validation.py` | 临时文件 → 校验 → 原子发布；PDF/Word 逐项复核 |
+| 导出 | `export_transaction.py`、`export_validation.py` | 临时文件 → 校验 → 原子发布。PDF/Word 逐项复核 |
 | 复核/候选 | `review_decisions.py`、`text_candidates.py`、`literal_keywords.py`、`rule_templates.py` | 复核决策持久化、候选几何、字面关键词、模板 |
 | UI 辅助 | `helpers_ui.py`、`helpers_bookmark.py`、`toolbar_geometry.py` | 无 Qt 依赖的 UI 计算、书签转换、工具栏几何 |
 
@@ -226,14 +223,14 @@ version.txt ──► main.py (read_app_version)
             ──► packaging/windows/config/version_info.txt（由脚本生成）
 ```
 
-CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.txt`。
+CI 校验四处一致。禁止硬编码版本号、禁止手改 `version_info.txt`。
 
 ### 4.2 配置双路径
 
 - 运行时使用 `main.py` 的 `SimpleConfig`。
 - `privacyguard/utils/config.py` 的 `ConfigManager` 不是活动路径，主要被测试引用。
 - 新增嵌套配置键必须登记 `main.py` 的 `_CONFIG_BACKFILL_KEYS`（只补缺失、
-  不覆盖用户值）；否则老用户升级后两套配置不一致，打包门禁失败。
+  不覆盖用户值）。否则老用户升级后两套配置不一致，打包门禁失败。
 - `config_recovery.py` 为两条路径共用的读取和保存逻辑。启动补默认值，遇到损坏配置保留原件，后续保存改写后备文件。本地 `config.json` 不入库。
 
 ### 4.3 OCR 懒加载
@@ -257,7 +254,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 ### 4.5 统一日志
 
 `privacyguard/utils/logger.py`：幂等初始化、控制台 + 文件滚动、
-`PG_LOG_LEVEL` 控制级别；命中字符串在日志中做首尾掩码。
+`PG_LOG_LEVEL` 控制级别。命中字符串在日志中做首尾掩码。
 
 ### 4.6 撤销重做
 
@@ -336,7 +333,9 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 | Mixin | `privacyguard/ui/mixins/xxx_mixin.py` | 仅限深度耦合；docstring 写契约 |
 | 服务编排 | `privacyguard/services/`（如需） | 不依赖 Qt，可单测 |
 
-判断标准：超过 50 行且不是 UI 布局代码，几乎一定不该写在 `main.py`。
+新增入口只接线。职责分离、负向测试、超限处理和文件放置见[统一规程 §2–4](docs/AI_COLLABORATION.md)。`scripts/check_architecture.py` 在开发和 CI 阶段使用标准库解析语法树，不进入应用启动路径。已超限条目按具体作用域记录在 `scripts/architecture_limits.json`。
+
+PDF 导出时，已有黑框与多段待涂黑批注分别处理。只有几何及外观一致时才按段写出。只要存在实际遮盖，就在导出副本里解析页面继承，解除父节点上未用的旧资源，保留其他页面实际使用的内容。去水印先保护与多处字段稳定配对的文字，按组核对其余绘制；真实独立叠印仍须验证。本机复查记录列出限制。
 
 ---
 
@@ -344,17 +343,14 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 118 个 test_*.py，1,403 项（as of v40.4.6），参与 discover
-├── integration/   # 导航 34 项，水印 18 项，含真实 MainWindow
-└── legacy/        # 2 文件 / 34 项，归档不参与 discover
+├── unit/          # 默认回归，含架构、贡献工具、PDF 共享资源及水印表格保护
+├── integration/   # 实际 MainWindow 的导航与水印验证
+└── legacy/        # 只留历史
 ```
 
-- 框架：标准库 `unittest`；GUI 用 `QT_QPA_PLATFORM=offscreen`。
-- 回归入口：`scripts/run_regression.ps1` / `.sh`（compileall + discover）。
-- CI：Windows + macOS 矩阵，Python 3.11，ruff + compileall + unittest +
-  版本一致性。
-- `tests/unit/test_pdf_navigation.py` 从默认回归中以子进程运行导航集成套件，汇总时计为一项。
-- `--self-test` 含真实窗口扫描、旋转插页、扫描件跨行确认、四向识别及遮罩导出、撤销、加密写出和 Word 软换行等 19 项。普通 CI 同时跑自检，便携构建另验成品。
+- 标准库 `unittest`，离屏 GUI 设 `QT_QPA_PLATFORM=offscreen`。导航和水印的子进程在主回归各计一项，不重复累计。
+- Windows 与 macOS 使用 Python 3.11 跑结构、Ruff、编译、回归、许可和版本验证。独立执行 `--self-test`，便携构建还要解压复验。脚本见 [测试指南](docs/guides/TESTING_GUIDE.md)。
+
 - `scripts/evaluate_ocr_geometry.py` 与 `scripts/evaluate_ocr_overprint.py` 用合成页分别核对目标和邻字，不把 OCR 命中数当作像素覆盖率。
 
 ---

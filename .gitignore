@@ -34,6 +34,17 @@ dist/
 # 安全审计 v40.2.3：仓库根的真实卷宗样本与实测报告含当事人 PII，
 # 防止 git add . 误提交（tests 的合成样本不受影响）
 /*.pdf
+/*.doc
+/*.docx
+/*.xlsx
+/*.zip
+/*.png
+/*.jpg
+/*.jpeg
+/*.pdfsnap
+*.pgdraft
+*.p12
+*.pfx
 scripts/person_name_eval_report.txt
 
 # IDE
@@ -121,6 +132,10 @@ venv_macos_release/
 .env.*
 !.env.example
 *.pgdraft.json
+*.pgreview.json
+*.log.[0-9]*
+.pg-export-*
+pgundo_*.bin
 *.pdfsnap
 *.pem
 *.key

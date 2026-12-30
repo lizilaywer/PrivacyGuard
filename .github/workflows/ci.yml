@@ -35,6 +35,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check application boundaries and repository files
+        run: python scripts/check_architecture.py --tracked
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip

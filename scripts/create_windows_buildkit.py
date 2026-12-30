@@ -16,9 +16,9 @@ import zipfile
 from pathlib import Path
 
 if __package__:
-    from .release_inventory import private_input
+    from .release_inventory import private_input, runtime_assets
 else:
-    from release_inventory import private_input
+    from release_inventory import private_input, runtime_assets
 
 
 ROOT_FILES = (
@@ -26,17 +26,26 @@ ROOT_FILES = (
     "requirements.txt", "requirements-dev.txt", "LICENSE", "NOTICE", "README.md", "README_EN.md",
     "BUILD_WINDOWS_PORTABLE.bat", "WINDOWS_BUILD_README.md", "ruff.toml",
     "tests/__init__.py", "tests/integration/test_pdf_navigation_gui.py",
+    "tests/integration/test_watermark_gui.py",
     "scripts/run_regression.ps1", "scripts/create_windows_buildkit.py",
     "scripts/license_headers.py", "scripts/release_inventory.py",
+    "scripts/check_architecture.py", "scripts/architecture_limits.json", "scripts/check_progress.py",
+    "assets/logo/macos/AppIcon.icns", "assets/logo/windows/app_icon.ico",
+    "packaging/windows/assets/icon.ico", "packaging/windows/config/version_info.txt",
+    "packaging/windows/scripts/README.txt", "packaging/windows/docs/WINDOWS_BUILD_GUIDE.md",
     "packaging/macos/config/PrivacyGuard.spec", "packaging/macos/scripts/check_macos_bundle.py",
     "docs/packaging/windows-packaging-guide.md",
 )
 
 
 def collect_files(root):
+    root = root.resolve()
     paths = {root / name for name in ROOT_FILES}
-    for folder, suffix in (("privacyguard", ".py"), ("tests/unit", ".py"),
-                           ("assets", None), ("packaging/windows", None)):
+    paths.update(Path(path) for path, _ in runtime_assets(root))
+    # Keep the same UI resources as the app. Still reject private documents
+    # misplaced under either resource tree, even when not selected for the kit.
+    for folder, suffixes in (("privacyguard", (".py",)), ("tests/unit", (".py",)),
+                             ("assets", ()), ("packaging/windows", (".py", ".bat", ".spec", ".iss"))):
         base = root / folder
         for path in base.rglob("*"):
             relative = path.relative_to(root)
@@ -46,13 +55,15 @@ def collect_files(root):
                 raise ValueError(f"Symlink is not a build input: {relative}")
             if not path.is_file() or path.suffix == ".pyc":
                 continue
-            if suffix is None or path.suffix == suffix:
+            if folder in ("assets", "packaging/windows") and private_input(path):
+                raise ValueError("Private document/runtime data in build resources")
+            if path.suffix in suffixes:
                 paths.add(path)
     for path in paths:
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError(f"Missing or unsafe build input: {path.relative_to(root)}")
         if private_input(path):
-            raise ValueError(f"Private document/runtime data is not allowed: {path.relative_to(root)}")
+            raise ValueError("Private document/runtime data is not allowed")
     return sorted(paths)
 
 
@@ -69,6 +80,7 @@ def verify_kit(root):
 
 
 def create_kit(root):
+    root = root.resolve()
     version = (root / "version.txt").read_text(encoding="utf-8").strip()
     paths = collect_files(root)
     prefix = f"PrivacyGuard-{version}-Windows-BuildKit"
