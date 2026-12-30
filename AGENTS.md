@@ -8,7 +8,7 @@ This file is the primary development guide for Codex and other coding agents wor
 
 **Project**: PrivacyGuard 脱敏卫士  
 **Current Version**: v40.4.6
-**Last Updated**: 2026-12-29
+**Last Updated**: 2026-12-30
 
 Windows 本地试用先读[安全整改与架构整理](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。试用分支不代表正式发布。
 

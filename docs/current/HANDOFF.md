@@ -2,6 +2,8 @@
 
 ## 2026-12-30 · Windows 安全整改本地试用 · 7/7
 
+- 本机试用 ZIP 以 `569991e` 的构建为准。目录 `releases/candidates/safety-slim-preview/`，含校验文件、独立虚构样张与说明。已核对两轮构建、中文路径、旧包与回退清单。请保留正式 v40.4.6，不要用试用 ZIP 替换正式附件。
+
 - 七阶段程序在 `4aee6df`，另补测试 PDF 的归档规则。回退使用本地逐文件核对过的 `-exact.zip`。历史提交导出源码请用 `git -c core.autocrlf=false archive`。
 
 - 当前在 `codex/safety-slim-406`，起点 `e7a1ed4`。正式 v40.4.6 和上次试用包保留，未推送。工作区以 `git status -sb` 和 `git log -1` 为准。
