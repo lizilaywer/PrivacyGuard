@@ -11,7 +11,9 @@ from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QColor, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QAbstractButton, QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from privacyguard.ui.office_style import button_rules
 from privacyguard.utils.app_paths import resource_root
+from theme import Theme
 
 
 # Review the destination before changing a pinned asset. Never fall back to
@@ -51,11 +53,11 @@ def _pixel_width(source_width, side, ratio):
 def _paint_code(widget, pixmap, *, highlight=False):
     with QPainter(widget) as painter:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor("#09715f"), 2) if highlight else Qt.PenStyle.NoPen)
+        painter.setPen(QPen(QColor(Theme.LIGHT["primary"]), 2) if highlight else Qt.PenStyle.NoPen)
         painter.setBrush(Qt.GlobalColor.white)
         painter.drawRoundedRect(widget.rect().adjusted(1, 1, -1, -1), 9, 9)
         if pixmap.isNull():
-            painter.setPen(QColor("#526377"))
+            painter.setPen(QColor(Theme.LIGHT["text_secondary"]))
             painter.drawText(widget.rect(), Qt.AlignmentFlag.AlignCenter, "二维码\n暂不可用")
             return
         ratio = widget.devicePixelRatioF()
@@ -85,14 +87,12 @@ class HomeQrDialog(QDialog):
         self.setObjectName("homeQrDialog")
         self.setWindowTitle("微信公众号" if kind == "wx" else "微信打赏")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setStyleSheet("""
-            QDialog#homeQrDialog { background: white; }
-            QLabel { background: transparent; color: #526377; font-size: 14px; }
-            QLabel#homeQrTitle { color: #172942; font-size: 18px; font-weight: bold; }
-            QPushButton#homeQrClose { background: #09715f; color: white; border: none;
-                border-radius: 8px; font-size: 14px; padding: 0; }
-            QPushButton#homeQrClose:hover { background: #095e50; }
-        """)
+        self.setStyleSheet(button_rules("QPushButton#homeQrClose", "primary") + """
+            QDialog#homeQrDialog { background:%(surface)s; }
+            QLabel { background:transparent; color:%(text_secondary)s; font-size:14px; }
+            QLabel#homeQrTitle { color:%(text)s; font-size:18px; font-weight:bold; }
+            QPushButton#homeQrClose { font-size:14px; padding:0; }
+        """ % Theme.LIGHT)
         title, hint, _ = _CODES[kind]
         caption = QLabel(title)
         caption.setObjectName("homeQrTitle")
@@ -103,6 +103,7 @@ class HomeQrDialog(QDialog):
         description.setAlignment(Qt.AlignmentFlag.AlignCenter)
         close = QPushButton("关闭")
         close.setObjectName("homeQrClose")
+        close.setCursor(Qt.CursorShape.PointingHandCursor)
         close.setFixedSize(112, 36)
         close.setDefault(True)
         close.clicked.connect(self.accept)

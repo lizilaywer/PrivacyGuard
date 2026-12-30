@@ -47,6 +47,8 @@ class TraceCleanDialog(QDialog):
         向后兼容：main_window 为 None 时回退到旧行为（从 parent 查找）。
         """
         super().__init__(parent)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(self)
         self.setWindowTitle("清理使用痕迹")
         self.resize(460, 340)
         self._items = items
@@ -72,7 +74,7 @@ class TraceCleanDialog(QDialog):
             cb = QCheckBox(it["label"])
             cb.setChecked(bool(it.get("default_checked")))
             size_lbl = QLabel(format_size(it.get("size_bytes", 0)))
-            size_lbl.setStyleSheet("color: #6B7280;")
+            size_lbl.setProperty("pgRole", "hint")
             size_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(cb, 1)
             row.addWidget(size_lbl, 0)
@@ -86,6 +88,7 @@ class TraceCleanDialog(QDialog):
         btn_cancel.clicked.connect(self.reject)
         actions.addWidget(btn_cancel)
         btn_clean = QPushButton("清理所选")
+        btn_clean.setProperty("pgRole", "danger")
         btn_clean.setObjectName("settingsPrimaryButton")
         btn_clean.clicked.connect(self._do_clean)
         actions.addWidget(btn_clean)

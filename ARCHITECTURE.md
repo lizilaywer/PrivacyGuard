@@ -195,7 +195,10 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `direction_review.py` / `dialogs/direction_review_dialog.py` | 只渲染当前预览。用户明确选定旋转后才通过 `PageEdit` 改动工作副本，批量操作只采用方向明确的整页建议 |
 | `dialogs/`（as of v40.4.6，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`、`WatermarkPrompt`（独立 QWidget，信号解耦） |
-| `panels/home_page.py`、`dialogs/home_qr.py` | 薄荷绿首页、原文件分流信号、双码本地校验和放大。详见[本地复验](docs/current/MINT_HOME_AUDIT_20261230.md) |
+| `panels/home_page.py`、`dialogs/home_qr.py` | 清风蓝首页、原文件分流信号、双码本地校验和放大 |
+| `office_style.py`、`toolbar_actions.py` | 语义按钮、弹窗尺寸、顶栏测量和菜单收纳。详见[设计规范](docs/UI_DESIGN.md) |
+| `extract_preview.py`、`panels/extract_side_panel.py` | 连续结果页、片段选区、导航、目标提示与浮动操作 |
+| `panels/document_bar.py`、`panels/crop_preview.py` | 工作台底栏、复用画布的截去预览与拼接示意 |
 | `workbench_layout.py`、`workbench_styles.py` | 工作台 DPI、控件布局和局部样式 |
 | `word_open.py` | 导入、解密与旧格式转换。打开失败保留原工作台，另存时同时核对原件与工作副本 |
 | `document_export.py` | 保存范围和权限确认，成功反馈与释放资源。PDF 交给 `utils/pdf_export.py` 的独立工作副本 |

@@ -9,6 +9,7 @@
 from functools import lru_cache
 
 from theme import Theme
+from privacyguard.ui.office_style import button_rules, progress_rules, shell_rules
 
 
 def file_dialog_style():
@@ -16,7 +17,7 @@ def file_dialog_style():
     return f"""
         QFileDialog {{
             background-color: #FFFFFF;
-            color: #1D1D1F;
+            color: {Theme.LIGHT['text']};
             font-family: {Theme.FONT_FAMILY};
             font-size: 12px;
         }}
@@ -25,23 +26,23 @@ def file_dialog_style():
         /* macOS/Windows 会自动应用适合的按钮颜色 */
         QFileDialog QListView, QFileDialog QTreeView {{
             background-color: #FFFFFF;
-            color: #1D1D1F;
-            border: 1px solid #D1D1D6;
+            color: {Theme.LIGHT['text']};
+            border: 1px solid {Theme.LIGHT['outline']};
         }}
         QFileDialog QListView::item:selected, QFileDialog QTreeView::item:selected {{
-            background-color: #007AFF;
+            background-color: {Theme.LIGHT['primary']};
             color: white;
         }}
         QFileDialog QComboBox {{
             background-color: #FFFFFF;
-            color: #1D1D1F;
-            border: 1px solid #D1D1D6;
+            color: {Theme.LIGHT['text']};
+            border: 1px solid {Theme.LIGHT['outline']};
             padding: 4px;
         }}
         QFileDialog QLineEdit {{
             background-color: #FFFFFF;
-            color: #1D1D1F;
-            border: 1px solid #D1D1D6;
+            color: {Theme.LIGHT['text']};
+            border: 1px solid {Theme.LIGHT['outline']};
             padding: 4px;
         }}
     """
@@ -54,30 +55,8 @@ def cancel_scan_button_style(height):
     padding（≈4-7px）叠加 13px 字号会超出固定高度，导致“取消”二字
     上下被裁切；此处上下 padding 归零、字号随高度收敛，保证垂直居中完整显示。
     """
-    theme = Theme.LIGHT
     font_size = 12 if height <= 26 else 13
-    radius = min(Theme.BUTTON_RADIUS, max(4, height // 2))
-    return f"""
-        QPushButton {{
-            background-color: #FBFCFE;
-            color: {theme["text"]};
-            border: 1px solid {theme["border"]};
-            border-radius: {radius}px;
-            padding: 0px 8px;
-            font-size: {font_size}px;
-            font-weight: 600;
-            outline: none;
-        }}
-        QPushButton:hover {{
-            background-color: {theme["hover"]};
-            border-color: {theme["primary"]};
-        }}
-        QPushButton:disabled {{
-            background-color: #F5F7FA;
-            color: {theme["text_secondary"]};
-            border-color: {theme["border"]};
-        }}
-    """
+    return button_rules(role="danger") + f"QPushButton {{ padding: 0px 8px; font-size: {font_size}px; }}"
 
 
 def button_style(style_type, metrics):
@@ -101,145 +80,23 @@ def _button_variants(
         button_font_size, button_padding_v, button_padding_h,
         icon_font_size, icon_padding_v, icon_padding_h, icon_min,
 ):
-    theme = Theme.LIGHT
-    styles = {
-        "primary": f"""
-            QPushButton {{
-                background-color: {theme["primary"]};
-                color: white;
-                border: none;
-                border-radius: {Theme.BUTTON_RADIUS}px;
-                padding: {button_padding_v}px {button_padding_h}px;
-                font-weight: 600;
-                font-size: {button_font_size}px;
-            }}
-            QPushButton:hover {{
-                background-color: {Theme.adjust_color(theme["primary"], -15)};
-            }}
-            QPushButton:pressed {{
-                background-color: {Theme.adjust_color(theme["primary"], -25)};
-            }}
-            QPushButton:disabled {{
-                background-color: {theme["border"]};
-                color: {theme["text_secondary"]};
-            }}
-        """,
-        "secondary": f"""
-            QPushButton {{
-                background-color: #FBFCFE;
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: {Theme.BUTTON_RADIUS}px;
-                padding: {button_padding_v}px {button_padding_h}px;
-                font-size: {button_font_size}px;
-                font-weight: 600;
-            }}
-            QPushButton:hover {{
-                background-color: {theme["hover"]};
-                border-color: {theme["primary"]};
-            }}
-            QPushButton:disabled {{
-                background-color: #F5F7FA;
-                color: {theme["text_secondary"]};
-                border-color: {theme["border"]};
-            }}
-        """,
-        "success": f"""
-            QPushButton {{
-                background-color: {theme["success"]};
-                color: white;
-                border: none;
-                border-radius: {Theme.BUTTON_RADIUS}px;
-                padding: {button_padding_v}px {button_padding_h}px;
-                font-weight: 600;
-                font-size: {button_font_size}px;
-            }}
-            QPushButton:hover {{
-                background-color: {Theme.adjust_color(theme["success"], -15)};
-            }}
-            QPushButton:pressed {{
-                background-color: {Theme.adjust_color(theme["success"], -25)};
-            }}
-            QPushButton:disabled {{
-                background-color: {theme["border"]};
-                color: {theme["text_secondary"]};
-            }}
-        """,
-        "danger": f"""
-            QPushButton {{
-                background-color: {theme["danger"]};
-                color: white;
-                border: none;
-                border-radius: {Theme.BUTTON_RADIUS}px;
-                padding: {button_padding_v + 1}px {button_padding_h + 2}px;
-                font-weight: 600;
-                font-size: {max(button_font_size, Theme.FONT_SIZE_NORMAL)}px;
-            }}
-            QPushButton:hover {{
-                background-color: {Theme.adjust_color(theme["danger"], -15)};
-            }}
-            QPushButton:pressed {{
-                background-color: {Theme.adjust_color(theme["danger"], -25)};
-            }}
-        """,
-        "icon": f"""
-            QPushButton {{
-                background-color: #FBFCFE;
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 8px;
-                padding: {icon_padding_v}px {icon_padding_h}px;
-                min-width: {icon_min}px;
-                min-height: {icon_min}px;
-                font-size: {icon_font_size}px;
-                font-weight: 700;
-            }}
-            QPushButton:hover {{
-                background-color: {theme["hover"]};
-                border-color: {theme["primary"]};
-            }}
-            QPushButton:pressed {{
-                background-color: {theme["pressed"]};
-            }}
-            QPushButton:disabled {{
-                background-color: #F5F7FA;
-                color: {theme["text_secondary"]};
-                border-color: {theme["border"]};
-            }}
-        """,
-        "toggle": f"""
-            QPushButton {{
-                background-color: #FBFCFE;
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 9px;
-                padding: {button_padding_v}px {button_padding_h}px;
-                font-size: {button_font_size}px;
-                font-weight: 600;
-            }}
-            QPushButton:hover {{
-                background-color: {theme["hover"]};
-                border-color: {theme["primary"]};
-            }}
-            QPushButton:checked {{
-                background-color: #E9F1FB;
-                color: {theme["primary"]};
-                border-color: #B8D0EA;
-            }}
-            QPushButton:pressed {{
-                background-color: {theme["pressed"]};
-            }}
-            QPushButton:disabled {{
-                background-color: #F5F7FA;
-                color: {theme["text_secondary"]};
-                border-color: {theme["border"]};
-            }}
-        """,
+    # cp61 共用圆角焦点和按钮状态。兼容原 success 名称，识别用浅蓝，导出用实蓝。
+    size = f"QPushButton {{ padding: {button_padding_v}px {button_padding_h}px; font-size: {button_font_size}px; }}"
+    icon = (f"QPushButton {{ padding: {icon_padding_v}px {icon_padding_h}px; min-width: {icon_min}px; "
+            f"min-height: {icon_min}px; font-size: {icon_font_size}px; }}")
+    special = "".join(
+        button_rules(f"QPushButton#{name}", "emphasis")
+        + f"QPushButton#{name} {{ padding: 3px 7px; font-size: {button_font_size}px; }}"
+        for name in ("toolbarExtractButton", "toolbarCropButton")
+    )
+    return {
+        "primary": button_rules(role="primary") + size,
+        "secondary": button_rules() + size,
+        "success": button_rules(role="emphasis") + size,
+        "danger": button_rules(role="danger") + size,
+        "icon": button_rules(role="quiet") + icon,
+        "toggle": button_rules(role="quiet") + size + special,
     }
-
-    # cp61: outline:none 抑制 Windows 焦点矩形框（焦点框不随圆角，
-    # 表现为“描边与按钮不匹配/大小不等/毛边”），对所有按钮变体统一生效
-    return {key: value + "\nQPushButton { outline: none; }" for key, value in styles.items()}
 
 
 def apply_light_theme(window):
@@ -269,7 +126,7 @@ def apply_light_theme(window):
         QToolButton {{
             outline: none;
         }}
-    """ + file_dialog_style())
+    """ + file_dialog_style() + shell_rules())
 
     # 统一上下文条
     if hasattr(window, "workbench_panel"):
@@ -292,16 +149,16 @@ def apply_light_theme(window):
                 background-color: transparent;
             }}
             QLabel#workbenchFocus {{
-                background-color: #E9F1FB;
+                background-color: {theme["hover"]};
                 color: {theme["primary"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 14px;
+                border-radius: 10px;
                 padding: 5px 12px;
                 font-size: 11px;
                 font-weight: 700;
             }}
             QLabel#workbenchHintTag {{
-                background-color: #FBFCFE;
+                background-color: {theme["info_bar"]};
                 color: {theme["text"]};
                 border: 1px solid {theme["border"]};
                 border-radius: 10px;
@@ -350,7 +207,7 @@ def apply_light_theme(window):
                 background-color: {theme["hover"]};
                 color: {theme["primary"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 14px;
+                border-radius: 10px;
                 padding: 6px 12px;
                 font-size: {Theme.FONT_SIZE_SMALL}px;
                 font-weight: 700;
@@ -366,17 +223,17 @@ def apply_light_theme(window):
             QFrame#batchWorkspaceCard, QFrame#mergeWorkspaceCard {{
                 background-color: {theme["surface"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 18px;
+                border-radius: 10px;
             }}
             QFrame#batchDetailSection {{
-                background-color: #FBFCFE;
+                background-color: {theme["info_bar"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 16px;
+                border-radius: 10px;
             }}
             QFrame#previewWorkspaceCard {{
-                background-color: #FBFCFE;
+                background-color: {theme["scroll_area"]};
                 border: none;
-                border-radius: 18px;
+                border-radius: 10px;
             }}
             QWidget#previewStage {{
                 background-color: transparent;
@@ -385,7 +242,7 @@ def apply_light_theme(window):
             QWidget#wordPreviewShell {{
                 background-color: #FFFFFF;
                 border: 1px solid {theme["border"]};
-                border-radius: 15px;
+                border-radius: 10px;
             }}
             QLabel#pdfPageCanvas {{
                 background-color: transparent;
@@ -419,7 +276,7 @@ def apply_light_theme(window):
             QFrame#batchStepCard, QFrame#batchMetricCard {{
                 background-color: #FCFDFF;
                 border: 1px solid {theme["border"]};
-                border-radius: 15px;
+                border-radius: 10px;
             }}
             QLabel#batchStepTitle {{
                 color: {theme["text"]};
@@ -449,7 +306,7 @@ def apply_light_theme(window):
                 background-color: #FFF6EA;
                 color: {theme["warning"]};
                 border: 1px solid #F0DFC4;
-                border-radius: 14px;
+                border-radius: 10px;
                 padding: 6px 12px;
                 font-size: 12px;
                 font-weight: 700;
@@ -470,16 +327,16 @@ def apply_light_theme(window):
                 background-color: #FFFFFF;
                 color: {theme["text"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 15px;
+                border-radius: 10px;
                 gridline-color: transparent;
                 padding: 6px;
             }}
             QTableWidget#batchResultTable::item {{
                 padding: 10px 12px;
-                border-bottom: 1px solid #E9EEF5;
+                border-bottom: 1px solid {theme["border"]};
             }}
             QTableWidget#batchResultTable QHeaderView::section {{
-                background-color: #F7FAFD;
+                background-color: {theme["info_bar"]};
                 color: {theme["text_secondary"]};
                 border: none;
                 border-bottom: 1px solid {theme["border"]};
@@ -490,13 +347,13 @@ def apply_light_theme(window):
             QListWidget#batchLogList {{
                 background-color: #FFFFFF;
                 border: 1px solid {theme["border"]};
-                border-radius: 15px;
+                border-radius: 10px;
                 padding: 6px;
                 outline: none;
             }}
             QListWidget#batchLogList::item {{
                 padding: 10px 12px;
-                border-bottom: 1px solid #E9EEF5;
+                border-bottom: 1px solid {theme["border"]};
                 color: {theme["text"]};
             }}
             QListWidget#batchLogList::item:selected {{
@@ -507,7 +364,7 @@ def apply_light_theme(window):
                 background-color: #FFFFFF;
                 color: {theme["text"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 15px;
+                border-radius: 10px;
                 padding: 12px;
                 font-size: 12px;
                 line-height: 1.7;
@@ -531,9 +388,9 @@ def apply_light_theme(window):
             f"""
             QLabel#wordCompareLabel {{
                 color: {theme['text_secondary']};
-                background-color: #F7FAFD;
+                background-color: {theme["info_bar"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 12px;
+                border-radius: 10px;
                 padding: 4px 12px;
                 font-size: 12px;
                 font-weight: 700;
@@ -545,9 +402,9 @@ def apply_light_theme(window):
             f"""
             QLabel#wordCompareLabel {{
                 color: {theme['text_secondary']};
-                background-color: #F7FAFD;
+                background-color: {theme["info_bar"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 12px;
+                border-radius: 10px;
                 padding: 4px 12px;
                 font-size: 12px;
                 font-weight: 700;
@@ -557,45 +414,24 @@ def apply_light_theme(window):
     if hasattr(window, "word_header_divider"):
         window.word_header_divider.setStyleSheet("background-color: transparent; border: none;")
 
-    # 标签文本颜色
-    text_color = theme["text"]
-    toolbar_meta_style = f"""
-        QLabel#toolbarMeta {{
-            color: {text_color};
-            background-color: {theme["hover"]};
-            border: 1px solid {theme["border"]};
-            border-radius: 9px;
-            padding: 4px 10px;
-            font-size: 12px;
-            font-weight: 700;
-            min-width: 54px;
-        }}
-    """
-    window.lbl_zoom.setStyleSheet(toolbar_meta_style)
-    window.lbl_page.setStyleSheet(toolbar_meta_style)
-
     for toggle_btn in [window.rb_black, window.rb_white, window.cb_page_view]:
         window._apply_button_variant(toggle_btn, "toggle")
 
     window._refresh_toolbar_more_button_style()
 
     # 进度条
-    window.progress.setStyleSheet("""
-        QProgressBar {
-            background-color: #E5E5EA;
-            border: none;
-            border-radius: 3px;
-            color: #1D1D1F;
-            font-weight: 600;
-            font-size: 12px;
-            text-align: center;
-        }
-        QProgressBar::chunk {
-            background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                stop:0 #007AFF, stop:1 #34C759);
-            border-radius: 3px;
-        }
-    """)
+    window.progress.setStyleSheet(progress_rules())
     window._refresh_mode_badge()
     window._refresh_word_compare_toggle()
     window._refresh_workbench_context()
+
+
+def apply_grid_style(container):
+    t = Theme.LIGHT
+    container.setStyleSheet(button_rules("QFrame#pageOpsSidebar QPushButton", "quiet") + f"""
+        QFrame#pageOpsSidebar {{ background: {t['surface']}; border-right: 1px solid {t['border']}; }}
+        QWidget#pageGridContent {{ background: {t['scroll_area']}; }}
+        QFrame#pageGridCard {{ background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 8px; }}
+        QFrame#pageGridCard[selected="true"] {{ border: 2px solid {t['primary']}; background: {t['hover']}; }}
+        QLabel#pageGridPageLabel {{ color: {t['text_secondary']}; font-size: 11px; background: transparent; }}
+    """)

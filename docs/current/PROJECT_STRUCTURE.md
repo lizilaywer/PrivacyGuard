@@ -70,7 +70,9 @@ privacyguard/                    # 运行时模块，详细计数按复验提交
 │   ├── workbench_layout.py / workbench_styles.py / document_export.py
 │   ├── widgets.py               # SinglePageCanvas / PdfPreviewScrollArea / 取色
 │   ├── pdf_preview.py / review_preview.py / word_bridge.py
-│   ├── office_style.py          # 补充弹窗共享样式
+│   ├── office_style.py / toolbar_actions.py   # 共享样式、工具栏测量和收纳
+│   ├── extract_preview.py       # 提取预览、片段标记与结果页
+│   ├── panels/document_bar.py / panels/crop_preview.py  # 底栏、截去预览
 │   ├── word_preview_resources.py # 按需加载与释放 Word 私有预览，核对加载状态
 │   ├── wrap_review.py           # 跨行候选的筛选、预览与成组确认
 │   ├── watermark_ocr.py         # 单页补查和任务保护

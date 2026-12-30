@@ -21,8 +21,11 @@ class DonateDialog(QDialog):
     """打赏二维码对话框"""
     def __init__(self, parent=None):
         super().__init__(parent)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(self)
         self.setWindowTitle("打赏支持")
-        self.resize(360, 440)
+        from privacyguard.ui.office_style import fit_dialog
+        fit_dialog(self, 360, 440)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         # 获取当前主题
@@ -81,18 +84,5 @@ class DonateDialog(QDialog):
 
         # 关闭按钮
         close_btn = QPushButton("关闭")
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['primary']};
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px;
-                font-size: 14px;
-            }}
-            QPushButton:hover {{
-                background: {Theme.adjust_color(self.theme['primary'], -20)};
-            }}
-        """)
         close_btn.clicked.connect(self.accept)
         layout.addWidget(close_btn)

@@ -251,6 +251,9 @@ def remove(window, *, approved=False):
         if not approved:
             window._set_info_bar_message("文档正在处理，请稍候再检查水印。")
         return
+    if getattr(window, "_extract_active", False) and any(window._extract_segments or ()):
+        window._set_info_bar_message("提取中的片段会保留当前水印。请先保存并退出提取，再去水印。")
+        return
     dismiss(window)
     session = _Session(window)
     window._watermark_running = True

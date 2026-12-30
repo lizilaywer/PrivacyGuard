@@ -162,6 +162,7 @@ class SinglePageCanvas(QLabel):
         self.grid_mode = False
         # cp122: 纵向框选模式（提取/截去）：拖拽取 y_min/y_max，左右撑满页宽
         self.vertical_select_mode = False
+        self.cutting = False
         # cp129: 交互禁用（提取模式右侧用）：禁用左键框选遮罩，仅保留单击选中片段
         self.interaction_disabled = False
 
@@ -209,6 +210,9 @@ class SinglePageCanvas(QLabel):
 
     def update_content(self, pixmap, scale, ocr_rects, manual_rects):
         """v7.0 方法 - 直接引用列表，不复制！"""
+        if self.drawing and scale != self.zoom_scale:
+            self.drawing = False
+            self.current_rect = QRectF()
         self.setPixmap(pixmap)
         self.zoom_scale = scale
         self.rects_ocr = ocr_rects  # ← v7.0 直接引用，不复制
@@ -313,6 +317,28 @@ class SinglePageCanvas(QLabel):
         painter = QPainter(self)
         if self.interaction_disabled and self.alignment() & Qt.AlignmentFlag.AlignHCenter:
             painter.translate(max(0.0, (self.width() - self._page_surface.deviceIndependentSize().width()) / 2), 0.0)
+        self.paint_content(painter)
+        # 3. 普通框选保持红框；整宽拖选区分提取和截去。
+        if (self.drawing or self.cutting) and not self.current_rect.isEmpty():
+            if self.vertical_select_mode:
+                from privacyguard.ui.panels.crop_preview import draw_band
+                draw_band(painter, self.current_rect, self.zoom_scale, self.cutting)
+            else:
+                painter.setPen(QPen(QColor(255, 0, 0), 2))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(self.current_rect)
+
+        # cp82: 搜索命中闪烁高亮（半透明黄底+橙色边框，主窗口定时清除）
+        for box in self.flash_rect if isinstance(self.flash_rect, list) else [self.flash_rect]:
+            if box is None or box.isNull():
+                continue
+            sr = self.pdf_to_screen(box)
+            painter.setPen(QPen(QColor(255, 160, 0), 2))
+            painter.setBrush(QColor(255, 224, 102, 110))
+            painter.drawRect(sr)
+
+    def paint_content(self, painter):
+        """按画布坐标绘制文档和遮罩，不包含选区与查找闪烁。"""
         painter.drawPixmap(QRectF(QPointF(), self._page_surface.deviceIndependentSize()),
                            self._page_surface, QRectF(self._page_surface.rect()))
 
@@ -335,22 +361,6 @@ class SinglePageCanvas(QLabel):
         # 2. 在每个原词位置只写一次替换文本。
         for sr, replace_text, turn in labels:
             self._draw_replace_text(painter, sr, replace_text, turn)
-
-        # 3. 绘制 拖拽框 (始终红色边框，提示用)
-        if self.drawing and not self.current_rect.isEmpty():
-            pen = QPen(QColor(255, 0, 0), 2)
-            painter.setPen(pen)
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(self.current_rect)
-
-        # cp82: 搜索命中闪烁高亮（半透明黄底+橙色边框，主窗口定时清除）
-        for box in self.flash_rect if isinstance(self.flash_rect, list) else [self.flash_rect]:
-            if box is None or box.isNull():
-                continue
-            sr = self.pdf_to_screen(box)
-            painter.setPen(QPen(QColor(255, 160, 0), 2))
-            painter.setBrush(QColor(255, 224, 102, 110))
-            painter.drawRect(sr)
 
     def _draw_replace_text(self, painter, screen_rect, text, turn=0):
         """v37.7.13 cp43: 在遮罩矩形上绘制替换文本（对比色 + 居中）。
@@ -405,10 +415,10 @@ class SinglePageCanvas(QLabel):
             current_pos = QPointF(event.position())
             if getattr(self, "vertical_select_mode", False):
                 # 纵向：x 撑满 pixmap 宽度（屏幕坐标），y 跟随鼠标
-                pw = self.pixmap().deviceIndependentSize().width() if self.pixmap() else self.width()
-                y0 = min(self.start_point.y(), current_pos.y())
-                y1 = max(self.start_point.y(), current_pos.y())
-                self.current_rect = QRectF(0, y0, float(pw), y1 - y0)
+                size = self._page_surface.deviceIndependentSize()
+                start, end = sorted((self.start_point.y(), current_pos.y()))
+                low, high = max(0., start), min(size.height(), end)
+                self.current_rect = QRectF(0, low, size.width(), max(0., high - low))
             else:
                 self.current_rect = QRectF(self.start_point, current_pos).normalized()
             self.update()
@@ -429,6 +439,7 @@ class SinglePageCanvas(QLabel):
                     if _zs and abs(_zs) > 1e-9:
                         y_min = min(self.current_rect.top(), self.current_rect.bottom()) / _zs
                         y_max = max(self.current_rect.top(), self.current_rect.bottom()) / _zs
+                        self.update()
                         self.vertical_region_selected.emit(self.page_index, y_min, y_max)
                 self.current_rect = QRectF()
                 self.update()

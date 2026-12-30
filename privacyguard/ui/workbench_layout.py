@@ -249,21 +249,22 @@ def apply_density(window, density_mode):
         "button_padding_v": 8 if scale >= 1.5 else 7,
         "button_padding_h": 15 if scale >= 1.5 else 14,
         "icon_font_size": 16 if scale >= 1.25 else 14,
-        "icon_padding_v": 5 if scale >= 1.25 else 4,
-        "icon_padding_h": 10 if scale >= 1.25 else 8,
-        "icon_min": 34 if scale >= 1.5 else (32 if scale >= 1.25 else 28),
+        # 图标按钮固定外框，QSS 的最小宽高不含边框和内边距。
+        "icon_padding_v": 3,
+        "icon_padding_h": 3,
+        "icon_min": 24,
     }
     if density_mode == "narrow":
         window._button_density_metrics["button_padding_h"] = max(12, window._button_density_metrics["button_padding_h"] - 2)
     elif density_mode == "compact":
         window._button_density_metrics["button_padding_h"] = max(13, window._button_density_metrics["button_padding_h"] - 1)
 
+    window._refresh_button_density_styles()
     _toolbar(window, m)
     _workspace(window, m)
     _controls(window, m)
     _typography(window, m)
     window._refresh_batch_result_filter_buttons()
-    window._refresh_button_density_styles()
 
 
 def _toolbar(window, m):
@@ -639,7 +640,6 @@ def _workspace(window, m):
 
 def _controls(window, m):
     density_mode = m.density_mode
-    theme = Theme.LIGHT
     icon_button_size = m.button_height
     for icon_btn in [
         getattr(window, "btn_encrypt", None),  # cp72: 加密锁图标按钮与导航图标同尺寸
@@ -651,8 +651,7 @@ def _controls(window, m):
         getattr(window, "btn_reset", None),     # v40.1.4（用户反馈）：全图标按钮统一方形
         getattr(window, "btn_fit", None),
         getattr(window, "btn_fit_utility", None),
-        getattr(window, "btn_extract", None),  # v40.1.5（用户反馈）：提取/截去与其他图标统一
-        getattr(window, "btn_crop", None),
+        getattr(window, "btn_settings", None),
     ]:
         if icon_btn:
             icon_btn.setFixedSize(icon_button_size, icon_button_size)
@@ -668,15 +667,10 @@ def _controls(window, m):
             # v40.1.4（用户反馈）：与标准图标按钮同比例（-14），全工具栏字形统一
             toggle_btn.setIconSize(QSize(max(14, icon_button_size - 14), max(14, icon_button_size - 14)))
 
-    # v40.1.4（用户反馈）：设置齿轮按钮与相邻文字按钮上下严格平齐（同
-    # m.button_height），左右向内收窄（宽=高-6），齿轮图标缩一档不显大
-    _btn_st = getattr(window, "btn_settings", None)
-    if _btn_st is not None:
-        _st_h = m.button_height
-        # v40.1.4（用户反馈）：齿轮做小——宽度收窄（-10）+ 图标缩档，高与其他平齐
-        _btn_st.setFixedSize(max(22, _st_h - 10), _st_h)
-        _btn_st.setIconSize(QSize(max(12, _st_h - 18), max(12, _st_h - 18)))
-
+    # v40.1.4（用户反馈）：设置图标缩一档，点击区域和其他图标保持同高。
+    if getattr(window, "btn_settings", None) is not None:
+        side = max(12, m.button_height - 18)
+        window.btn_settings.setIconSize(QSize(side, side))
 
     control_height = m.button_height
     group_height = control_height + (7 if m.is_pdf_like_mode else 4)
@@ -710,31 +704,13 @@ def _controls(window, m):
         getattr(window, "toolbar_primary_group", None),
         getattr(window, "toolbar_word_group", None),
         getattr(window, "toolbar_pdf_group", None),
+        getattr(window, "toolbar_edit_group", None),
         getattr(window, "toolbar_utility_group", None),
     ]:
         if group:
             group.setMinimumHeight(group_height)
             group.setMaximumHeight(group_height)
 
-    for label in [getattr(window, "lbl_zoom", None), getattr(window, "lbl_page", None)]:
-        if label:
-            label.setMinimumHeight(control_height)
-            label.setMaximumHeight(control_height)
-            label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            label.setStyleSheet(
-                f"""
-                QLabel#toolbarMeta {{
-                    color: {theme["text"]};
-                    background-color: {theme["hover"]};
-                    border: 1px solid {theme["border"]};
-                    border-radius: 9px;
-                    padding: 4px 10px;
-                    font-size: {m.meta_font_size}px;
-                    font-weight: 700;
-                    min-width: 54px;
-                }}
-                """
-            )
     if hasattr(window, "lbl_batch_result_meta"):
         window.lbl_batch_result_meta.setMinimumHeight(max(28, control_height - 4))
         window.lbl_batch_result_meta.setMaximumHeight(max(28, control_height - 4))
@@ -797,7 +773,7 @@ def _typography(window, m):
         window.lbl_workbench_focus.setStyleSheet(
             f"""
             QLabel#workbenchFocus {{
-                background-color: #E9F1FB;
+                background-color: {theme["hover"]};
                 color: {theme["primary"]};
                 border: 1px solid {theme["border"]};
                 border-radius: 14px;
@@ -811,7 +787,7 @@ def _typography(window, m):
         label.setStyleSheet(
             f"""
             QLabel#workbenchHintTag {{
-                background-color: #FBFCFE;
+                background-color: {theme["info_bar"]};
                 color: {theme["text"]};
                 border: 1px solid {theme["border"]};
                 border-radius: 10px;
@@ -863,10 +839,10 @@ def _typography(window, m):
         window.batch_summary_browser.setStyleSheet(
             f"""
             QTextBrowser#batchSummaryBrowser {{
-                background-color: #FCFDFF;
+                background-color: {theme["info_bar"]};
                 color: {theme["text"]};
-                border: 1px solid #E4EBF3;
-                border-radius: 15px;
+                border: 1px solid {theme["border"]};
+                border-radius: 10px;
                 padding: 12px;
                 font-size: {m.subtitle_font_size}px;
                 line-height: 1.7;
@@ -879,21 +855,21 @@ def _typography(window, m):
             QTableWidget#batchResultTable {{
                 background-color: {theme["surface"]};
                 color: {theme["text"]};
-                border: 1px solid #E4EBF3;
-                border-radius: 15px;
+                border: 1px solid {theme["border"]};
+                border-radius: 10px;
                 gridline-color: transparent;
                 padding: 6px;
                 font-size: {m.subtitle_font_size}px;
             }}
             QTableWidget#batchResultTable::item {{
                 padding: 8px 10px;
-                border-bottom: 1px solid #E9EEF5;
+                border-bottom: 1px solid {theme["border"]};
             }}
             QTableWidget#batchResultTable QHeaderView::section {{
-                background-color: #F7FAFD;
+                background-color: {theme["info_bar"]};
                 color: {theme["text_secondary"]};
                 border: none;
-                border-bottom: 1px solid #E4EBF3;
+                border-bottom: 1px solid {theme["border"]};
                 padding: 8px 10px;
                 font-size: {max(11, m.subtitle_font_size - 1)}px;
                 font-weight: 700;

@@ -37,15 +37,12 @@ class WrapReviewDialog(QDialog):
         self.setStyleSheet(self.styleSheet() + """
             QDialog, QScrollArea, QWidget#wrapBody { background: white; }
             QLabel { font-size: 14px; color: #465973; background: transparent; }
-            QLabel#wrapTitle { font-size: 21px; font-weight: 700; color: #102944; }
-            QLabel#wrapSection { font-size: 13px; font-weight: 600; color: #1768bf; }
+            QLabel#wrapTitle { font-size: 21px; font-weight: 700; color: #142c50; }
+            QLabel#wrapSection { font-size: 13px; font-weight: 600; color: #205bd8; }
             QLabel#wrapNotice, QLabel#wrapRemaining { color: #864508; }
             QFrame#wrapCard { background: #f4f7fb; border: 1px solid #d7e2ee; border-radius: 10px; }
             QLabel#wrapCaption { font-size: 13px; color: #243b56; font-weight: 600; }
-            QPushButton { font-size: 14px; padding: 9px 14px; color: #203451; border: 1px solid #c9d6e4; }
-            QPushButton:hover, QPushButton:focus { border-color: #237ad1; }
-            QPushButton#wrapConfirm { font-weight: 600; color: white; background: #1169c3; border-color: #1169c3; }
-            QPushButton#wrapConfirm:hover { background: #1557a4; }
+            QPushButton { font-size: 14px; padding: 8px 14px; }
         """)
         area = (parent or self).screen().availableGeometry()
         width = min(556, area.width() - 36)
@@ -107,6 +104,7 @@ class WrapReviewDialog(QDialog):
         buttons.addWidget(individual)
         buttons.addStretch()
         confirm = QPushButton("遮住这 1 处" if count == 1 else "同时遮住这 2 处")
+        confirm.setProperty("pgRole", "primary")
         confirm.setObjectName("wrapConfirm")
         confirm.setAutoDefault(False)
         confirm.clicked.connect(self.accept)

@@ -31,7 +31,8 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
         from privacyguard.ui.office_style import apply_office_style
         apply_office_style(self)
         self.setWindowTitle(title)
-        self.resize(780, 520)
+        from privacyguard.ui.office_style import fit_dialog
+        fit_dialog(self, 780, 520)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         self.rules = normalize_word_replace_rules(rules or [], default_replacement_text)
@@ -65,6 +66,7 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
         row_btn_layout = QHBoxLayout()
         btn_add = QPushButton("新增规则")
         btn_del = QPushButton("删除规则")
+        btn_del.setProperty("pgRole", "danger")
         btn_up = QPushButton("上移")
         btn_down = QPushButton("下移")
         btn_import = QPushButton("导入JSON")
@@ -89,6 +91,7 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
         footer.addStretch()
         btn_cancel = QPushButton("取消")
         btn_apply = QPushButton(apply_text)
+        btn_apply.setProperty("pgRole", "primary")
         footer.addWidget(btn_cancel)
         footer.addWidget(btn_apply)
         main_layout.addLayout(footer)

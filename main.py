@@ -46,7 +46,7 @@ from privacyguard.utils.worker_lifecycle import connect_current_worker, defer_cl
 from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的默认值来源
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
 from privacyguard.ui.mixins.pdf_history_mixin import PdfHistoryMixin
-from privacyguard.ui import workbench_layout, workbench_styles
+from privacyguard.ui import toolbar_actions, workbench_layout, workbench_styles
 from privacyguard.ui.panels.home_page import HomePage
 from privacyguard.utils.toolbar_geometry import fit_window_minimum, make_room_for_growth, reserved_dock_width
 from privacyguard.ui import watermark_ocr, watermark_review, wrap_review
@@ -1565,6 +1565,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_workbench_feedback = self.create_btn("使用/反馈", self.show_feedback, style="secondary")
         self.btn_workbench_feedback.hide()
 
+        from privacyguard.ui.panels.document_bar import brand_mark, document_bar
+        context_top_layout.addWidget(brand_mark())
+        self.lbl_workbench_subtitle.setTextFormat(Qt.TextFormat.PlainText)
         context_top_layout.addLayout(workbench_text, stretch=1)
         context_top_layout.addWidget(self.btn_workbench_feedback, alignment=Qt.AlignmentFlag.AlignVCenter)
         context_top_layout.addWidget(self.lbl_workbench_focus, alignment=Qt.AlignmentFlag.AlignVCenter)
@@ -1592,6 +1595,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.info_bar = QLabel(self.default_info_bar_text)
         self.info_bar.setObjectName("contextMessage")
         self.info_bar.setWordWrap(True)
+        self.info_bar.setTextFormat(Qt.TextFormat.PlainText)
         self.info_bar.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         context_layout.addWidget(self.info_bar)
 
@@ -1608,7 +1612,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         self.toolbar_primary_group, self.toolbar_primary_layout = self._create_toolbar_group("toolbarGroupStrong")
         tb_layout.addWidget(self.toolbar_primary_group)
-        self.btn_open = self.create_btn("打开", self.open_pdf)
+        self.btn_open = self.create_btn("打开", self.open_pdf, style="secondary")
         self.toolbar_primary_layout.addWidget(self.btn_open)
 
         self.toolbar_word_group, self.toolbar_word_layout = self._create_toolbar_group()
@@ -1620,7 +1624,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.toolbar_word_layout.addWidget(self.btn_settings)
         # v40.1.4（用户反馈）：去水印固定放"高级设置"右侧（原在左上主操作组，
         # v40.0 工具栏变挤后 narrow 模式被收进"更多"菜单，用户找不到）。
-        # 仅 PDF 模式显示；narrow 不再收纳（见 _refresh_toolbar_overflow_menu）。
+        # 仅 PDF 模式显示；宽度不足时与其他低频操作一起收纳。
         self.btn_remove_watermark = self.create_btn(
             "去水印", self.remove_case_file_watermark, style="secondary",
             tooltip="检查全文并去除可分离的卷宗文字水印和水印批注。可撤销，不修改原件。"
@@ -1707,14 +1711,14 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_redo.setEnabled(False)
         self.toolbar_edit_layout.addWidget(self.btn_redo)
         # cp123: 提取/截去按钮（toggle 互斥）
-        self.btn_extract = self.create_btn("", lambda c: self._on_extract_toggle(c), style="toggle",
+        self.btn_extract = self.create_btn("提取", lambda c: self._on_extract_toggle(c), style="toggle",
                                            tooltip="提取：框选纵向区域裁剪到独立结果文档")
         self.btn_extract.setObjectName("toolbarExtractButton")
         self.btn_extract.setIcon(QIcon(resource_path(os.path.join("assets", "icons", "page_extract.svg"))))
         self.btn_extract.setCheckable(True)
         self.btn_extract.setEnabled(False)
         self.toolbar_edit_layout.addWidget(self.btn_extract)
-        self.btn_crop = self.create_btn("", lambda c: self._on_crop_toggle(c), style="toggle",
+        self.btn_crop = self.create_btn("截去", lambda c: self._on_crop_toggle(c), style="toggle",
                                         tooltip="截去：框选纵向区域从当前页挖掉并上下拼接")
         self.btn_crop.setObjectName("toolbarCropButton")
         self.btn_crop.setIcon(QIcon(resource_path(os.path.join("assets", "icons", "page_crop.svg"))))
@@ -1730,74 +1734,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # cp86: 左侧操作组与右侧 utility 之间的伸缩项（吸收左半留白）
         tb_layout.addStretch(1)
 
-        # v40.1.6（用户反馈）：缩放/翻页控制作为嵌入式底部状态栏，
-        # 融入 previewWorkspaceCard 卡片底缘（顶部细分隔线、透明底），
-        # 不再悬浮遮挡文档内容；按钮为工具栏风格（无边框、hover 淡蓝）。
-        # 回滚备份：backups/main.py.pre_bottombar_20260818_201449
-        self.doc_bottom_bar = QWidget()
-        self.doc_bottom_bar.setObjectName("docBottomBar")
-        self.doc_bottom_bar.setFixedHeight(21)  # v40.1.5：按钮 20 + 顶线 1，三压
-        _bb = QHBoxLayout(self.doc_bottom_bar)
-        _bb.setContentsMargins(16, 0, 16, 0)
-        _bb.setSpacing(2)
-        _mini_qss = """
-            QPushButton {
-                background: transparent; color: #4A5568;
-                border: none; border-radius: 4px;
-                padding: 0px; min-width: 0px; min-height: 0px;
-                font-size: 13px; font-weight: 600;
-            }
-            QPushButton:hover { background-color: rgba(37, 99, 235, 0.08); color: #2563EB; }
-            QPushButton:pressed { background-color: rgba(37, 99, 235, 0.14); }
-            QPushButton:disabled { color: #B8C0CC; background: transparent; }
-        """
-        def _mk_mini(text, func, tooltip, w=26, h=20):
-            b = QPushButton(text)
-            b.clicked.connect(func)
-            b.setFixedSize(w, h)
-            b.setToolTip(tooltip)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setStyleSheet(_mini_qss)
-            return b
-        self.lbl_zoom = QLabel("100%")
-        # v40.1.5（用户反馈）：标签与按钮同高（24）强制同一中线，字号对齐按钮观感
-        self.lbl_zoom.setFixedHeight(20)
-        self.lbl_zoom.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter)
-        # v40.1.5（用户反馈）：数字上移 4px 与按钮字形基线对齐
-        self.lbl_zoom.setContentsMargins(0, -6, 0, 6)
-        self.lbl_zoom.setStyleSheet("font-size: 11px; color: #66707E; background: transparent; min-width: 40px;")
-        self.btn_zoom_out = _mk_mini("−", self.zoom_out, "缩小预览")
-        self.btn_zoom_in = _mk_mini("+", self.zoom_in, "放大预览")
-        self.btn_go_first = _mk_mini("⏮", self.go_first, "跳到第一页", w=28)
-        self.btn_prev_page = _mk_mini("‹", lambda: self.change_page(-1), "上一页", w=28)
-        self.lbl_page = QLabel("0 / 0")
-        self.lbl_page.setFixedHeight(20)
-        self.lbl_page.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter)
-        self.lbl_page.setContentsMargins(0, -6, 0, 6)
-        self.lbl_page.setStyleSheet("font-size: 11px; color: #66707E; background: transparent; min-width: 52px;")
-        self.btn_next_page = _mk_mini("›", lambda: self.change_page(1 if not self.dual_view else 2), "下一页", w=28)
-        self.btn_go_last = _mk_mini("⏭", self.go_last, "跳到最后一页", w=28)
-        # 居中控制组：缩放 − 分隔线 − 翻页，整体作为嵌入状态栏的视觉中心
-        _bb.addStretch(1)
-        _bb.addWidget(self.btn_zoom_out)
-        _bb.addWidget(self.lbl_zoom)
-        _bb.addWidget(self.btn_zoom_in)
-        _sep = QFrame()
-        _sep.setFrameShape(QFrame.Shape.VLine)
-        _sep.setStyleSheet("color: #DDE3EB; background: #DDE3EB; max-width: 1px; max-height: 14px;")
-        _bb.addSpacing(10)
-        _bb.addWidget(_sep)
-        _bb.addSpacing(10)
-        _bb.addWidget(self.btn_go_first)
-        _bb.addWidget(self.btn_prev_page)
-        _bb.addWidget(self.lbl_page)
-        _bb.addWidget(self.btn_next_page)
-        _bb.addWidget(self.btn_go_last)
-        _bb.addStretch(1)
-        # v40.1.5：迁至 content_row 同层持久条（浅底 + 顶线），页面视图下不再被连坐隐藏
-        self.doc_bottom_bar.setStyleSheet(
-            "#docBottomBar { background-color: #F7F9FC; border-top: 1px solid #E2E7EF; }")
-        self.doc_bottom_bar.hide()
+        # v40.1.6 原翻页和缩放均由独立底栏承接，不随顶部工具按钮一起缩放。
+        self.doc_bottom_bar = document_bar(self)
 
         # cp86: 中部与右侧 utility（搜索/加密/智能脱敏/导出）之间的伸缩项：
         # 吸收右半留白，使 utility 组始终贴右且不会被先裁切（左侧组优先让位）
@@ -1855,6 +1793,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         main.setObjectName("appRoot")
         self.setCentralWidget(main)
         layout = QVBoxLayout(main)
+        layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.workbench_panel)
         layout.addWidget(toolbar)
@@ -1872,7 +1811,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         bar.actionTriggered.connect(self._clear_previous_page_end)
         bar.sliderPressed.connect(self._clear_previous_page_end)
         self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         # cp77: scroll 样式必须带 QScrollArea 选择器——无选择器样式会传播到所有
@@ -2428,6 +2367,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.bookmark_panel = self._build_bookmark_panel()
         content_row.addWidget(self.bookmark_panel, 0)
         content_row.addWidget(self.scroll, 1)
+        from privacyguard.ui.panels.crop_preview import CropPreview
+        self.crop_preview = CropPreview(self.canvas_left, self.scroll)
+        content_row.addWidget(self.crop_preview)
 
         # cp67: 页面视图容器（左侧页面操作工具栏 + 多页网格滚动区），与 self.scroll 互斥显示
         self.page_view_container = self._build_page_view_container()
@@ -2485,7 +2427,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         """刷新更多按钮样式，保持响应式和隐藏菜单箭头逻辑一致。"""
         if not hasattr(self, "btn_more"):
             return
-        self.btn_more.setStyleSheet(
+        style = (
             self._get_button_style("secondary") +
             """
             QPushButton#toolbarMoreButton {
@@ -2498,18 +2440,18 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             }
             """
         )
+        if self.btn_more.styleSheet() != style:
+            self.btn_more.setStyleSheet(style)
 
     def _apply_native_toolbar_icons(self):
-        """为导航按钮应用 Qt 原生图标，提升 Windows 下的一致性。"""
-        if not hasattr(self, "btn_go_first"):
+        """v40.1.5 底部四个导航按钮保留原图标；适应页面避免依赖字体冷僻字形。"""
+        button = getattr(self, "btn_fit_utility", None)
+        if button is None or not button.icon().isNull():
             return
-
-        style = self.style()
-        icon_map = [
-            # v40.1.5：导航四按钮已迁底部迷你条（自带字符图标），不再套原生图标
-        ]
-        for button, standard_icon in icon_map:
-            button.setIcon(style.standardIcon(standard_icon))
+        button.setAccessibleName("适应页面")
+        icon = QIcon(resource_path(os.path.join("assets", "icons", "fit_page.svg")))
+        if not icon.isNull() and not icon.pixmap(18, 18).isNull():
+            button.setIcon(icon)
             button.setText("")
 
     def _set_status_badge_style(self, label, fg, bg):
@@ -2598,7 +2540,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 continue
             if button is getattr(self, "btn_more", None):
                 continue
-            button.setStyleSheet(self._get_button_style(style_type))
+            style = self._get_button_style(style_type)
+            if button.styleSheet() != style:
+                button.setStyleSheet(style)
 
         self._refresh_toolbar_more_button_style()
         self._apply_native_toolbar_icons()
@@ -2612,6 +2556,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             layout = group.layout()
             buttons = (layout.itemAt(i).widget() for i in range(layout.count()))
             group.setVisible(any(button and not button.isHidden() for button in buttons))
+            if not group.isHidden():
+                layout.invalidate()
+                layout.activate()
+        self.toolbar_layout.invalidate()
+        self.toolbar_layout.activate()
 
     def _set_toolbar_widget_width(self, widget, min_width=0, extra=28):
         """根据当前文案为工具栏控件设置稳定宽度，避免文字被硬挤压。"""
@@ -2654,49 +2603,29 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         self.toolbar_more_menu.clear()
         self._toolbar_overflow_proxies = []
-        has_item = False
-
-        if is_word and not self.btn_compare_toggle.isVisible():
+        if is_word and self.btn_compare_toggle.isHidden():
             compare_text = "打开对比预览"
             if self.word_doc and self._has_word_replacement_candidates():
                 compare_text = "显示对比预览" if self.word_compare_user_hidden else "隐藏对比预览"
             compare_action = self.toolbar_more_menu.addAction(compare_text, self.toggle_word_compare_preview)
             compare_action.setEnabled(bool(self.word_doc) and self._has_word_replacement_candidates())
-            has_item = True
 
         if is_word and density_mode == "narrow":
             self._highlight_filter_menu.setTitle("高亮筛选")
             self.toolbar_more_menu.addMenu(self._highlight_filter_menu)
 
-        self.rb_color.setVisible(is_pdf)
-        self.btn_remove_watermark.setVisible(is_pdf)
         if not is_pdf:
+            self.rb_color.hide()
+            self.btn_remove_watermark.hide()
+            self.btn_reset.hide()
             self.color_palette_widget.hide()
-        if is_pdf:
-            commands = (
-                (self.btn_settings, "高级设置", 570),
-                (self.btn_remove_watermark, "去水印", 1120),
-                (self.rb_color, "取色遮罩", 570),
-                (self.cb_page_view, "页面总览", 1120),
-                (self.btn_undo, "撤销", 570),
-                (self.btn_redo, "恢复", 1120),
-                (self.btn_reset, "重置文档", 1120),
-                (self.btn_extract, "提取区域", 1120),
-                (self.btn_crop, "截去区域", 1120),
-                (self.btn_fit_utility, "适应页面", 1120),
-                (self.btn_search, "全文搜索", 830),
-                (self.btn_review, "复核结果", 830),
-                (self.btn_bookmark, "书签", 1120),
-                (self.btn_encrypt, "导出加密", 1120),
-            )
-            for button, title, threshold in commands:
-                folded = width_budget is not None and width_budget < threshold
-                button.setVisible(not folded)
-                if folded:
-                    action = self.toolbar_more_menu.addAction(title, button.click)
-                    self._toolbar_overflow_proxies.append((action, button))
 
-        self.btn_more.setVisible(has_item or not self.toolbar_more_menu.isEmpty())
+        if is_pdf or (is_word and density_mode == "narrow"):
+            toolbar_actions.fit_actions(self, width_budget, pdf=is_pdf)
+        elif is_word:
+            for button in (self.btn_open, self.btn_search, self.btn_review, self.btn_scan, self.btn_save):
+                button.show()
+        self.btn_more.setVisible(not self.toolbar_more_menu.isEmpty())
 
     def _show_toolbar_more_menu(self):
         """在按钮下方手动弹出更多菜单，避免系统菜单箭头把按钮布局挤坏。"""
@@ -2736,6 +2665,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # Qt 返回的是逻辑像素宽度，这里不再额外按屏幕缩放除一次，
         # 否则 Retina / Windows 高缩放下会被过早判成窄布局。
         effective_width = width
+        self._toolbar_measured_width = width
         scale = self._get_display_scale_factor()
         density_height = self.height() if scale > 1.0 else 0
         mode = self.current_ui_mode
@@ -2764,7 +2694,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         )
 
         self.btn_open.setText(label_config["open_text"])
-        self.btn_scan.setText(label_config["scan_text"])
+        scan_text = label_config["scan_text"]
+        if effective_width >= 900:
+            scan_text = {"重脱": "重新脱敏", "重替": "重新替换"}.get(scan_text, scan_text)
+        self.btn_scan.setText(scan_text)
         self.btn_open.setToolTip(label_config["open_tooltip"])
         self.btn_scan.setToolTip(label_config["scan_tooltip"])
 
@@ -2783,7 +2716,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_settings.setText("")
         self.btn_feedback.setText("使用/反馈")
         self.btn_workbench_feedback.setText("使用/反馈")
-        self.btn_save.setText(label_config["save_text"])
+        extracting = is_pdf and getattr(self, "_extract_active", False)
+        self.btn_save.setText("导出主文档" if extracting else label_config["save_text"])
         self.btn_more.setText("更多")
         self.rb_black.setToolTip("使用黑色遮罩涂抹")
         self.rb_white.setToolTip("使用白色遮罩涂抹")
@@ -2794,93 +2728,29 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_settings.setToolTip("高级设置：脱敏规则 / 关键词 / 功能开关")
         self.btn_feedback.setToolTip("查看使用说明或提交反馈")
         self.btn_workbench_feedback.setToolTip("查看使用说明或提交反馈")
-        self.btn_save.setToolTip(label_config["save_tooltip"])
+        self.btn_save.setToolTip("导出主文档。要保存提取结果，请点右侧浮动栏的导出。" if extracting else label_config["save_tooltip"])
         self.btn_more.setToolTip("显示收纳的操作")
 
-        self.btn_settings.setVisible(not is_idle)
-        self.btn_feedback.setVisible((not is_idle) and not (is_pdf or is_image_merge))
+        if not is_pdf and not (is_word and density_mode == "narrow"):
+            self.btn_settings.setVisible(not is_idle)
+        if not (is_word and density_mode == "narrow"):
+            self.btn_feedback.setVisible((not is_idle) and not (is_pdf or is_image_merge))
         self.btn_workbench_feedback.setVisible(is_pdf or is_image_merge)
-        self.btn_fit.setVisible(False)
-        self.btn_fit_utility.setVisible(is_pdf)
+        self.btn_fit.hide()
+        if not is_pdf:
+            self.btn_fit_utility.hide()
         self.btn_compare_toggle.setVisible(is_word and density_mode != "narrow")
         self.btn_highlight_filter.setVisible(is_word and density_mode != "narrow")
 
-
         from privacyguard.utils.toolbar_geometry import toolbar_width_budget
-        budget = toolbar_width_budget(self, effective_width) if is_pdf else None
+        toolbar_actions.size_actions(self, density_mode, scale)
+        self._sync_extract_crop_size()
+        budget = toolbar_width_budget(self, effective_width) if is_pdf or is_word else None
         self._refresh_toolbar_overflow_menu(is_pdf, is_word, density_mode, budget)
-
-        if density_mode == "wide":
-            text_button_floor = 82
-            utility_button_floor = 98
-            compare_button_floor = 104
-            more_button_floor = 76
-        elif density_mode == "compact":
-            text_button_floor = 74
-            utility_button_floor = 90
-            compare_button_floor = 94
-            more_button_floor = 70
-        else:
-            text_button_floor = 68
-            utility_button_floor = 82
-            compare_button_floor = 84
-            more_button_floor = 64
-
-        if scale >= 1.5:
-            text_button_floor += 8
-            utility_button_floor += 10
-            compare_button_floor += 10
-            more_button_floor += 8
-        elif scale >= 1.25:
-            text_button_floor += 4
-            utility_button_floor += 6
-            compare_button_floor += 6
-            more_button_floor += 4
-
-        # v40.1.4（用户反馈）：btn_settings 已改纯图标按钮，移出文字按钮宽度下限
-        # 循环——此前 utility_button_floor(~98px)+extra 把它撑成大空盒盖过紧凑尺寸
-        for button in [self.btn_open, self.btn_scan, self.btn_compare_toggle,
-                       self.btn_feedback, self.btn_more, self.btn_save]:
-            if button.isVisible():
-                if button is self.btn_feedback:
-                    min_width = utility_button_floor
-                    extra = 40
-                elif button is self.btn_compare_toggle:
-                    min_width = compare_button_floor
-                    extra = 34
-                elif button is self.btn_more:
-                    min_width = more_button_floor
-                    extra = 34
-                else:
-                    min_width = text_button_floor
-                    extra = 30
-                self._set_toolbar_widget_width(button, min_width=min_width, extra=extra)
-
-        # cp61: 适应页面为纯图标按钮，固定紧凑宽度（不进文字按钮宽度地板循环）
-        if self.btn_fit_utility.isVisible():
-            self.btn_fit_utility.setFixedWidth(38)
-
-        for toggle in [self.rb_black, self.rb_white, self.rb_color, self.cb_page_view]:
-            if toggle.isVisible():
-                self._set_toolbar_widget_width(toggle, min_width=52, extra=28)
-
-        # v40.1.5：lbl_zoom/lbl_page 已迁底部迷你条（自定宽），工具栏宽度逻辑不再涉及
-
-
-        # cp86: 智能脱敏/导出设稳定固定宽（随当前文案），防布局挤压重叠且
-        # 使 sizeHint 测量准确参与溢出判定
-        for action_btn in [getattr(self, "btn_scan", None), getattr(self, "btn_save", None)]:
-            if action_btn is not None and action_btn.isVisible():
-                self._set_toolbar_widget_width(action_btn, min_width=64, extra=36)
-
         self._refresh_toolbar_group_visibility()
         self._enforce_toolbar_min_width()
-        # v40.1.5：尺寸定稿后同步提取/截去（此刻撤销按钮已是最终 46×38）
-        self._sync_extract_crop_size()
-        # cp86: 延帧复测一次——setText/固定宽后同帧 sizeHint 可能未及重算，
-        # 布局激活后再校验溢出/最小宽（enforce 幂等，重复调用无副作用）
+        # cp86 延帧复测一次，Qt 可能还未更新 sizeHint。
         QTimer.singleShot(0, self._enforce_toolbar_min_width)
-        QTimer.singleShot(0, self._sync_extract_crop_size)
 
     def _enforce_toolbar_min_width(self):
         """cp73: 根据工具栏内容实际宽度动态设定窗口最小宽度。
@@ -2900,7 +2770,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             if layout is None:
                 return
 
-            # 屏幕可用宽度
+            # 复核栏拖动时只有中央区在变。窗口已按同一宽度排版过时，不重复刷新。
+            measured = getattr(self, "_toolbar_measured_width", None)
+            if measured and measured != self.toolbar.width() and self.current_ui_mode in {"pdf", "word"}:
+                self._refresh_toolbar_responsiveness()
+                return
             dock_width = reserved_dock_width(self)
             avail = 0
             try:
@@ -2916,7 +2790,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 ms = layout.minimumSize().width()
                 return max(sh, ms) + 28
 
-            needed = _content_needed()
+            pdf_mode = getattr(self, "current_ui_mode", None) == "pdf"
+            needed = getattr(self, "_region_toolbar_floor", 0) if pdf_mode else 0
+            needed = needed or _content_needed()
             if needed <= 28:
                 return
 
@@ -2936,7 +2812,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 self._refresh_toolbar_responsiveness()
                 return
 
-            base_floor = getattr(self, "_base_min_window_width", 1100)
+            from privacyguard.utils.toolbar_geometry import workbench_width_floor
+            base_floor = workbench_width_floor(self)
             target = max(base_floor, needed + dock_width)
             if avail > 0:
                 target = min(target, avail - 20)
@@ -2983,7 +2860,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         """按当前批量阶段刷新流程卡片样式。"""
         color_map = {
             "pending": (Theme.LIGHT["text_secondary"], "#FBFCFE", Theme.LIGHT["border"]),
-            "active": (Theme.LIGHT["primary"], "#E9F1FB", Theme.LIGHT["primary"]),
+            "active": (Theme.LIGHT["primary"], Theme.LIGHT["hover"], Theme.LIGHT["primary"]),
             "done": (Theme.LIGHT["success"], "#EAF8F1", Theme.LIGHT["success"]),
         }
         fg, bg, border = color_map.get(state, color_map["pending"])
@@ -3134,56 +3011,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             QMessageBox.warning(self, "提示", "无法打开输出目录，请手动前往对应路径查看。")
 
     def _get_batch_filter_button_style(self, active=False):
-        """返回批量结果筛选按钮样式。"""
-        theme = Theme.LIGHT
-        metrics = getattr(self, "_button_density_metrics", {}) or {}
-        font_size = metrics.get("button_font_size", 13) - 1
-        padding_v = max(5, metrics.get("button_padding_v", 7) - 2)
-        padding_h = max(10, metrics.get("button_padding_h", 14) - 2)
-        border_radius = 11
-
-        if active:
-            return f"""
-                QPushButton {{
-                    background-color: #EAF2FC;
-                    color: {theme["primary"]};
-                    border: 1px solid #B9D3F2;
-                    border-radius: {border_radius}px;
-                    padding: {padding_v}px {padding_h}px;
-                    font-size: {font_size}px;
-                    font-weight: 700;
-                }}
-                QPushButton:hover {{
-                    background-color: #E3EEF9;
-                    border-color: #AFCBEC;
-                }}
-                QPushButton:disabled {{
-                    background-color: #F0F4F9;
-                    color: {theme["text_secondary"]};
-                    border-color: {theme["border"]};
-                }}
-            """
-
-        return f"""
-            QPushButton {{
-                background-color: #FCFDFF;
-                color: {theme["text"]};
-                border: 1px solid #E2EAF3;
-                border-radius: {border_radius}px;
-                padding: {padding_v}px {padding_h}px;
-                font-size: {font_size}px;
-                font-weight: 600;
-            }}
-            QPushButton:hover {{
-                background-color: #F6FAFE;
-                border-color: #C7D8EA;
-            }}
-            QPushButton:disabled {{
-                background-color: #F5F7FA;
-                color: {theme["text_secondary"]};
-                border-color: {theme["border"]};
-            }}
-        """
+        from privacyguard.ui.office_style import button_rules
+        return button_rules(role="emphasis" if active else "secondary") + (
+            "QPushButton { font-size: 12px; padding: 5px 11px; }")
 
     def _refresh_batch_result_filter_buttons(self):
         """刷新批量结果筛选按钮样式与可用性。"""
@@ -3341,7 +3171,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         stage_map = {
             "idle": ("批量 Word 工作台", "等待开始", Theme.LIGHT["secondary"], Theme.LIGHT["hover"]),
             "rule_setup": ("批量 Word 文档替换规则模式", "规则确认中", Theme.LIGHT["warning"], "#FFF3E6"),
-            "running": ("批量 Word 替换执行模式", "执行中", Theme.LIGHT["primary"], "#E9F1FB"),
+            "running": ("批量 Word 替换执行模式", "执行中", Theme.LIGHT["primary"], Theme.LIGHT["hover"]),
             "finished": ("批量 Word 替换结果", "已完成", Theme.LIGHT["success"], "#EAF8F1"),
             "stopped": ("批量 Word 替换结果", "已停止", Theme.LIGHT["danger"], "#FDECEC"),
         }
@@ -3467,7 +3297,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.lbl_merge_meta.setText(
                 f"当前共 {total_images} 张图片。合并完成后会自动打开生成的 PDF，继续进入 PDF 脱敏流程。"
             )
-            self._set_status_badge_style(self.lbl_merge_stage_badge, Theme.LIGHT["primary"], "#E9F1FB")
+            self._set_status_badge_style(self.lbl_merge_stage_badge, Theme.LIGHT["primary"], Theme.LIGHT["hover"])
             self.lbl_merge_stage_badge.setText("合并中")
             stage_states = ["done", "active", "pending"]
             if hasattr(self, "lbl_merge_metric_images"):
@@ -3519,6 +3349,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 self.btn_extract.blockSignals(False)
                 return
             self.exit_extract_mode()
+        self._refresh_toolbar_responsiveness()
+        self._refresh_workbench_context()
 
     def _on_crop_toggle(self, checked):
         """cp123: 截去按钮 toggle 处理：进入/退出截去模式（含互斥 + 退出确认）。"""
@@ -3537,6 +3369,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.enter_crop_mode()
         else:
             self.exit_crop_mode()
+        self._refresh_toolbar_responsiveness()
+        self._refresh_workbench_context()
 
     def _extract_has_unsaved(self):
         """cp123: 提取模式是否有未导出的内容（供退出确认判断）。"""
@@ -3551,7 +3385,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         mode = self.current_ui_mode
         focus_text = "第 1 步"
         focus_fg = Theme.LIGHT["primary"]
-        focus_bg = "#E9F1FB"
+        focus_bg = Theme.LIGHT["hover"]
         guidance_items = build_workbench_guidance("idle")
         show_focus_badge = mode != "idle"
         show_workbench_subtitle = mode != "idle"
@@ -3560,21 +3394,22 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             total_pages = len(self.doc)
             current_page = (self.current_page + 1) if self.current_page is not None else 0
             has_results = self._has_pdf_redactions()
-            focus_text = "PDF 脱敏"
-            show_focus_badge = False
-            self.lbl_workbench_title.setText("PDF 脱敏工作台")
+            extracting, cutting = getattr(self, "_extract_active", False), getattr(self, "_crop_active", False)
+            focus_text = "提取模式" if extracting else "截去模式" if cutting else "本地处理"
+            if cutting:
+                focus_fg, focus_bg = Theme.LIGHT["danger"], Theme.LIGHT["danger_soft"]
+            self.lbl_workbench_title.setText("提取与拼接" if extracting else "截去区域" if cutting else "PDF 脱敏工作台")
             self.lbl_workbench_subtitle.setText(
-                f"{os.path.basename(self.file_path or '')} · {current_page} / {total_pages} 页 · 黑 / 白即时切换"
+                f"{os.path.basename(self.file_path or '')} · 第 {current_page} 页 / 共 {total_pages} 页"
             )
             guidance_items = build_workbench_guidance("pdf", has_results=has_results)
         elif mode == "word" and self.word_doc:
             paragraph_count = len(self.word_doc.paragraphs)
             table_count = len(self.word_doc.tables)
             has_results = self._has_word_redactions() or self._count_enabled_word_rules() > 0
-            focus_text = "Word 替换"
-            focus_fg = Theme.LIGHT["success"]
-            focus_bg = "#EAF8F1"
-            show_focus_badge = False
+            focus_text = "本地处理"
+            focus_fg = Theme.LIGHT["primary"]
+            focus_bg = Theme.LIGHT["hover"]
             compare_status = "已开启" if self.word_compare_mode else "已隐藏"
             self.lbl_workbench_title.setText("Word 替换工作台")
             self.lbl_workbench_subtitle.setText(
@@ -3585,7 +3420,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             if self.batch_stage == "running":
                 focus_text = "批量执行中"
                 focus_fg = Theme.LIGHT["primary"]
-                focus_bg = "#E9F1FB"
+                focus_bg = Theme.LIGHT["hover"]
                 summary_text = (
                     f"已选 {self.batch_total_files or len(self.batch_selected_files)} 个文档 · "
                     f"成功 {self.batch_success_count} · 失败 {self.batch_failed_count}"
@@ -3641,10 +3476,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         mode_map = {
             "idle": ("等待导入", Theme.LIGHT["secondary"], Theme.LIGHT["hover"]),
-            "pdf": ("PDF 脱敏模式", Theme.LIGHT["primary"], "#E9F1FB"),
-            "word": ("Word 替换模式", Theme.LIGHT["success"], "#EAF8F1"),
+            "pdf": ("PDF 脱敏模式", Theme.LIGHT["primary"], Theme.LIGHT["hover"]),
+            "word": ("Word 替换模式", Theme.LIGHT["primary"], Theme.LIGHT["hover"]),
             "batch": ("批量 Word 替换", Theme.LIGHT["warning"], "#FFF3E6"),
-            "image_merge": ("图片合并中", Theme.LIGHT["primary"], "#E9F1FB"),
+            "image_merge": ("图片合并中", Theme.LIGHT["primary"], Theme.LIGHT["hover"]),
         }
         text, fg, bg = mode_map.get(
             self.current_ui_mode,
@@ -3754,6 +3589,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self._refresh_info_bar_visibility()
 
     def eventFilter(self, obj, event):
+        # 调整复核侧栏可能只改变工具栏的可用宽度，不触发主窗口 resizeEvent。
+        if (event.type() == QEvent.Type.Resize and obj is getattr(self, "toolbar", None)
+                and self.current_ui_mode in {"pdf", "word"} and event.size().width() != event.oldSize().width()):
+            QTimer.singleShot(0, self._enforce_toolbar_min_width)
         if obj is self and event.type() == QEvent.Type.DevicePixelRatioChange:
             self._queue_density_refresh()
         if event.type() == QEvent.Type.NativeGesture and self._handle_pdf_native_gesture(obj, event):
@@ -3764,19 +3603,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         return super().eventFilter(obj, event)
 
     def _sync_extract_crop_size(self):
-        """v40.1.5（用户反馈）：提取/截去与撤销/重做逐像素同规格。
-
-        参考尺寸（如 46×38）来自撤销按钮在全部尺寸逻辑（含 QSS 最小宽、
-        enforce 复测）之后的实测值——须在密度函数末尾及延帧复测后调用。
-        """
-        ref = getattr(self, "btn_undo", None)
-        if ref is None or ref.width() <= 0:
-            return
-        for name in ("btn_extract", "btn_crop"):
-            b = getattr(self, name, None)
-            if b is not None:
-                b.setMinimumSize(ref.width(), ref.height())
-                b.setMaximumSize(ref.width(), ref.height())
+        """v40.1.5 提取与截去保持同高，宽度按图标和文字计算。"""
+        toolbar_actions.sync_region_buttons(self)
 
     def _sync_ui_mode(self):
         """根据当前运行状态推导界面模式。"""
@@ -3937,9 +3765,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             return
         self.zoom_level = new_zoom
         self.render_view()
-        # cp131: 提取模式下缩放后同步刷新右侧结果预览（用新的 zoom_level 重渲染）
-        if getattr(self, "_extract_active", False) and hasattr(self, "_refresh_extract_preview"):
-            self._refresh_extract_preview()
 
     def toggle_dual_view(self, checked):
         """
@@ -4275,32 +4100,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             Qt.WindowType.WindowCloseButtonHint
         )
 
-        # 应用浅色主题样式
-        from theme import Theme
-        theme = Theme.LIGHT
-        msg.setStyleSheet(f"""
-            QMessageBox {{
-                background-color: {theme["background"]};
-            }}
-            QMessageBox QLabel {{
-                color: {theme["text"]};
-                background-color: transparent;
-            }}
-            QPushButton {{
-                background-color: {theme["primary"]};
-                color: white;
-                border: none;
-                border-radius: 6px;
-                padding: 8px 16px;
-                font-weight: 600;
-                min-width: 80px;
-            }}
-            QPushButton:hover {{
-                background-color: {theme["primary"]};
-                opacity: 0.9;
-            }}
-        """)
-
+        from privacyguard.ui.office_style import shell_rules
+        msg.setStyleSheet(shell_rules())
         return msg
 
     def _on_replacement_changed(self, text):
@@ -4933,41 +4734,15 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.search_results_list.itemClicked.connect(self._on_search_result_clicked)
         v.addWidget(self.search_results_list, 1)
 
-        from theme import Theme as _T
-        theme = _T.LIGHT
-        panel.setStyleSheet(f"""
-            QFrame#searchPanel {{
-                background-color: #FFFFFF;
-                border-left: 1px solid {theme["border"]};
-            }}
-            QLineEdit {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px;
-            }}
-            QPushButton#searchGoButton {{
-                background-color: {theme["hover"]}; border: 1px solid {theme["border"]};
-                border-radius: 6px; outline: none;
-            }}
-            QPushButton#searchGoButton:hover {{ background-color: {theme["pressed"]}; }}
-            QLabel#searchStatusLabel {{
-                color: {theme["text_secondary"]}; font-size: 11px; background: transparent;
-            }}
-            QPushButton#searchCancelButton {{
-                background-color: #F2F2F7; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 5px;
-                padding: 0; font-size: 11px; outline: none;
-            }}
-            QListWidget#searchResultsList {{
-                background-color: #FFFFFF; border: 1px solid {theme["border"]};
-                border-radius: 8px; outline: none;
-            }}
-            QListWidget#searchResultsList::item {{
-                border-bottom: 1px solid #EEF1F5; padding: 2px;
-            }}
+        from privacyguard.ui.office_style import office_rules
+        theme = Theme.LIGHT
+        self.btn_search_go.setProperty("pgRole", "emphasis")
+        panel.setStyleSheet(office_rules() + f"""
+            QFrame#searchPanel {{ background-color: white; border-left: 1px solid {theme["border"]}; }}
+            QPushButton#searchGoButton, QPushButton#searchCancelButton {{ padding: 0; }}
+            QLabel#searchStatusLabel {{ color: {theme["text_secondary"]}; font-size: 12px; }}
+            QListWidget#searchResultsList::item {{ border-bottom: 1px solid {theme["border"]}; padding: 2px; }}
             QListWidget#searchResultsList::item:hover {{ background-color: {theme["hover"]}; }}
-            QListWidget#searchResultsList::item:selected {{
-                background-color: {theme["pressed"]}; color: {theme["text"]};
-            }}
         """)
         return panel
 
@@ -5083,10 +4858,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         )
         snippet.setTextFormat(Qt.TextFormat.RichText)
         snippet.setWordWrap(True)
-        snippet.setStyleSheet("color: #18212F; font-size: 12px; background: transparent;")
+        snippet.setStyleSheet(f"color: {Theme.LIGHT['text']}; font-size: 12px; background: transparent;")
         wl.addWidget(snippet)
         loc = QLabel(loc_text)
-        loc.setStyleSheet("color: #8A94A3; font-size: 10px; background: transparent;")
+        loc.setStyleSheet(f"color: {Theme.LIGHT['text_secondary']}; font-size: 10px; background: transparent;")
         wl.addWidget(loc)
         item.setSizeHint(widget.sizeHint())
         self.search_results_list.addItem(item)
@@ -5224,6 +4999,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             logger.warning("[警告] canvas_left 无效，跳过渲染")
             return
         self._render_single_page(self.canvas_left, self.current_page)
+        # cp131: 适应页面、Ctrl+0 和滚轮缩放共用相同的结果坐标。
+        if getattr(self, "_extract_active", False) and self.canvas_right.zoom_scale != self.zoom_level:
+            self._refresh_extract_preview()
         if self.dual_view:
             if self.current_page + 1 < len(self.doc):
                 if self._is_canvas_valid(self.canvas_right):

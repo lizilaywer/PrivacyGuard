@@ -158,6 +158,24 @@ class TestToolbarStructure(unittest.TestCase):
                     self.assertIs(layout.itemAtPosition(*divmod(i, cols)).widget(), card)
                     self.assertEqual(layout.columnStretch(i), int(i < cols))
 
+    def test_pdf_room_for_pinned_buttons_preserves_other_modes_and_custom_floor(self):
+        from PyQt6.QtCore import QRect
+        from privacyguard.utils.toolbar_geometry import fit_window_minimum
+
+        stub = QWidget()
+        self.addCleanup(stub.deleteLater)
+        stub._base_min_window_height = 600
+        screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 1920, 1080))
+        for mode, configured, expected in (("pdf", 1120, 800), ("word", 1120, 1120),
+                                            ("batch", 1120, 1120), ("pdf", 930, 930),
+                                            ("pdf", 700, 700), ("idle", 1120, 550)):
+            with self.subTest(mode=mode, configured=configured):
+                stub.current_ui_mode = mode
+                stub._base_min_window_width = configured
+                fit_window_minimum(stub, idle=mode == "idle", screen=screen)
+                self.assertEqual(stub.minimumWidth(), expected)
+                self.assertEqual(stub._base_min_window_width, configured)
+
     def test_wide_workspace_resize_preserves_toolbar_and_adjusts_stage(self):
         from privacyguard.ui import workbench_layout
 

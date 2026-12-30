@@ -536,6 +536,189 @@ class PreviewInputTests(unittest.TestCase):
             self.assertEqual(len(w.doc), 5)
             self.assertEqual(w.doc[1].get_text().strip(), "ADDED")
 
+    def test_region_tools_are_pinned_labelled_and_fit_after_dock_changes(self):
+        from PyQt6.QtCore import QRect
+        from PyQt6.QtWidgets import QPushButton
+
+        w = self.window
+        w._base_min_window_width = 1120  # 固定默认值，避免本机自定义最小宽度改变模拟窗口
+        w._enforce_toolbar_min_width()
+        screen = SimpleNamespace(availableGeometry=lambda: QRect(0, 0, 1920, 1080))
+        row = w.toolbar
+        for scale, width, dock in ((1, 1440, False), (1.25, 800, False), (1.5, 800, True),
+                                   (2, 1024, True), (1, 1024, False), (1, 1440, False)):
+            with (self.subTest(scale=scale, width=width, dock=dock),
+                  patch.object(w, "screen", return_value=screen),
+                  patch.object(w, "_get_display_scale_factor", return_value=scale)):
+                w.resize(width, 700)
+                w.review_dock.setVisible(dock)
+                w._refresh_toolbar_responsiveness()
+                for _ in range(4):
+                    self.app.processEvents()
+                self.assertEqual(w.width(), width)
+                proxies = [b for _, b in w._toolbar_overflow_proxies]
+                self.assertEqual(len(set(proxies)), len(proxies))
+                self.assertEqual(bool(proxies), w.btn_more.isVisible())
+                self.assertEqual(w.btn_extract.size(), w.btn_crop.size())
+                for button, title in ((w.btn_extract, "提取"), (w.btn_crop, "截去")):
+                    self.assertTrue(button.isVisible() and button.isEnabled())
+                    self.assertEqual(button.text(), title)
+                    self.assertFalse(button.icon().isNull())
+                    self.assertGreaterEqual(button.width(), button.sizeHint().width())
+                    self.assertNotIn(button, proxies)
+                self.assertLess(w.btn_extract.x(), w.btn_crop.x())
+                for button in (w.btn_open, w.btn_save, w.btn_scan, w.btn_undo, w.btn_redo,
+                               w.btn_reset, w.cb_page_view, w.btn_review, w.btn_remove_watermark,
+                               w.rb_black, w.rb_white, w.rb_color, w.btn_encrypt, w.btn_bookmark,
+                               w.btn_search, w.btn_fit_utility, w.btn_settings):
+                    self.assertNotEqual(button.isVisible(), button in proxies, button.toolTip())
+                bounds = []
+                for button in row.findChildren(QPushButton):
+                    if button.isVisible():
+                        rect = QRect(button.mapTo(row, QPoint()), button.size())
+                        self.assertTrue(row.rect().contains(rect), (button.text(), rect))
+                        self.assertFalse(any(r.intersects(rect) for r in bounds), (button.text(), rect))
+                        bounds.append(rect)
+                if width == 1440:
+                    self.assertFalse(proxies)
+
+    def test_narrow_menu_proxies_and_pinned_controls_share_real_page_modes(self):
+        w = self.window
+        w._base_min_window_width = 1120
+        w._enforce_toolbar_min_width()
+        w.resize(800, 650)
+        w.review_dock.show()
+        for _ in range(4):
+            self.app.processEvents()
+        self.assertTrue(w.btn_more.isVisible())
+        proxies = {button: action for action, button in w._toolbar_overflow_proxies}
+        with patch.object(w.toolbar_more_menu, "popup"):
+            w.btn_more.click()
+        self.assertFalse(proxies[w.btn_redo].isEnabled())
+        self.assertTrue(proxies[w.cb_page_view].isCheckable())
+        proxies[w.cb_page_view].trigger()
+        self.assertTrue(w.page_view_mode)
+        w.btn_extract.click()
+        self.assertTrue(w._extract_active and w.btn_extract.isChecked())
+        self.assertFalse(w.page_view_mode)
+        w.review_dock.hide()
+        for _ in range(4):
+            self.app.processEvents()
+        self.assertTrue(w.btn_extract.isVisible() and w.btn_extract.isChecked())
+        w.btn_crop.click()
+        self.assertFalse(w._extract_active or w.btn_extract.isChecked())
+        self.assertTrue(w._crop_active and w.btn_crop.isChecked())
+        w.btn_crop.click()
+        self.assertFalse(w._crop_active)
+        w._cleanup_before_open()
+        for mode in ("word", "image_merge", "batch", "idle"):
+            w._set_ui_mode(mode)
+            for button in (w.btn_extract, w.btn_crop, w.btn_reset):
+                self.assertFalse(button.isVisible(), (mode, button.objectName()))
+
+
+    def test_crop_preview_live_cancel_apply_undo_and_reset_prompt(self):
+        w = self.window
+        w.resize(1300, 825)
+        w.manual_replace_prompt = True
+        mask = QRectF(20, 145, 90, 19)
+        w.page_data[0]["manual"] = [mask]
+        w._capture_undo_state()
+        w.render_view()
+        w.btn_crop.click()
+        self.addCleanup(w.exit_crop_mode)
+        for _ in range(4):
+            self.app.processEvents()
+        self.set_zoom(1.0)  # 窗口尺寸变化后会自动适应页面，固定点和像素的比例。
+        self.assertTrue(w.crop_preview.isVisible())
+        self.assertTrue(w.canvas_left.cutting)
+        w.cb_page_view.click()
+        self.assertFalse(w.page_view_mode or w.cb_page_view.isChecked())
+        before = self.path.read_bytes()
+        sheet = w.canvas_left
+        for answer in (QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes):
+            start, end = QPoint(60, 120), QPoint(70, 95)
+            QTest.mousePress(sheet, Qt.MouseButton.LeftButton, pos=start)
+            QTest.mouseMove(sheet, end)
+            self.app.processEvents()
+            self.assertEqual(sheet.current_rect.height(), 25)
+            self.assertFalse(w.crop_preview.grab().isNull())
+            with patch.object(QMessageBox, "question", return_value=answer) as confirm:
+                QTest.mouseRelease(sheet, Qt.MouseButton.LeftButton, pos=end)
+                self.assertEqual(confirm.call_args.args[-1], QMessageBox.StandardButton.No)
+            if answer == QMessageBox.StandardButton.No:
+                self.assertEqual(w.doc[0].rect.height, 950)
+                self.assertEqual(_hit_rect(w.page_data[0]["manual"][0]), mask)
+        self.assertEqual(w.doc[0].rect.height, 925)
+        self.assertEqual(w.doc[1].rect.height, 950)
+        self.assertEqual(_hit_rect(w.page_data[0]["manual"][0]), mask.translated(0, -25))
+        w.undo()
+        self.assertEqual(w.doc[0].rect.height, 950)
+        self.assertEqual(_hit_rect(w.page_data[0]["manual"][0]), mask)
+        w.redo()
+        self.assertEqual(w.doc[0].rect.height, 925)
+        w.resize(800, 620)
+        for _ in range(4):
+            self.app.processEvents()
+        self.assertFalse(w.crop_preview.isVisible())
+        self.assertTrue(w.btn_crop.isVisible())
+        w.btn_crop.click()
+        self.assertFalse(sheet.vertical_select_mode or sheet.cutting)
+        self.assertTrue(sheet.manual_replace_prompt)
+        self.assertEqual(before, self.path.read_bytes())
+
+    def test_crop_invalid_busy_and_stale_selection_keep_page(self):
+        w = self.window
+        w.btn_crop.click()
+        with patch.object(QMessageBox, "warning") as warning, patch.object(QMessageBox, "question") as confirm:
+            w._on_crop_region_selected(0, -11, 990)
+            w._on_crop_region_selected(0, 0, 0.5)
+            w._on_crop_region_selected(0, 120, float("inf"))
+            self.assertEqual(warning.call_count, 2)
+            confirm.assert_not_called()
+            with patch.object(w, "_structural_ops_locked_by_scan", return_value=True):
+                w._on_crop_region_selected(0, 90, 120)
+            confirm.assert_not_called()
+            def changed(*_args):
+                w.current_page = 1
+                return QMessageBox.StandardButton.Yes
+            confirm.side_effect = changed
+            w._on_crop_region_selected(0, 90, 120)
+        self.assertEqual(w.doc[0].rect.height, 950)
+        self.assertEqual(w.doc[1].rect.height, 950)
+        w.btn_crop.click()
+
+    def test_extract_fit_and_prevent_silent_source_version_changes(self):
+        w = self.window
+        w.btn_crop.click()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            w._on_crop_region_selected(0, 90, 135)
+        self.assertEqual(w.doc[0].rect.height, 905)
+        w.btn_extract.click()
+        self.addCleanup(w.exit_extract_mode)
+        w._on_extract_region_selected(0, 10, 200)
+        self.assertEqual(len(w._extract_result_doc), 1)
+        w.fit_page()
+        self.app.processEvents()
+        self.assertEqual(w.canvas_right.zoom_scale, w.zoom_level)
+        self.assertLessEqual(w.canvas_left.sizeHint().width() + w.canvas_right.sizeHint().width(),
+                             w.scroll.width() - 60)
+        self.assertEqual(w.btn_save.text(), "导出主文档")
+        w.undo()
+        self.assertEqual(w.doc[0].rect.height, 905)
+        w.set_page_view_mode(True)
+        self.assertFalse(w.page_view_mode)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as confirm:
+            w.reset_document()
+            self.assertEqual(confirm.call_args.args[1], "退出提取模式")
+        self.assertTrue(w._extract_active and w._extract_has_unsaved())
+        self.assertEqual(len(w._extract_result_doc), 1)
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+            w.btn_extract.click()
+        self.assertFalse(w._extract_active)
+        w.undo()
+        self.assertEqual(w.doc[0].rect.height, 950)
+
     def test_extraction_confirm_only_unsaved_changes_and_keep_existing_report(self):
         w = self.window
         w.btn_extract.click()

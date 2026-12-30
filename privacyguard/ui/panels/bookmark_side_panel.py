@@ -121,45 +121,19 @@ class BookmarkSidePanel(QFrame):
         layout.addWidget(self.empty_label, 1)
 
     def _apply_style(self):
-        self.setStyleSheet("""
-            QFrame#bookmarkSidePanel {
-                background: #F7FAFD; border: 1px solid #E4EBF3; border-radius: 10px;
-            }
-            QLabel#bookmarkTitle {
-                color: #1D1D1F; font-size: 13px; font-weight: 600;
-                background: transparent;
-            }
-            QLabel#bookmarkEmpty {
-                color: #8E8E93; font-size: 12px; background: transparent;
-                padding: 24px 0;
-            }
-            QLineEdit#bookmarkSearch {
-                background: #FFFFFF; border: 1px solid #D1D1D6;
-                border-radius: 6px; padding: 6px 8px; color: #1D1D1F;
-            }
-            QLineEdit#bookmarkSearch:focus { border: 1px solid #0A84FF; }
-            QPushButton#bookmarkAddBtn, QPushButton#bookmarkDelBtn {
-                background: #FFFFFF; border: 1px solid #C7C7CC;
-                border-radius: 5px; padding: 4px 10px; color: #1D1D1F;
-                font-size: 12px;
-            }
-            QPushButton#bookmarkAddBtn:hover, QPushButton#bookmarkDelBtn:hover {
-                background: #F2F2F7;
-            }
-            QPushButton#bookmarkAddBtn:disabled, QPushButton#bookmarkDelBtn:disabled {
-                opacity: 0.4;
-            }
-            QTreeWidget#bookmarkTree {
-                background: #FFFFFF; border: 1px solid #E4EBF3;
-                border-radius: 6px; outline: none;
-            }
-            QTreeWidget#bookmarkTree::item {
-                padding: 4px 2px; color: #1D1D1F;
-            }
-            QTreeWidget#bookmarkTree::item:selected {
-                background: #E8F0FE; color: #1D1D1F;
-            }
-            QTreeWidget#bookmarkTree::item:hover { background: #F2F7FF; }
+        from privacyguard.ui.office_style import office_rules
+        from theme import Theme
+        t = Theme.LIGHT
+        self.btn_add.setProperty("pgRole", "emphasis")
+        self.btn_del.setProperty("pgRole", "danger")
+        self.setStyleSheet(office_rules() + f"""
+            QFrame#bookmarkSidePanel {{
+                background: {t["surface"]}; border-right: 1px solid {t["border"]};
+            }}
+            QLabel#bookmarkTitle {{ font-size: 14px; font-weight: 600; }}
+            QLabel#bookmarkEmpty {{ color: {t["text_secondary"]}; padding: 24px 0; }}
+            QTreeWidget#bookmarkTree::item {{ padding: 4px 2px; }}
+            QTreeWidget#bookmarkTree::item:hover {{ background: {t["info_bar"]}; }}
         """)
 
     # === 数据加载 / 收集 ===

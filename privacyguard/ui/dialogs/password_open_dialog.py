@@ -100,6 +100,7 @@ class PasswordOpenDialog(QDialog):
         hint = QLabel(hint_text)
         hint.setWordWrap(True)
         hint.setObjectName("pwOpenHint")
+        hint.setProperty("pgRole", "hint")
         layout.addWidget(hint)
 
         # 动作按钮区
@@ -132,6 +133,7 @@ class PasswordOpenDialog(QDialog):
 
         btn_open = QPushButton("打开")
         btn_open.setObjectName("pwOpenOk")
+        btn_open.setProperty("pgRole", "primary")
         btn_open.setDefault(True)
         btn_open.setMinimumHeight(34)
         btn_open.setMinimumWidth(96)
@@ -153,41 +155,8 @@ class PasswordOpenDialog(QDialog):
         self.input_password.setEchoMode(mode)
 
     def _apply_theme(self):
-        from theme import Theme
-        theme = Theme.LIGHT
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {theme["background"]}; }}
-            QLabel {{ color: {theme["text"]}; background: transparent; }}
-            QLabel#pwOpenHint {{ color: {theme["text_secondary"]}; font-size: 11px; }}
-            QLineEdit {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px;
-            }}
-            QCheckBox {{ color: {theme["text"]}; }}
-            QPushButton {{ outline: none; }}
-            QPushButton#pwOpenOk {{
-                background-color: {theme["primary"]}; color: white; border: none;
-                border-radius: 6px; padding: 6px 18px; font-weight: 600;
-            }}
-            QPushButton#pwOpenOk:hover {{ background-color: #0A84FF; }}
-            QPushButton#pwOpenRemove {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px 14px;
-            }}
-            QPushButton#pwOpenRemove:hover {{ background-color: #F2F2F7; }}
-            QPushButton#pwOpenChange {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px 14px;
-            }}
-            QPushButton#pwOpenChange:hover {{ background-color: #F2F2F7; }}
-            QPushButton#pwOpenChange:disabled {{
-                color: #C7C7CC; border: 1px solid #E5E5EA;
-            }}
-            QPushButton#pwOpenCancel {{
-                background-color: #F2F2F7; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px 14px;
-            }}
-        """)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(self)
 
     @property
     def password(self):

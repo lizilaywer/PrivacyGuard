@@ -35,7 +35,14 @@ def _move_history(window, *, redo):
     if redo:
         source, destination = destination, source
     depth = 1 if redo else 2
-    if len(source) < depth or not window._apply_snapshot(source[-depth]):
+    if len(source) < depth:
+        return
+    target = source[-depth]
+    if (getattr(window, "_extract_active", False) and any(window._extract_segments or ())
+            and target.get("_layout_generation") != getattr(window, "_document_generation", None)):
+        window._set_info_bar_message("这一步会改变提取来源。请先保存提取结果并退出提取，再撤销或恢复。")
+        return
+    if not window._apply_snapshot(target):
         return
     push_undo_snapshot(destination, source.pop(), window._UNDO_MAX)
     window._refresh_undo_redo_buttons()
@@ -281,6 +288,8 @@ class PdfHistoryMixin:
         行为与"重新打开文档"完全一致。
         """
         if document_busy(self) or self.doc is None or not self._undo_stack:
+            return
+        if getattr(self, "_extract_active", False) and not self._confirm_discard_extraction():
             return
         # 弹出确认对话框（重置不可通过 redo 找回）
         revision = getattr(self, "_source_revision", None)

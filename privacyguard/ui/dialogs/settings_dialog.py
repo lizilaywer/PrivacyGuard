@@ -88,11 +88,11 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
             dialog_width, dialog_height = 550, 700
 
         self.setWindowTitle("高级设置")
-        screen = QApplication.primaryScreen()
+        screen = (parent or self).screen() or QApplication.primaryScreen()
         if screen:
             available = screen.availableGeometry()
-            max_w = min(max(760, int(available.width() * 0.92)), available.width())
-            max_h = min(max(620, int(available.height() * 0.90)), available.height())
+            max_w = min(max(760, int(available.width() * 0.92)), max(320, available.width() - 22))
+            max_h = min(max(620, int(available.height() * 0.90)), max(240, available.height() - 52))
             preferred_w = min(max_w, 1180)
             preferred_h = min(max_h, 900)
             min_w = min(900, max_w)
@@ -715,6 +715,20 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         content_scroll.setWidget(content_widget)
         body_layout.addWidget(content_scroll, stretch=1)
 
+        self._build_settings_footer(outer_layout)
+        self._settings_sections = [box_rules, box_custom, box_enhance, box_ocr, box_navigation]
+        self._settings_nav_syncing = False
+        self.settings_nav.currentRowChanged.connect(self._scroll_to_settings_section)
+        self.content_scroll.verticalScrollBar().valueChanged.connect(self._sync_settings_nav_from_scroll)
+        self.settings_nav.setCurrentRow(0)
+        self._apply_doc_context_visibility()
+        self._refresh_word_rule_summary()
+        self._refresh_rule_summary()
+        self._refresh_precision_summary()
+        self._refresh_ocr_summary()
+        self._refresh_settings_layout_density()
+
+    def _build_settings_footer(self, outer_layout):
         footer = QFrame(self)
         footer.setObjectName("settingsFooter")
         footer_layout = QHBoxLayout(footer)
@@ -732,6 +746,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         footer_actions.setSpacing(10)
         # cp88/cp90: 清理使用痕迹（隐私清理入口，含草稿/临时文件/预览缓存/日志）
         btn_clear_drafts = QPushButton("清理使用痕迹")
+        btn_clear_drafts.setProperty("pgRole", "danger")
         btn_clear_drafts.setObjectName("settingsSecondaryButton")
         btn_clear_drafts.setToolTip("清理本应用在本机留下的使用痕迹（脱敏草稿/临时文件/预览缓存/日志）")
         btn_clear_drafts.clicked.connect(self._open_trace_clean)
@@ -747,6 +762,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         footer_actions.addWidget(btn_cancel)
 
         btn_ok = QPushButton("保存设置")
+        btn_ok.setProperty("pgRole", "primary")
         btn_ok.setObjectName("settingsPrimaryButton")
         btn_ok.clicked.connect(self.save_settings)
         btn_ok.setMinimumHeight(40)
@@ -755,17 +771,6 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         footer_actions.addWidget(btn_ok)
         footer_layout.addLayout(footer_actions)
         outer_layout.addWidget(footer)
-        self._settings_sections = [box_rules, box_custom, box_enhance, box_ocr, box_navigation]
-        self._settings_nav_syncing = False
-        self.settings_nav.currentRowChanged.connect(self._scroll_to_settings_section)
-        self.content_scroll.verticalScrollBar().valueChanged.connect(self._sync_settings_nav_from_scroll)
-        self.settings_nav.setCurrentRow(0)
-        self._apply_doc_context_visibility()
-        self._refresh_word_rule_summary()
-        self._refresh_rule_summary()
-        self._refresh_precision_summary()
-        self._refresh_ocr_summary()
-        self._refresh_settings_layout_density()
 
     def _create_pdf_navigation_section(self):
         card = QFrame()
@@ -820,7 +825,8 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         """应用对话框浅色主题样式（v37.4.1: 修复 Windows 深色模式显示问题）"""
         theme = Theme.LIGHT
 
-        self.setStyleSheet(f"""
+        from privacyguard.ui.office_style import action_rules
+        self.setStyleSheet(action_rules() + f"""
             QDialog {{
                 background-color: {theme["background"]};
                 font-family: {Theme.FONT_FAMILY};
@@ -833,12 +839,12 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
             QFrame#settingsHero {{
                 background-color: {theme["surface"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 18px;
+                border-radius: 10px;
             }}
             QFrame#settingsOverview {{
                 background-color: {theme["surface"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 18px;
+                border-radius: 10px;
             }}
             QFrame#settingsMetricCard {{
                 background-color: #F8FBFE;
@@ -870,20 +876,6 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
                 font-size: 16px;
                 font-weight: 700;
             }}
-            QPushButton#settingsQuickJumpButton {{
-                background-color: #FBFCFE;
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 8px 14px;
-                font-size: 12px;
-                font-weight: 600;
-            }}
-            QPushButton#settingsQuickJumpButton:hover {{
-                background-color: {theme["hover"]};
-                border-color: {theme["primary"]};
-                color: {theme["primary"]};
-            }}
             QLabel#settingsSubtitle {{
                 color: {theme["text_secondary"]};
                 font-size: 12px;
@@ -891,7 +883,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
             }}
             QLabel#settingsHeroTag {{
                 color: {theme["primary"]};
-                background-color: #E9F1FB;
+                background-color: {theme["hover"]};
                 border: 1px solid {theme["border"]};
                 border-radius: 10px;
                 padding: 6px 10px;
@@ -901,7 +893,7 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
             QFrame#settingsSidebar {{
                 background-color: {theme["surface"]};
                 border: 1px solid {theme["border"]};
-                border-radius: 18px;
+                border-radius: 10px;
             }}
             QFrame#settingsSidebarMetaCard {{
                 background-color: #FBFCFE;
@@ -1108,48 +1100,11 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
                 background-color: transparent;
                 border: none;
             }}
-            QPushButton {{
-                background-color: {theme["primary"]};
-                color: white;
-                border: none;
-                border-radius: 10px;
-                padding: 10px 20px;
-                font-weight: 600;
-            }}
-            QPushButton:hover {{
-                background-color: {theme["primary"]};
-                opacity: 0.9;
-            }}
-            QPushButton:pressed {{
-                background-color: {theme["pressed"]};
-            }}
-            QPushButton#settingsSecondaryButton {{
-                background-color: #FBFCFE;
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                padding: 10px 18px;
-            }}
-            QPushButton#settingsSecondaryButton:hover {{
-                background-color: {theme["hover"]};
-                border-color: {theme["primary"]};
-            }}
+            QPushButton {{ padding: 7px 14px; }}
             QLabel#settingsActionHint {{
                 color: {theme["text_secondary"]};
                 font-size: 11px;
                 font-weight: 700;
             }}
-            QPushButton#settingsInlineButton {{
-                background-color: #FBFCFE;
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 9px;
-                padding: 7px 12px;
-                font-size: 11px;
-                font-weight: 600;
-            }}
-            QPushButton#settingsInlineButton:hover {{
-                background-color: {theme["hover"]};
-                border-color: {theme["primary"]};
-                color: {theme["primary"]};
-            }}
+            QPushButton#settingsInlineButton {{ padding: 6px 10px; font-size: 12px; }}
         """)

@@ -14,23 +14,15 @@ class WatermarkPrompt(QFrame):
     def __init__(self, parent, page_number):
         super().__init__(parent)
         self.setObjectName("watermarkPrompt")
-        self.setStyleSheet("""
-            QFrame#watermarkPrompt {
-                background: #eff6ff; border: 1px solid #cee1fc; border-radius: 8px;
-            }
-            QFrame#watermarkPrompt QLabel {
-                color: #17375e; background: transparent; border: none;
-            }
-            QFrame#watermarkPrompt QPushButton {
-                border: 1px solid #b6c9e1; background: white; color: #17457b;
-                border-radius: 6px; padding: 5px 13px;
-            }
-            QFrame#watermarkPrompt QPushButton:hover { background: #dbeafe; }
-            QFrame#watermarkPrompt QPushButton#removeDetected {
-                color: white; background: #1d5cd3; border-color: #1d5cd3;
-            }
-            QFrame#watermarkPrompt QPushButton#removeDetected:hover { background: #17459d; }
-            QFrame#watermarkPrompt QPushButton:focus { border: 2px solid #102f60; }
+        from privacyguard.ui.office_style import action_rules
+        from theme import Theme
+        t = Theme.LIGHT
+        self.setStyleSheet(action_rules() + f"""
+            QFrame#watermarkPrompt {{
+                background: {t["hover"]}; border: 1px solid {t["soft_border"]}; border-radius: 8px;
+            }}
+            QFrame#watermarkPrompt QLabel {{ color: {t["text"]}; background: transparent; border: none; }}
+            QFrame#watermarkPrompt QPushButton {{ padding: 5px 12px; }}
         """)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 4, 5, 4)
@@ -40,6 +32,7 @@ class WatermarkPrompt(QFrame):
         self.message.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.message, 1)
         self.accept = QPushButton("是，去水印", self)
+        self.accept.setProperty("pgRole", "primary")
         self.accept.setObjectName("removeDetected")
         self.accept.setToolTip("检查全文，去除能安全分离的水印。只修改工作副本，可撤销，不改原件。")
         self.decline = QPushButton("暂不处理", self)

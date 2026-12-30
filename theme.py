@@ -12,24 +12,31 @@
 class Theme:
     """主题颜色和样式定义"""
 
-    # 浅色主题（Windows / 中文办公场景优先）
+    # 清风蓝。文档遮罩和原稿颜色不属于界面主题。
     LIGHT = {
-        "background": "#F7F8FA",
+        "background": "#F4F7FC",
         "surface": "#FFFFFF",
-        "primary": "#0F6CBD",
-        "secondary": "#5F6B7A",
-        "accent": "#0FA968",
-        "text": "#18212F",
-        "text_secondary": "#5F6B7A",
-        "border": "#E2E8F0",
+        "primary": "#205BD8",
+        "secondary": "#526887",
+        "accent": "#205BD8",
+        "primary_hover": "#174DBE",
+        "primary_pressed": "#153E9E",
+        "disabled": "#EBF0F7",
+        "outline": "#B7C9E4",
+        "soft_border": "#CFDFFE",
+        "danger_soft": "#FFF1EF",
+        "warning_soft": "#FFF5E7",
+        "text": "#142C50",
+        "text_secondary": "#526887",
+        "border": "#DBE4F1",
         "shadow": "rgba(18, 31, 53, 0.10)",
-        "info_bar": "#F9FBFD",
-        "scroll_area": "#F6F8FB",
-        "hover": "#EEF4FB",
-        "pressed": "#E3ECF8",
-        "success": "#0FA968",
-        "danger": "#D64545",
-        "warning": "#D9831F",
+        "info_bar": "#F5F8FE",
+        "scroll_area": "#E9EFF8",
+        "hover": "#EAF1FF",
+        "pressed": "#D8E6FF",
+        "success": "#127457",
+        "danger": "#B82D29",
+        "warning": "#914706",
     }
 
     # 深色主题
@@ -54,7 +61,7 @@ class Theme:
 
     # 布局常量
     BORDER_RADIUS = 12
-    BUTTON_RADIUS = 10
+    BUTTON_RADIUS = 7
     SPACING_SMALL = 8
     SPACING_MEDIUM = 14
     SPACING_LARGE = 22

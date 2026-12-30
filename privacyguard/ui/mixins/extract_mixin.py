@@ -19,21 +19,22 @@ cp123 重构要点（相对 cp122-fix）：
     - self._safe_canvas_update, self._safe_canvas_set_mask_color, self.current_color
     - self._set_info_bar_message, self.file_path, self._source_revision
 """
+import math
 import os
 
 import fitz
-from PyQt6.QtCore import Qt, QPointF, QRectF
-from PyQt6.QtGui import QPixmap, QPainter, QColor, QFont, QPen
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
+from privacyguard.ui.extract_preview import placeholder, preview_page
 from privacyguard.utils.helpers_pdf import build_result_doc_from_segments, build_extract_report
 from privacyguard.utils.helpers_ui import open_path_in_system
-from privacyguard.utils.export_transaction import save_report_copy, save_verified_pdf
+from privacyguard.utils.export_transaction import ExportValidationError, save_report_copy, save_verified_pdf
 from privacyguard.utils.pdf_structure import pdf_export_error_message
 
 
 class ExtractMixin:
-    """cp123: 提取功能（纵向区域裁剪到独立结果文档，默认拼接当前页）。"""
+    """cp123: 默认追加至最后一页，浏览、导出和报告共用连续页码。"""
 
     def enter_extract_mode(self):
         """进入提取模式：初始化片段模型 + 结果文档 + 右侧分屏 + 工具栏面板。"""
@@ -50,9 +51,10 @@ class ExtractMixin:
         # cp133: 退出页面视图（网格 canvas 无 vertical_select_mode，框选会失效）
         if getattr(self, "page_view_mode", False):
             self.set_page_view_mode(False)
-        # 片段模型：[[片段dict,...], ...]，外层=结果页，内层=该页片段
+        # 仅末页可以是待填充的空页，导出和报告自动略过它。
         self._extract_saved = False
         self._extract_segments = [[]]
+        self._extract_replace_target = None
         self._extract_selected = -1     # 选中片段的全局序号（-1=未选中）
         self._extract_view_page = 0     # 当前查看的结果页序号
         self._extract_active = True
@@ -92,13 +94,15 @@ class ExtractMixin:
         # 被 central widget 遮挡，v40.1.2 修复）。拖动后位置在会话内持久（_last_floating_pos），
         # exit 时清除记忆 → 重新进入恢复默认位置。
         panel = self.extract_side_panel
-        panel.show_as_floating(self.centralWidget())
-        panel.set_segment_actions_enabled(False)
-        panel.set_page_nav_enabled(False, False)
+        panel.show_as_floating(self.centralWidget(), stage=getattr(self, "scroll", None))
+        self._extract_note("在左侧上下拖选，追加到结果页 1")
         self._refresh_extract_preview()
-        self._set_info_bar_message(
-            "⬆ 提取模式：左侧拖拽纵向区域提取，默认拼接到当前结果页底部；"
-            "右侧工具栏可新页/导出/删除/移序/替换")
+        if hasattr(self, "fit_page") and self.canvas_left.sizeHint().width() * 2 > self.scroll.width() - 180:
+            self.fit_page()
+
+    def _extract_note(self, message):
+        """浏览和编辑片段时都说明原文边界，保留导出时独立的默认取消确认。"""
+        self._set_info_bar_message(f"{message}  ·  提取原文，不含本次遮罩和导出密码。")
 
     def _confirm_discard_extraction(self):
         """Use the same choice when changing modes, replacing the source, or closing."""
@@ -133,12 +137,11 @@ class ExtractMixin:
             self.canvas_right.canvas_clicked.disconnect(self._on_extract_left_click)
         except TypeError:
             pass
-        # cp133: 清理替换模式残留（_on_extract_replace_selected 信号 + target）
-        try:
-            self.canvas_left.vertical_region_selected.disconnect(self._on_extract_replace_selected)
-        except TypeError:
-            pass
+        # cp133: 替换与普通提取共用单次接线，退出时清理目标及命中区域。
         self._extract_replace_target = None
+        self._extract_bands = ()
+        for canvas in (self.canvas_left, self.canvas_right):
+            canvas.manual_replace_prompt = getattr(self, "manual_replace_prompt", False)
         self.extract_side_panel.hide()
         # cp125: 清除浮动面板记忆位置 → 下次进入恢复默认位置
         self.extract_side_panel._last_floating_pos = None
@@ -152,277 +155,171 @@ class ExtractMixin:
         self._extract_segments = None
         self._extract_selected = -1
         self._extract_view_page = 0
+        self._set_info_bar_message("")
 
     # === 片段操作 ===
 
-    def _flatten_segments(self):
-        """展平片段为 [(page_idx, seg_idx_in_page, seg_dict)]。"""
-        flat = []
-        for p_idx, page_segs in enumerate(self._extract_segments or []):
-            for s_idx, seg in enumerate(page_segs):
-                flat.append((p_idx, s_idx, seg))
-        return flat
-
     def _on_extract_region_selected(self, page_idx, y_min, y_max):
-        """纵向框选完成：默认拼接到当前查看的结果页（或最后一个非空页）。"""
-        if not self.doc or page_idx < 0 or page_idx >= len(self.doc):
+        """普通提取总是追加到末页。只有显式进入替换时才修改已选片段。"""
+        if not self.doc or not 0 <= page_idx < len(self.doc) or not self._extract_segments:
             return
-        if not self._extract_segments:
+        if not math.isfinite(y_min) or not math.isfinite(y_max):
             return
-        region_h = y_max - y_min
-        seg = {"src_pno": page_idx, "y_min": float(y_min), "y_max": float(y_max),
+        y_min = max(0.0, float(y_min))
+        y_max = min(float(y_max), self.doc[page_idx].rect.height)
+        if y_max - y_min < 1.0:
+            self._set_info_bar_message("片段高度不足 1pt，请在原稿页面内重新拖选。")
+            return
+        seg = {"src_pno": page_idx, "y_min": y_min, "y_max": y_max,
                "label": f"P{page_idx+1}:{y_min:.0f}-{y_max:.0f}"}
-        # 追加到最后一个结果页
-        self._extract_segments[-1].append(seg)
-        self._rebuild_result_doc()
-        # 切到最后一页查看 + 选中新片段
-        self._extract_view_page = max(0, len(self._extract_segments) - 1)
-        flat = self._flatten_segments()
-        if flat:
-            self._extract_selected = len(flat) - 1
-        self._refresh_extract_preview()
-        total = sum(len(p) for p in self._extract_segments)
-        self._set_info_bar_message(
-            f"⬆ 已提取第 {page_idx+1} 页区域（高 {region_h:.0f}pt）→ "
-            f"拼接到结果页 {len(self._extract_segments)}（共 {total} 片段）")
+        pages = [p.copy() for p in self._extract_segments]
+        if self._extract_replace_target is not None:
+            page, pos = self._extract_replace_target
+            pages[page][pos] = seg
+            if self._apply_extraction(pages, page, pos):
+                self._extract_note(f"已替换片段（结果页 {page+1} 第 {pos+1} 片）")
+            return
+        pages[-1].append(seg)
+        if self._apply_extraction(pages, len(pages) - 1, len(pages[-1]) - 1):
+            self._extract_note(
+                f"已提取第 {page_idx+1} 页区域（高 {y_max - y_min:.0f}pt）→ "
+                f"拼接到结果页 {len(pages)}（共 {sum(map(len, pages))} 片段）")
 
     def _start_new_result_page(self):
-        """另起一个结果页。"""
-        if not getattr(self, "_extract_active", False):
+        """显示待填充的结果页。尚未添加内容时不重建 PDF 或更改已保存标记。"""
+        if not getattr(self, "_extract_active", False) or self._extract_replace_target is not None:
             return
-        if self._extract_segments and self._extract_segments[-1]:
+        if self._extract_segments[-1]:
             self._extract_segments.append([])
-            self._rebuild_result_doc()
-            self._extract_selected = -1
-            self._extract_view_page = len(self._extract_segments) - 1
-            self._refresh_extract_preview()
-            self._set_info_bar_message(
-                f"📄 已另起结果页 {len(self._extract_segments)}，后续提取将拼接到此页")
-        else:
-            self._set_info_bar_message("当前结果页还是空的，请先提取内容再另起页")
+        self._extract_selected = -1
+        self._extract_view_page = len(self._extract_segments) - 1
+        self._refresh_extract_preview()
+        self._extract_note(f"下一片将追加到结果页 {self._extract_view_page + 1}，空白页不参与导出")
 
-    def _rebuild_result_doc(self):
-        """根据 _extract_segments 重建结果文档。"""
-        self._extract_saved = False
-        non_empty = [p for p in self._extract_segments if p]
-        doc = getattr(self, "_extract_result_doc", None)
-        if doc is not None and not doc.is_closed:
-            try:
-                doc.close()
-            except Exception:
-                pass
-        if not non_empty:
-            self._extract_result_doc = fitz.open()
-            return
+    def _apply_extraction(self, pages, page, pos=None):
+        """片段候选构建成功才替换预览、页码和选择。失败可直接重试。"""
         try:
-            self._extract_result_doc = build_result_doc_from_segments(self.doc, non_empty)
+            candidate = build_result_doc_from_segments(self.doc, pages)
         except Exception as e:
             QMessageBox.warning(self, "重建结果失败", f"{type(e).__name__}: {e}")
-            self._extract_result_doc = fitz.open()
+            return False
+        old_doc = self._extract_result_doc
+        self._extract_segments = pages
+        self._extract_result_doc = candidate
+        self._extract_saved = False
+        self._extract_replace_target = None
+        self._extract_view_page = page
+        self._extract_selected = -1 if pos is None else sum(len(p) for p in pages[:page]) + pos
+        if old_doc is not None and not old_doc.is_closed:
+            old_doc.close()
+        self._refresh_extract_preview()
+        return True
 
     # === 选中片段操作（从右侧工具栏按钮触发）===
 
-    def _delete_selected_segment(self):
-        """删除当前选中的片段。"""
+    def _selected_segment(self):
         if self._extract_selected < 0:
+            return None
+        page = self._extract_view_page
+        parts = self._extract_segments
+        index = self._extract_selected - sum(len(p) for p in parts[:page])
+        if 0 <= index < len(parts[page]):
+            return page, index, parts[page][index]
+        return None
+
+    def _delete_selected_segment(self):
+        """删除空掉的整页，始终保留一个可开始提取的结果页。"""
+        selected = self._selected_segment()
+        if selected is None:
             return
-        flat = self._flatten_segments()
-        if self._extract_selected >= len(flat):
-            return
-        p_idx, s_idx, seg = flat[self._extract_selected]
-        del self._extract_segments[p_idx][s_idx]
-        self._extract_selected = -1
-        self._rebuild_result_doc()
-        self._refresh_extract_preview()
-        self._set_info_bar_message(f"🗑 已删除片段（{seg['label']}）")
+        page, pos, seg = selected
+        pages = [p.copy() for p in self._extract_segments]
+        del pages[page][pos]
+        if not pages[page] and len(pages) > 1:
+            del pages[page]
+        if self._apply_extraction(pages, min(page, len(pages) - 1)):
+            self._extract_note(f"已删除片段（{seg['label']}） · 下一片将追加到结果页 {len(pages)}")
 
     def _move_selected_segment(self, direction):
         """上移(-1)/下移(+1)选中片段。"""
-        if self._extract_selected < 0:
+        selected = self._selected_segment()
+        if selected is None:
             return
-        flat = self._flatten_segments()
-        if self._extract_selected >= len(flat):
+        page, pos, _ = selected
+        other = pos + direction
+        if not 0 <= other < len(self._extract_segments[page]):
             return
-        p_idx, s_idx, _ = flat[self._extract_selected]
-        page_segs = self._extract_segments[p_idx]
-        new_s = s_idx + direction
-        if new_s < 0 or new_s >= len(page_segs):
-            return
-        page_segs[s_idx], page_segs[new_s] = page_segs[new_s], page_segs[s_idx]
-        for gi, (pi, si, _) in enumerate(self._flatten_segments()):
-            if pi == p_idx and si == new_s:
-                self._extract_selected = gi
-                break
-        self._rebuild_result_doc()
-        self._refresh_extract_preview()
-        self._set_info_bar_message(
-            f"↕ 已{'上移' if direction < 0 else '下移'}片段")
+        pages = [p.copy() for p in self._extract_segments]
+        parts = pages[page]
+        parts[pos], parts[other] = parts[other], parts[pos]
+        if self._apply_extraction(pages, page, other):
+            self._extract_note(f"已{'上移' if direction < 0 else '下移'}片段")
 
     def _replace_selected_segment(self):
-        """重新提取替换：提示用户在左侧重新框选。"""
-        if self._extract_selected < 0:
+        """替换期间保持目标位置不变。再次点击或 Esc 取消，避免信号重复连接。"""
+        if self._extract_replace_target is not None:
+            self._extract_replace_target = None
+            self._refresh_extract_preview()
+            self._extract_note(f"已取消替换，下一片将追加到结果页 {len(self._extract_segments)}")
             return
-        flat = self._flatten_segments()
-        if self._extract_selected >= len(flat):
+        selected = self._selected_segment()
+        if selected is None:
             return
-        p_idx, s_idx = flat[self._extract_selected][:2]
-        self._extract_replace_target = (p_idx, s_idx)
+        page, pos, _ = selected
+        self._extract_replace_target = (page, pos)
         self._extract_selected = -1
         self._refresh_extract_preview()
         self._set_info_bar_message(
-            f"🔄 请在左侧拖拽新的纵向区域，将替换结果页 {p_idx+1} 第 {s_idx+1} 片")
-        try:
-            self.canvas_left.vertical_region_selected.disconnect(self._on_extract_region_selected)
-        except TypeError:
-            pass
-        self.canvas_left.vertical_region_selected.connect(self._on_extract_replace_selected)
-
-    def _on_extract_replace_selected(self, page_idx, y_min, y_max):
-        """替换模式下的框选回调。"""
-        target = getattr(self, "_extract_replace_target", None)
-        if target is None:
-            return
-        p_idx, s_idx = target
-        if p_idx < len(self._extract_segments) and s_idx < len(self._extract_segments[p_idx]):
-            self._extract_segments[p_idx][s_idx] = {
-                "src_pno": page_idx, "y_min": float(y_min), "y_max": float(y_max),
-                "label": f"P{page_idx+1}:{y_min:.0f}-{y_max:.0f}",
-            }
-        self._extract_replace_target = None
-        try:
-            self.canvas_left.vertical_region_selected.disconnect(self._on_extract_replace_selected)
-        except TypeError:
-            pass
-        self.canvas_left.vertical_region_selected.connect(self._on_extract_region_selected)
-        self._rebuild_result_doc()
-        self._refresh_extract_preview()
-        self._set_info_bar_message(f"🔄 已替换片段（结果页 {p_idx+1} 第 {s_idx+1} 片）")
+            f"请在左侧拖选新区域，替换结果页 {page+1} 第 {pos+1} 片。按 Esc 取消。")
 
     # === 右侧预览渲染（含片段分隔线 + 选中高亮）===
 
     def _refresh_extract_preview(self):
-        """刷新右侧预览：渲染当前查看页 + 片段分隔线 + 选中高亮 + 工具栏状态。"""
-        doc = getattr(self, "_extract_result_doc", None)
-        non_empty = [p for p in (self._extract_segments or []) if p]
-        if doc is None or len(doc) == 0 or not non_empty:
-            self._render_extract_empty()
-            self.extract_side_panel.set_segment_actions_enabled(False)
-            self.extract_side_panel.set_page_nav_enabled(False, False)
+        """界面包含空白末页，PDF 只含已填充的页面，两者不用转换中间页码。"""
+        pages = self._extract_segments
+        if not pages:
             return
-        # 钳制查看页序号
-        if self._extract_view_page >= len(non_empty):
-            self._extract_view_page = len(non_empty) - 1
-        page_idx = self._extract_view_page
-        page = doc[page_idx]
-        # cp123-fix: 右侧用与左侧一致的 zoom_level，保持左右对称（此前用 500/page_w 导致右侧偏小）
+        idx = self._extract_view_page
+        target = self._extract_replace_target
         zoom = float(getattr(self, "zoom_level", 1.0))
-        try:
-            from privacyguard.ui.pdf_preview import render_page
-            pixmap = render_page(page, zoom, self.canvas_right)
-        except Exception:
-            # cp133: 渲染失败（旋转页/加密等）降级到空状态，避免异常冒泡
-            self._render_extract_empty()
-            return
-        self._draw_segment_overlays(pixmap, page_idx, zoom)
+        self._extract_bands = ()
+        if not pages[idx]:
+            pixmap = placeholder(self.canvas_left, idx + 1)
+        else:
+            try:
+                pixmap, self._extract_bands = preview_page(
+                    self._extract_result_doc, self.doc, pages, idx, zoom,
+                    self.canvas_right, self._extract_selected, target)
+            except Exception:
+                # cp133: 渲染失败时清除原有选中和命中区，避免操作不可见片段。
+                self._extract_selected = -1
+                pixmap = placeholder(self.canvas_left, idx + 1, failed=True)
         self._safe_canvas_update(self.canvas_right, pixmap, zoom, [], [])
-        # 确保超高时能滚动
         self.canvas_right.setMinimumHeight(pixmap.deviceIndependentSize().toSize().height())
-        # 更新工具栏按钮状态
-        self.extract_side_panel.set_segment_actions_enabled(self._extract_selected >= 0)
-        self.extract_side_panel.set_page_nav_enabled(
-            page_idx > 0, page_idx < len(non_empty) - 1)
-
-    def _draw_segment_overlays(self, pixmap, result_page_idx, zoom):
-        """绘制片段分隔线（虚线）+ 选中片段高亮边框。"""
-        non_empty = [p for p in (self._extract_segments or []) if p]
-        if result_page_idx >= len(non_empty):
-            return
-        page_segs = non_empty[result_page_idx]
-        if not page_segs:
-            return
-        painter = QPainter(pixmap)
-        try:
-            cur_y = 0.0
-            global_idx = sum(len(non_empty[i]) for i in range(result_page_idx))
-            for s_i, seg in enumerate(page_segs):
-                # 安全审计 v40.1.4（S2）：撤销/删页后片段可能引用越界页，跳过防 IndexError 闪退
-                if not (0 <= seg.get("src_pno", -1) < len(self.doc)):
-                    continue
-                src_page = self.doc[seg["src_pno"]]
-                sp_h = src_page.rect.height
-                y0 = max(0.0, min(seg["y_min"], sp_h))
-                y1 = max(0.0, min(seg["y_max"], sp_h))
-                seg_h = y1 - y0
-                y_top_screen = cur_y * zoom
-                this_global = global_idx + s_i
-                if this_global == self._extract_selected:
-                    pen = QPen(QColor(0x2E, 0x90, 0xFA), 2)
-                    painter.setPen(pen)
-                    painter.drawRect(QRectF(1, y_top_screen + 1,
-                                            pixmap.deviceIndependentSize().width() - 2, seg_h * zoom - 2))
-                if s_i > 0:
-                    pen = QPen(QColor(0x9C, 0xA3, 0xAF), 1, Qt.PenStyle.DashLine)
-                    painter.setPen(pen)
-                    painter.drawLine(QPointF(0, y_top_screen),
-                                     QPointF(pixmap.deviceIndependentSize().width(), y_top_screen))
-                cur_y += seg_h
-        finally:
-            painter.end()
-
-    def _render_extract_empty(self):
-        """渲染右侧空状态提示。
-
-        cp123-fix-3: 空状态 pixmap 尺寸跟随左侧 canvas_left 当前 pixmap，
-        使两侧视觉对称（此前固定 300×400 导致右侧明显偏小偏上）。
-        """
-        # 取左侧 canvas 的 pixmap 尺寸作为参考（对称基准）
-        left_pm = self.canvas_left.pixmap()
-        w = left_pm.width() if left_pm and not left_pm.isNull() else 400
-        h = left_pm.height() if left_pm and not left_pm.isNull() else 560
-        pm = QPixmap(w, h)
-        if left_pm and not left_pm.isNull():
-            pm.setDevicePixelRatio(left_pm.devicePixelRatio())
-        pm.fill(QColor(0xF7, 0xF8, 0xFA))
-        p = QPainter(pm)
-        p.setPen(QColor(0x9C, 0xA3, 0xAF))
-        f = QFont(); f.setPointSize(10); p.setFont(f)
-        p.drawText(QRectF(0, 0, pm.deviceIndependentSize().width(), pm.deviceIndependentSize().height()),
-                   Qt.AlignmentFlag.AlignCenter,
-                   "暂无提取内容\n\n在左侧拖拽纵向区域\n提取拼接此处")
-        p.end()
-        self._safe_canvas_update(self.canvas_right, pm, 1.0, [], [])
-        self.canvas_right.setMinimumHeight(pm.deviceIndependentSize().toSize().height())
+        selected = self._selected_segment()
+        self.extract_side_panel.update_result(
+            idx, len(pages), len(pages[idx]), selected[1] if selected else None, target)
 
     # === 右侧点击选中 + 右键菜单 ===
 
     def _on_extract_right_click(self, pos):
-        """右侧点击：根据 y 坐标选中对应片段（左键/右键共用）。"""
-        doc = getattr(self, "_extract_result_doc", None)
-        non_empty = [p for p in (self._extract_segments or []) if p]
-        if doc is None or len(doc) == 0 or not non_empty:
-            return
-        page_idx = self._extract_view_page
-        if page_idx >= len(non_empty):
-            return
-        page_segs = non_empty[page_idx]
-        if not page_segs:
-            return
-        zoom = float(getattr(self, "zoom_level", 1.0))
-        click_y_pdf = pos.y() / zoom
-        cur_y = 0.0
-        global_idx = sum(len(non_empty[i]) for i in range(page_idx))
-        for s_i, seg in enumerate(page_segs):
-            # 安全审计 v40.1.4（S2）：越界片段跳过（防 IndexError 闪退）
-            if not (0 <= seg.get("src_pno", -1) < len(self.doc)):
-                continue
-            src_page = self.doc[seg["src_pno"]]
-            sp_h = src_page.rect.height
-            seg_h = max(0.0, min(seg["y_max"], sp_h)) - max(0.0, min(seg["y_min"], sp_h))
-            if cur_y <= click_y_pdf < cur_y + seg_h:
-                self._extract_selected = global_idx + s_i
+        """左键/右键共用。空白处不沿用旧选择弹出删除菜单。"""
+        if self._extract_replace_target is not None:
+            return False
+        width = self.canvas_right.pixmap().deviceIndependentSize().width()
+        x = max(0., (self.canvas_right.width() - width) / 2)
+        for index, top, bottom in self._extract_bands:
+            if x <= pos.x() < x + width and top <= pos.y() < bottom:
+                self._extract_selected = index
                 self._refresh_extract_preview()
-                return
-            cur_y += seg_h
+                selected = self._selected_segment()
+                if selected:
+                    page, pos, seg = selected
+                    self._extract_note(
+                        f"结果页 {page+1} 第 {pos+1} 片，来自原稿第 {seg['src_pno']+1} 页 "
+                        f"{seg['y_min']:.0f}–{seg['y_max']:.0f} pt")
+                return selected is not None
+        return False
 
     def _on_extract_left_click(self, pos):
         """cp123: 左键点击右侧结果页 → 选中片段（复用右键选中逻辑）。"""
@@ -430,22 +327,21 @@ class ExtractMixin:
 
     def _on_extract_context_menu(self, pos):
         """右侧右键菜单。"""
-        self._on_extract_right_click(pos)
-        if self._extract_selected < 0:
+        if not self._on_extract_right_click(pos):
             return
         from PyQt6.QtWidgets import QMenu
-        flat = self._flatten_segments()
-        if self._extract_selected >= len(flat):
-            return
-        p_idx, s_idx, seg = flat[self._extract_selected]
+        page, index, seg = self._selected_segment()
         menu = QMenu(self.canvas_right)
         act_delete = menu.addAction(f"删除选中片段（{seg['label']}）")
         menu.addSeparator()
         act_up = menu.addAction("上移")
+        act_up.setEnabled(index > 0)
         act_down = menu.addAction("下移")
+        act_down.setEnabled(index + 1 < len(self._extract_segments[page]))
         menu.addSeparator()
         act_replace = menu.addAction("重新提取替换…")
         action = menu.exec(self.canvas_right.mapToGlobal(pos))
+        menu.deleteLater()
         if action == act_delete:
             self._delete_selected_segment()
         elif action == act_up:
@@ -456,13 +352,15 @@ class ExtractMixin:
             self._replace_selected_segment()
 
     def _change_view_page(self, delta):
-        """切换查看的结果页（右侧工具栏翻页）。"""
-        non_empty = [p for p in (self._extract_segments or []) if p]
+        """浏览结果页不改变下一次追加或替换的目标。"""
         new_idx = self._extract_view_page + delta
-        if 0 <= new_idx < len(non_empty):
+        count = len(self._extract_segments or ())
+        if 0 <= new_idx < count:
             self._extract_view_page = new_idx
             self._extract_selected = -1
             self._refresh_extract_preview()
+            if self._extract_replace_target is None:
+                self._extract_note(f"正在查看结果页 {new_idx+1} · 下一片将追加到结果页 {count}")
 
     # === 导出（统一弹窗：OK + 打开文档 + 显示详细信息/导出报告）===
 
@@ -472,6 +370,7 @@ class ExtractMixin:
         if doc is None or len(doc) == 0:
             QMessageBox.information(self, "提示", "还没有提取任何内容。")
             return
+        source = self.doc
         if (any(item.get("manual") or item.get("ocr") or item.get("_pending") for item in self.page_data.values())
                 or self.pdf_open_password or self.pdf_edit_password
                 or getattr(self, "_source_restricted", False) or getattr(self, "_source_had_password", False)):
@@ -487,7 +386,13 @@ class ExtractMixin:
         if not fname:
             return
         try:
+            if self.doc is not source or doc is not self._extract_result_doc:
+                raise ExportValidationError("提取内容已变化，请重新核对后导出。")
             self._source_revision.verify()
+            # 先按当前原稿核对片段来源和报告，防止文件写出后才发现页码失效。
+            if len(doc) != sum(1 for page in self._extract_segments if page):
+                raise ExportValidationError("提取结果页码与预览不一致，请重新提取。")
+            report_text = build_extract_report(self._extract_segments, src_doc=source)
             save_verified_pdf(doc, fname, {"garbage": 4, "deflate": True, "clean": True}, {},
                               self.file_path, source_revision=self._source_revision)
         except Exception as e:
@@ -495,7 +400,6 @@ class ExtractMixin:
             return
         # cp123: 统一弹窗（OK + 打开文档 + 详细信息/导出报告）
         self._extract_saved = True
-        report_text = build_extract_report(self._extract_segments, src_doc=self.doc)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle("提取完成")
@@ -509,6 +413,7 @@ class ExtractMixin:
         box.addButton(QMessageBox.StandardButton.Ok)
         box.exec()
         clicked = box.clickedButton()
+        box.deleteLater()
         if clicked is btn_open_doc:
             ok, err = open_path_in_system(fname)
             if not ok:
@@ -516,6 +421,7 @@ class ExtractMixin:
         elif clicked is btn_reload:
             # cp128: 回炉打开——用本软件打开提取结果，继续脱敏（逻辑闭环）
             self._reload_extracted_file(fname)
+            return
         elif clicked is btn_export_report:
             try:
                 report_fname = save_report_copy(fname, report_text, extraction=True)

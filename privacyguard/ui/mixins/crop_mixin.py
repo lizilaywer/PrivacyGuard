@@ -25,6 +25,8 @@
     3. _on_crop_region_selected() → 确认对话框 → 执行截去 → 刷新 + 撤销快照
     4. exit_crop_mode() → 退出纵向框选模式
 """
+import math
+
 from PyQt6.QtWidgets import QMessageBox
 
 from privacyguard.utils.helpers_pdf import crop_vertical_region_from_page
@@ -51,6 +53,7 @@ class CropMixin:
             self.set_page_view_mode(False)
         self._crop_active = True
         self.canvas_left.vertical_select_mode = True
+        self.crop_preview.set_active(True)
         # 确保不在手动遮罩框选模式（互斥）
         self.canvas_left.manual_replace_prompt = False
         # 接线信号（幂等：先断开再连接，避免重复）
@@ -65,6 +68,9 @@ class CropMixin:
         """退出截去模式。"""
         self._crop_active = False
         self.canvas_left.vertical_select_mode = False
+        self.canvas_left.manual_replace_prompt = getattr(self, "manual_replace_prompt", False)
+        self.crop_preview.set_active(False)
+        self._clear_info_bar_message()
         try:
             self.canvas_left.vertical_region_selected.disconnect(self._on_crop_region_selected)
         except TypeError:
@@ -76,20 +82,33 @@ class CropMixin:
             return
         if self._structural_ops_locked_by_scan():
             return
-        page_h = max(1, self.doc[page_idx].rect.height)
-        mapped_hits = crop_page_hits(self.page_data.get(page_idx), y_min, y_max,
-                                    self.doc[page_idx].rect.width, page_h)
+        page_h = self.doc[page_idx].rect.height
+        if not all(map(math.isfinite, (page_h, y_min, y_max))):
+            return
+        y_min, y_max = max(0., y_min), min(page_h, y_max)
+        if y_max - y_min < 1 or page_h - (y_max - y_min) < 1:
+            QMessageBox.warning(self, "截去失败", "截去区域和剩余页面均需至少 1 pt，请重新选择。")
+            return
+        origin = self.doc
+        generation = getattr(self, "_document_generation", None)
         region_r = y_max - y_min
         reply = QMessageBox.question(
             self, "确认截去",
             f"将截去第 {page_idx + 1} 页的纵向区域（高 {region_r:.0f}pt，"
             f"占该页 {region_r / page_h * 100:.0f}%），\n"
-            f"上下部分自动拼接，保持原始矢量内容。\n确定继续？",
+            f"上下部分自动拼接，剩余高度 {page_h - region_r:.1f} pt。\n"
+            "仅修改工作副本，可撤销。请核对接缝和遮罩。\n确定继续？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
         if reply != QMessageBox.StandardButton.Yes:
             return
+        if (self.doc is not origin or getattr(self, "_document_generation", None) != generation
+                or not self._crop_active or self.current_page != page_idx):
+            self._set_info_bar_message("页面已经变动，请核对后重新选择。")
+            return
         try:
+            mapped_hits = crop_page_hits(self.page_data.get(page_idx), y_min, y_max,
+                                         origin[page_idx].rect.width, page_h)
             with PageEdit(self) as edit:
                 new_h = crop_vertical_region_from_page(edit.doc, page_idx, y_min, y_max)
                 edit.pages[page_idx] = mapped_hits
@@ -114,6 +133,7 @@ class CropMixin:
             self._rebuild_page_grid()
         else:
             self.render_view()
+            self.crop_preview.mark_seam(y_min)
         self._set_info_bar_message(
             f"✂ 已截去第 {page_idx + 1} 页区域（新页高 {new_h:.0f}pt），导出时生效")
         # cp133: 只在变更后记一次快照（与旋转/删除等结构操作一致；before 快照由撤销栈自然提供）

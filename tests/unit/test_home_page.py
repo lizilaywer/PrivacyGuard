@@ -87,6 +87,21 @@ class TestHomePage(TestCase):
         self.assertIn("*.doc", one.call_args_list[1].args[-1])
         self.assertIn("*.tiff", many.call_args.args[-1])
 
+    def test_high_zoom_can_scroll_to_both_codes_without_losing_their_edges(self):
+        # 800 physical pixels at 300%, minus the desktop window border.
+        page = self.page
+        for width in (550, 300, 247, 320, 247, 550):
+            with self.subTest(width=width):
+                self.resize(width, 240)
+                viewport = self.view.viewport()
+                self.assertEqual(self.view.horizontalScrollBar().maximum(), 0)
+                for control in (page.manual, page.feedback, page.open_button, *page.tools,
+                                page.account, page.donate):
+                    self.view.ensureWidgetVisible(control, 1, 1)
+                    self.app.processEvents()
+                    bounds = QRect(control.mapTo(viewport, QPoint()), control.size())
+                    self.assertTrue(viewport.rect().contains(bounds), control.objectName())
+
     def test_keyboard_still_dispatches_once_after_relayout(self):
         page, received = self.page, []
         page.manualRequested.connect(lambda: received.append("manual"))

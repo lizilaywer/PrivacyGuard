@@ -647,7 +647,7 @@ class SettingsLayoutMixin:
         for label in [getattr(self, "lbl_settings_common_tag", None), getattr(self, "lbl_settings_advanced_tag", None)]:
             if label:
                 label.setStyleSheet(
-                    f"color: {theme['primary']}; background-color: #E9F1FB; border: 1px solid {theme['border']}; "
+                    f"color: {theme['primary']}; background-color: {theme['hover']}; border: 1px solid {theme['border']}; "
                     f"border-radius: 10px; padding: 6px 10px; font-size: {hero_tag_size}px; font-weight: 700;"
                 )
         if hasattr(self, "settings_overview_title"):
@@ -745,23 +745,7 @@ class SettingsLayoutMixin:
             label.setStyleSheet(
                 f"color: {theme['text_secondary']}; font-size: {hint_size}px; font-weight: 700; letter-spacing: 0.04em;"
             )
+        from privacyguard.ui.office_style import button_rules
         for button in getattr(self, "settings_quick_jump_buttons", []):
-            button.setStyleSheet(
-                f"""
-                QPushButton {{
-                    background-color: #FBFCFE;
-                    color: {theme["text"]};
-                    border: 1px solid {theme["border"]};
-                    border-radius: 10px;
-                    padding: 8px 14px;
-                    font-size: {quick_jump_font_size}px;
-                    font-weight: 600;
-                }}
-                QPushButton:hover {{
-                    background-color: {theme["hover"]};
-                    border-color: {theme["primary"]};
-                    color: {theme["primary"]};
-                }}
-                """
-            )
-
+            button.setStyleSheet(button_rules(role="emphasis") + (
+                f"QPushButton {{ padding: 7px 12px; font-size: {quick_jump_font_size}px; }}"))

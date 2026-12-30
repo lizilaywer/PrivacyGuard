@@ -29,6 +29,8 @@ class FeedbackDialog(QDialog):
     """开发者信息与反馈对话框"""
     def __init__(self, parent=None, config=None):
         super().__init__(parent)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(self)
 
         # v37.4.1: 修复 Windows 深色模式下对话框显示问题
         self.setWindowFlags(
@@ -44,7 +46,8 @@ class FeedbackDialog(QDialog):
             dialog_height = config.get("app.window.dialog_feedback_height", 600)
         else:
             dialog_width, dialog_height = 480, 600
-        self.resize(dialog_width, dialog_height)
+        from privacyguard.ui.office_style import fit_dialog
+        fit_dialog(self, dialog_width, dialog_height)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         # 反馈链接
@@ -57,8 +60,8 @@ class FeedbackDialog(QDialog):
         self.theme = Theme.LIGHT if not parent or not hasattr(parent, 'is_dark') or not parent.is_dark else Theme.DARK
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(16)
-        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(10)
+        layout.setContentsMargins(20, 14, 20, 14)
 
         # === 标题区域 ===
         title_layout = QHBoxLayout()
@@ -126,19 +129,8 @@ class FeedbackDialog(QDialog):
         row1.addStretch()
 
         wx_qr_btn = QPushButton("扫码关注")
-        wx_qr_btn.setFixedSize(70, 24)
-        wx_qr_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['primary']};
-                border: none;
-                border-radius: 4px;
-                font-size: 11px;
-                color: white;
-            }}
-            QPushButton:hover {{
-                background: #0056CC;
-            }}
-        """)
+        wx_qr_btn.setMinimumSize(78, 30)
+        wx_qr_btn.setProperty("pgRole", "emphasis")
         wx_qr_btn.clicked.connect(self._show_wx_qrcode)
         row1.addWidget(wx_qr_btn)
         social_layout.addLayout(row1)
@@ -157,19 +149,7 @@ class FeedbackDialog(QDialog):
         row2.addStretch()
 
         copy_btn = QPushButton("复制")
-        copy_btn.setFixedSize(50, 24)
-        copy_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['hover']};
-                border: none;
-                border-radius: 4px;
-                font-size: 11px;
-                color: {self.theme['text']};
-            }}
-            QPushButton:hover {{
-                background: {self.theme['pressed']};
-            }}
-        """)
+        copy_btn.setMinimumSize(56, 30)
         copy_btn.clicked.connect(lambda checked, a=other_account: self._copy_to_clipboard(a))
         row2.addWidget(copy_btn)
         social_layout.addLayout(row2)
@@ -195,9 +175,9 @@ class FeedbackDialog(QDialog):
         """)
         dev_layout = QVBoxLayout(dev_group)
         dev_intro = QLabel(
-            "<b>汪立</b><br><br>"
+            "<b>汪立</b><br>"
             "安徽始信律师事务所执业律师<br>"
-            "全栈律师 | 前教师 | 退伍军人<br><br>"
+            "全栈律师 | 前教师 | 退伍军人<br>"
             "📧 邮箱: <a href='mailto:491445490@qq.com'>491445490@qq.com</a>"
         )
         dev_intro.setWordWrap(True)
@@ -215,58 +195,18 @@ class FeedbackDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(12)
 
-        feedback_btn = QPushButton("📝 反馈建议")
-        feedback_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['primary']};
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px 24px;
-                font-size: 14px;
-                font-weight: 500;
-            }}
-            QPushButton:hover {{
-                background: {Theme.adjust_color(self.theme['primary'], -20)};
-            }}
-        """)
+        feedback_btn = QPushButton("反馈建议")
+        feedback_btn.setProperty("pgRole", "primary")
         feedback_btn.clicked.connect(self._open_feedback)
         btn_layout.addWidget(feedback_btn)
 
         # 新增：使用手册按钮
-        manual_btn = QPushButton("📖 使用手册")
-        manual_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['info'] if 'info' in self.theme else '#17a2b8'};
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px 24px;
-                font-size: 14px;
-                font-weight: 500;
-            }}
-            QPushButton:hover {{
-                background: {Theme.adjust_color(self.theme['info'] if 'info' in self.theme else '#17a2b8', -20)};
-            }}
-        """)
+        manual_btn = QPushButton("使用手册")
         manual_btn.clicked.connect(self._open_manual)
         btn_layout.addWidget(manual_btn)
 
-        donate_btn = QPushButton("☕ 打赏支持")
-        donate_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['success']};
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 12px 24px;
-                font-size: 14px;
-                font-weight: 500;
-            }}
-            QPushButton:hover {{
-                background: {Theme.adjust_color(self.theme['success'], -20)};
-            }}
-        """)
+        donate_btn = QPushButton("打赏支持")
+        donate_btn.setProperty("pgRole", "emphasis")
         donate_btn.clicked.connect(self._show_donate)
         btn_layout.addWidget(donate_btn)
 
@@ -287,7 +227,7 @@ class FeedbackDialog(QDialog):
                 background: {self.theme['surface']};
                 border: 1px solid {self.theme['border']};
                 border-radius: 8px;
-                padding: 12px;
+                padding: 6px;
                 color: {self.theme['text_secondary']};
                 font-size: 11px;
             }}
@@ -306,19 +246,6 @@ class FeedbackDialog(QDialog):
 
         # === 关闭按钮 ===
         close_btn = QPushButton("关闭")
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['hover']};
-                color: {self.theme['text']};
-                border: none;
-                border-radius: 8px;
-                padding: 10px;
-                font-size: 13px;
-            }}
-            QPushButton:hover {{
-                background: {self.theme['pressed']};
-            }}
-        """)
         close_btn.clicked.connect(self.accept)
         layout.addWidget(close_btn)
 
@@ -335,11 +262,8 @@ class FeedbackDialog(QDialog):
         dialog = QDialog(self)
         dialog.setWindowTitle("关注微信公众号")
         dialog.setFixedSize(400, 480)
-        dialog.setStyleSheet(f"""
-            QDialog {{
-                background: {self.theme['background']}
-            }}
-        """)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(dialog)
 
         layout = QVBoxLayout(dialog)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -400,18 +324,6 @@ class FeedbackDialog(QDialog):
         # 关闭按钮
         close_btn = QPushButton("关闭")
         close_btn.setFixedSize(100, 32)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {self.theme['primary']};
-                color: white;
-                border: none;
-                border-radius: 6px;
-                font-size: 13px;
-            }}
-            QPushButton:hover {{
-                background: #0056CC;
-            }}
-        """)
         close_btn.clicked.connect(dialog.close)
         layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 

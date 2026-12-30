@@ -21,7 +21,8 @@ class DirectionReviewDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("查看识别方向")
         apply_office_style(self)
-        self.resize(690, 630)
+        from privacyguard.ui.office_style import fit_dialog
+        fit_dialog(self, 690, 630)
         self.pages = pages
         self.render = render
         self.changes = {}
@@ -62,6 +63,7 @@ class DirectionReviewDialog(QDialog):
         self.right = QPushButton("右转 90°")
         self.original = QPushButton("原方向")
         self.jump = QPushButton("到原页核对")
+        self.jump.setProperty("pgRole", "emphasis")
         for button in (self.left, self.right, self.original):
             controls.addWidget(button)
         controls.addStretch()
@@ -71,6 +73,7 @@ class DirectionReviewDialog(QDialog):
         self.rotate_all = QPushButton(f"按建议转正 {len(self._bulk)} 页…")
         self.rotate_all.setVisible(len(self._bulk) > 1)
         self.rotate_one = QPushButton("按预览旋转本页")
+        self.rotate_one.setProperty("pgRole", "primary")
         close = QPushButton("关闭")
         actions.addWidget(self.rotate_all)
         actions.addStretch()

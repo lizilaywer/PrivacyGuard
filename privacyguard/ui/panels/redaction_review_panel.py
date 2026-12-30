@@ -35,6 +35,7 @@ class RedactionReviewPanel(QWidget):
         self.watermark_button.hide()
         layout.addWidget(self.watermark_button)
         self.inspect_button = QPushButton("本页小字、二维码等补查")
+        self.inspect_button.setProperty("pgRole", "emphasis")
         self.inspect_button.setToolTip("补查本页小字、二维码及文字层中的银行账号和发票号码。选中候选并点确认才添加遮罩。")
         self.inspect_button.clicked.connect(self.inspect_requested)
         layout.addWidget(self.inspect_button)
@@ -63,6 +64,8 @@ class RedactionReviewPanel(QWidget):
         self.action_buttons = {}
         for index, (text, action) in enumerate((("定位", "locate"), ("确认", "confirmed"), ("排除此处", "excluded"), ("恢复遮罩", "restore"))):
             button = QPushButton(text)
+            if action == "confirmed":
+                button.setProperty("pgRole", "primary")
             button.clicked.connect(lambda _checked=False, act=action: self._action(act))
             row.addWidget(button, index//2, index%2)
             self.action_buttons[action] = button

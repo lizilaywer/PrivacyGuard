@@ -4,7 +4,7 @@
 # 附加条款（署名、来源、名称）见仓库根目录的 NOTICE；修改或再分发时必须保留本声明。
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
-"""Mint start screen. The main window owns all file validation and dispatch."""
+"""Start screen. The main window owns all file validation and dispatch."""
 from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon, QPainter
 from PyQt6.QtWidgets import (
@@ -13,21 +13,23 @@ from PyQt6.QtWidgets import (
 )
 
 from privacyguard.ui.dialogs.home_qr import HomeQrButton
+from privacyguard.ui.office_style import button_rules
 from privacyguard.utils.app_paths import resource_root
+from theme import Theme
 
 
 _CENTER = Qt.AlignmentFlag.AlignCenter
 _HORIZONTAL = QBoxLayout.Direction.LeftToRight
 _VERTICAL = QBoxLayout.Direction.TopToBottom
 _ROUTES = (
-    ("pdf", "PDF 脱敏", "自动识别或手动遮罩", "#ffeded", "PDF 文档 (*.pdf)"),
-    ("word", "Word 替换", "替换文字并对比预览", "#eaf1ff", "Word 文档 (*.docx *.doc)"),
+    ("pdf", "PDF 脱敏", "自动识别或手动遮罩", Theme.LIGHT["danger_soft"], "PDF 文档 (*.pdf)"),
+    ("word", "Word 替换", "替换文字并对比预览", Theme.LIGHT["hover"], "Word 文档 (*.docx *.doc)"),
     ("batch", "批量 Word", "多份文档统一替换", "#f1edff", ""),
-    ("images", "图片合并 PDF", "调整图片顺序后合并", "#e4f7f2", "图片 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff)"),
+    ("images", "图片合并 PDF", "调整图片顺序后合并", Theme.LIGHT["hover"], "图片 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff)"),
 )
-_SUB = "#5b6f87"
-_DARK = "#172942"
-_WARM = "#934519"
+_SUB = Theme.LIGHT["text_secondary"]
+_DARK = Theme.LIGHT["text"]
+_WARM = Theme.LIGHT["warning"]
 
 
 def _icon(name):
@@ -91,26 +93,17 @@ class HomePage(QFrame):
 
     def __init__(self, viewport, license_link, attribution):
         super().__init__()
+        # Keep the original Qt object names for existing automation.
         self.setObjectName("mintHome")
-        self.setStyleSheet("""
-            QFrame#mintHome { background:white; border:none; }
-            QFrame#mintHero { background:#e8f7f2; border-radius:16px; }
-            QFrame#mintGift { background:#fff7e9; border-radius:15px; }
-            QFrame#mintLine { background:#dce5ef; border:none; }
-            QFrame#mintHome QPushButton {
-                background:transparent; color:#52677e; border:1px solid transparent;
-                border-radius:9px; padding:3px 7px; font-size:14px;
-            }
-            QFrame#mintHome QPushButton:hover { background:#eff8f5;color:#09715f; }
-            QFrame#mintHome QPushButton:pressed { background:#d9f2eb; }
-            QFrame#mintHome QPushButton:focus { border:2px solid #138875; }
-            QFrame#mintHome QPushButton#mintOpen {
-                background:#09715f; color:white; font-size:16px; font-weight:600;
-            }
-            QFrame#mintHome QPushButton#mintOpen:hover { background:#09826d; }
-            QFrame#mintHome QPushButton#mintOpen:pressed { background:#075e50; }
-            QFrame#mintHome QPushButton#mintOpen:focus { border:2px solid #103945; }
-        """)
+        self.setStyleSheet(button_rules("QFrame#mintHome > QPushButton", "quiet") +
+                           button_rules("QPushButton#mintOpen", "primary") + """
+            QFrame#mintHome { background:%(surface)s; border:none; }
+            QFrame#mintHero { background:%(hover)s; border-radius:16px; }
+            QFrame#mintGift { background:%(warning_soft)s; border-radius:15px; }
+            QFrame#mintLine { background:%(border)s; border:none; }
+            QFrame#mintHome > QPushButton { padding:3px 7px; font-size:14px; font-weight:400; }
+            QPushButton#mintOpen { padding:3px 7px; font-size:16px; }
+        """ % Theme.LIGHT)
         self.body = _stack(QVBoxLayout(self))
         self._header()
         self._hero()
@@ -124,23 +117,27 @@ class HomePage(QFrame):
 
     def _header(self):
         self.header = _stack(QHBoxLayout(), 9)
-        self.header.addWidget(_Art("logo", 36))
-        self.header.addWidget(_label("脱敏卫士", 21, _DARK, 700))
+        identity = _stack(QHBoxLayout(), 9)
+        identity.addWidget(_Art("logo", 36))
+        identity.addWidget(_label("脱敏卫士", 21, _DARK, 700))
         self.brand = _label("PrivacyGuard", 14, _SUB, 600)
-        self.header.addWidget(self.brand)
+        identity.addWidget(self.brand)
         self.lock = QWidget()
         row = _stack(QHBoxLayout(self.lock), 6)
         row.setContentsMargins(10, 0, 0, 0)
         row.addWidget(_Art("shield", 18))
-        row.addWidget(_label("本地处理，文件不上传", 13, "#14745b"))
-        self.header.addWidget(self.lock)
-        self.header.addStretch()
+        row.addWidget(_label("本地处理，文件不上传", 13, Theme.LIGHT["primary_pressed"]))
+        identity.addWidget(self.lock)
+        identity.addStretch()
+        self.header.addLayout(identity)
         self.manual = _button("mintManual", "使用手册", "book")
         self.feedback = _button("mintFeedback", "反馈建议", "feedback")
         self.manual.clicked.connect(self.manualRequested)
         self.feedback.clicked.connect(self.feedbackRequested)
-        self.header.addWidget(self.manual)
-        self.header.addWidget(self.feedback)
+        actions = _stack(QHBoxLayout(), 9)
+        actions.addWidget(self.manual)
+        actions.addWidget(self.feedback)
+        self.header.addLayout(actions)
         self.body.addLayout(self.header)
 
     def _hero(self):
@@ -216,17 +213,17 @@ class HomePage(QFrame):
         self.account.setObjectName("mintAccount")
         self.donate = HomeQrButton("donate")
         self.donate.setObjectName("mintDonation")
-        follow = _stack(QHBoxLayout(), 14)
-        follow.addWidget(self.account)
+        self.follow = _stack(QHBoxLayout(), 14)
+        self.follow.addWidget(self.account, alignment=_CENTER)
         details = _stack(QVBoxLayout(), 5)
         details.addStretch()
-        details.addWidget(_label("微信公众号", 13, "#14745b"))
+        details.addWidget(_label("微信公众号", 13, Theme.LIGHT["primary"]))
         details.addWidget(_label("池州有个汪律师", 19, _DARK, 700))
         self.follow_tip = _label("扫码关注，了解新功能与办案技巧", 13)
         details.addWidget(self.follow_tip)
         details.addStretch()
-        follow.addLayout(details, 1)
-        self.support.addLayout(follow, 45)
+        self.follow.addLayout(details, 1)
+        self.support.addLayout(self.follow, 45)
         gift = QFrame()
         gift.setObjectName("mintGift")
         self.gift_row = _stack(QHBoxLayout(gift), 7)
@@ -241,7 +238,7 @@ class HomePage(QFrame):
         note.addWidget(self.tip)
         note.addStretch()
         self.gift_row.addLayout(note, 1)
-        self.gift_row.addWidget(self.donate)
+        self.gift_row.addWidget(self.donate, alignment=_CENTER)
         self.support.addWidget(gift, 55)
         self.body.addLayout(self.support)
 
@@ -255,13 +252,13 @@ class HomePage(QFrame):
         contact.addWidget(self.email)
         contact.addStretch()
         self.footer.addLayout(contact)
-        rights = _stack(QHBoxLayout(), 8)
+        self.rights = _stack(QHBoxLayout(), 8)
         link.setStyleSheet("font-size:12px;")
         copyright_label.setStyleSheet(f"font-size:12px;color:{_SUB};")
-        rights.addStretch()
-        rights.addWidget(link)
-        rights.addWidget(copyright_label)
-        self.footer.addLayout(rights)
+        self.rights.addStretch()
+        self.rights.addWidget(link)
+        self.rights.addWidget(copyright_label)
+        self.footer.addLayout(self.rights)
         self.body.addLayout(self.footer)
 
     def _arrange_tools(self, cols):
@@ -282,13 +279,14 @@ class HomePage(QFrame):
         width, height = self._viewport.width(), self._viewport.height()
         tight, narrow = height < 600, width < 730
         columns = 4 if width >= 806 else (2 if width >= 416 else 1)
-        side = 100 if tight or narrow else (124 if height < 680 or width < 930 else 144)
+        # Leave room for three physical pixels per QR module at 100% scaling.
+        side = 100 if tight or narrow else (138 if height < 680 or width < 930 else 150)
         pad = max(12, width // 31, (width - 1480) // 2)
         trim = max(0, (height - 1040) // 2)
         full, small, tiny = width >= 940, width < 600, width < 470
-        short_header = width < 780
+        short_header, stacked = width < 780, width < 320
         v = 7 if tight else max(15, min(32, (height - 490) // 16))
-        key = (pad, columns, side, tight, narrow, full, small, tiny, short_header, v, trim)
+        key = (pad, columns, side, tight, narrow, full, small, tiny, short_header, stacked, v, trim)
         if self._layout_key == key:
             return
         self._layout_key = key
@@ -297,6 +295,11 @@ class HomePage(QFrame):
         self.brand.setVisible(not small)
         self.lock.setVisible(not short_header)
         self.header.setSpacing(3 if tiny else 9)
+        # At very high zoom the viewport can be narrower than a QR and its caption.
+        for row in (self.header, self.follow, self.gift_row, self.rights):
+            row.setDirection(_VERTICAL if stacked else _HORIZONTAL)
+        self.subtitle.setWordWrap(stacked)
+        self.author.setWordWrap(stacked)
         for button in (self.manual, self.feedback):
             button.setIconSize(QSize(0, 0) if tiny else QSize(19, 19))
         self.art.setVisible(not small)
@@ -305,7 +308,7 @@ class HomePage(QFrame):
         self.hero_row.setContentsMargins(inset, v, inset, v)
         font = 24 if narrow or tight else 36 if full else 30
         self.headline.setStyleSheet(f"font-size:{font}px;font-weight:700;color:{_DARK};")
-        self.open_button.setFixedSize(156, 42 if tight else 46)
+        self.open_button.setFixedSize(156 if narrow else 164, 42 if tight else 46)
         if columns != self._columns:
             self._columns = columns
             self._arrange_tools(columns)

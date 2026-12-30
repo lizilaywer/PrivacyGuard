@@ -54,6 +54,75 @@ class ManualRegionRedactDialog(QDialog):
         self.txt_recognized.setMaximumHeight(150)
         layout.addWidget(self.txt_recognized)
 
+        self._add_text_tools(layout)
+        search_row = QHBoxLayout()
+        search_row.addStretch()
+        self.cb_search_all = QCheckBox("根据已识别的文字查找全文并遮罩")
+        self.cb_search_all.setChecked(False)
+        # cp128: 提取模式下禁用全文遮罩（避免对原文档搜索造成逻辑混乱）
+        if disable_search_all:
+            self.cb_search_all.setEnabled(False)
+            self.cb_search_all.setToolTip("提取模式下不可用（全文遮罩作用于原文档）")
+        search_row.addWidget(self.cb_search_all)
+        layout.addLayout(search_row)
+        if disable_search_all:
+            # 隐藏全文遮罩相关提示（提取模式下不显示）
+            pass
+        else:
+            search_hint = QLabel(
+                "勾选后，以上方文字为一个整体，在整个 PDF 查找并遮罩。"
+                "扫描件会自动逐页 OCR，耗时与智能扫描相当。"
+            )
+            search_hint.setWordWrap(True)
+            search_hint.setObjectName("manualRegionHint")
+            search_hint.setProperty("pgRole", "hint")
+            layout.addWidget(search_hint)
+
+        replace_row = QHBoxLayout()
+        replace_row.setSpacing(8)
+        lbl_replace = QLabel("替换文本:")
+        replace_row.addWidget(lbl_replace)
+        self.input_replace = QLineEdit()
+        self.input_replace.setPlaceholderText("输入遮罩后叠加的替换文本（留空=纯遮罩）")
+        replace_row.addWidget(self.input_replace)
+        layout.addLayout(replace_row)
+        replace_hint = QLabel("若勾选了全文遮罩，所有被遮罩的区域都会叠加这个替换文本。")
+        replace_hint.setWordWrap(True)
+        replace_hint.setObjectName("manualRegionHint")
+        replace_hint.setProperty("pgRole", "hint")
+        layout.addWidget(replace_hint)
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        # cp65: 最左端"纯遮罩"按钮——即便弹窗已开启，本次也只做纯遮罩
+        # （清空替换文本 + 关闭全文遮罩 + 置标志后 accept）
+        self.btn_pure_mask = QPushButton("仅遮当前框")
+        self.btn_pure_mask.setObjectName("manualRegionPureMask")
+        self.btn_pure_mask.setProperty("pgRole", "emphasis")
+        self.btn_pure_mask.setToolTip("本次只遮罩框选区域，不叠加替换文本、不做全文遮罩")
+        self.btn_pure_mask.setMinimumHeight(34)
+        self.btn_pure_mask.setMinimumWidth(96)
+        self.btn_pure_mask.clicked.connect(self._accept_pure_mask)
+        btn_row.addWidget(self.btn_pure_mask)
+        btn_row.addStretch()
+        btn_cancel = QPushButton("取消")
+        btn_cancel.setObjectName("manualRegionCancel")
+        btn_cancel.setMinimumHeight(34)
+        btn_cancel.setMinimumWidth(96)
+        btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(btn_cancel)
+        btn_ok = QPushButton("确定")
+        btn_ok.setObjectName("manualRegionOk")
+        btn_ok.setProperty("pgRole", "primary")
+        self.cb_search_all.toggled.connect(lambda checked: btn_ok.setText("查找并遮罩全文" if checked else "确定"))
+        btn_ok.setDefault(True)
+        btn_ok.setMinimumHeight(34)
+        btn_ok.setMinimumWidth(116)
+        btn_ok.clicked.connect(self.accept)
+        btn_row.addWidget(btn_ok)
+        layout.addLayout(btn_row)
+
+    def _add_text_tools(self, layout):
         # cp74: 识别文字框下方小工具：去空白 / 复制
         text_tools_row = QHBoxLayout()
         text_tools_row.setSpacing(8)
@@ -75,104 +144,10 @@ class ManualRegionRedactDialog(QDialog):
         text_tools_row.addStretch()
         layout.addLayout(text_tools_row)
 
-        search_row = QHBoxLayout()
-        search_row.addStretch()
-        self.cb_search_all = QCheckBox("根据已识别的文字查找全文并遮罩")
-        self.cb_search_all.setChecked(False)
-        # cp128: 提取模式下禁用全文遮罩（避免对原文档搜索造成逻辑混乱）
-        if disable_search_all:
-            self.cb_search_all.setEnabled(False)
-            self.cb_search_all.setToolTip("提取模式下不可用（全文遮罩作用于原文档）")
-        search_row.addWidget(self.cb_search_all)
-        layout.addLayout(search_row)
-        if disable_search_all:
-            # 隐藏全文遮罩相关提示（提取模式下不显示）
-            pass
-        else:
-            search_hint = QLabel(
-                "勾选后，以上方文字为一个整体，在整个 PDF 查找并遮罩。"
-                "扫描件会自动逐页 OCR，耗时与智能扫描相当。"
-            )
-            search_hint.setWordWrap(True)
-            search_hint.setObjectName("manualRegionHint")
-            layout.addWidget(search_hint)
-
-        replace_row = QHBoxLayout()
-        replace_row.setSpacing(8)
-        lbl_replace = QLabel("替换文本:")
-        replace_row.addWidget(lbl_replace)
-        self.input_replace = QLineEdit()
-        self.input_replace.setPlaceholderText("输入遮罩后叠加的替换文本（留空=纯遮罩）")
-        replace_row.addWidget(self.input_replace)
-        layout.addLayout(replace_row)
-        replace_hint = QLabel("若勾选了全文遮罩，所有被遮罩的区域都会叠加这个替换文本。")
-        replace_hint.setWordWrap(True)
-        replace_hint.setObjectName("manualRegionHint")
-        layout.addWidget(replace_hint)
-
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(10)
-        # cp65: 最左端"纯遮罩"按钮——即便弹窗已开启，本次也只做纯遮罩
-        # （清空替换文本 + 关闭全文遮罩 + 置标志后 accept）
-        self.btn_pure_mask = QPushButton("仅遮当前框")
-        self.btn_pure_mask.setObjectName("manualRegionPureMask")
-        self.btn_pure_mask.setToolTip("本次只遮罩框选区域，不叠加替换文本、不做全文遮罩")
-        self.btn_pure_mask.setMinimumHeight(34)
-        self.btn_pure_mask.setMinimumWidth(96)
-        self.btn_pure_mask.clicked.connect(self._accept_pure_mask)
-        btn_row.addWidget(self.btn_pure_mask)
-        btn_row.addStretch()
-        btn_cancel = QPushButton("取消")
-        btn_cancel.setObjectName("manualRegionCancel")
-        btn_cancel.setMinimumHeight(34)
-        btn_cancel.setMinimumWidth(96)
-        btn_cancel.clicked.connect(self.reject)
-        btn_row.addWidget(btn_cancel)
-        btn_ok = QPushButton("确定")
-        btn_ok.setObjectName("manualRegionOk")
-        self.cb_search_all.toggled.connect(lambda checked: btn_ok.setText("查找并遮罩全文" if checked else "确定"))
-        btn_ok.setDefault(True)
-        btn_ok.setMinimumHeight(34)
-        btn_ok.setMinimumWidth(116)
-        btn_ok.clicked.connect(self.accept)
-        btn_row.addWidget(btn_ok)
-        layout.addLayout(btn_row)
-
     def _apply_theme(self):
         """浅色主题，与其他对话框一致（防 Windows 深色模式发黑）。"""
-        from theme import Theme
-        theme = Theme.LIGHT
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {theme["background"]}; }}
-            QLabel {{ color: {theme["text"]}; background: transparent; }}
-            QLabel#manualRegionHint {{ color: {theme["text_secondary"]}; font-size: 11px; }}
-            QPlainTextEdit, QLineEdit {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px;
-            }}
-            QCheckBox {{ color: {theme["text"]}; }}
-            QPushButton {{ outline: none; }}
-            QPushButton#manualRegionOk {{
-                background-color: {theme["primary"]}; color: white; border: none;
-                border-radius: 6px; padding: 6px 18px; font-weight: 600;
-            }}
-            QPushButton#manualRegionOk:hover {{ background-color: #0A84FF; }}
-            QPushButton#manualRegionCancel {{
-                background-color: #F2F2F7; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px 18px;
-            }}
-            QPushButton#manualRegionPureMask {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #C7C7CC; border-radius: 6px; padding: 6px 18px;
-            }}
-            QPushButton#manualRegionPureMask:hover {{ background-color: #F2F2F7; }}
-            QPushButton#manualRegionMiniBtn {{
-                background-color: #F2F2F7; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 5px; padding: 3px 12px;
-                font-size: 12px;
-            }}
-            QPushButton#manualRegionMiniBtn:hover {{ background-color: #E5E5EA; }}
-        """)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(self)
 
     def _strip_whitespace(self):
         """cp74: 去除识别文字中的所有空白（空格/制表符/换行等）。"""

@@ -83,6 +83,7 @@ class EncryptSettingsDialog(QDialog):
                       "密码不会被保存，仅当前会话有效。")
         hint.setWordWrap(True)
         hint.setObjectName("encryptHint")
+        hint.setProperty("pgRole", "hint")
         layout.addWidget(hint)
 
         btn_row = QHBoxLayout()
@@ -96,6 +97,7 @@ class EncryptSettingsDialog(QDialog):
         btn_row.addWidget(btn_cancel)
         btn_ok = QPushButton("确定")
         btn_ok.setObjectName("encryptOk")
+        btn_ok.setProperty("pgRole", "primary")
         btn_ok.setDefault(True)
         btn_ok.setMinimumHeight(34)
         btn_ok.setMinimumWidth(116)
@@ -114,28 +116,8 @@ class EncryptSettingsDialog(QDialog):
         self.input_edit.setEchoMode(mode)
 
     def _apply_theme(self):
-        from theme import Theme
-        theme = Theme.LIGHT
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {theme["background"]}; }}
-            QLabel {{ color: {theme["text"]}; background: transparent; }}
-            QLabel#encryptHint {{ color: {theme["text_secondary"]}; font-size: 11px; }}
-            QLineEdit {{
-                background-color: #FFFFFF; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px;
-            }}
-            QCheckBox {{ color: {theme["text"]}; }}
-            QPushButton {{ outline: none; }}
-            QPushButton#encryptOk {{
-                background-color: {theme["primary"]}; color: white; border: none;
-                border-radius: 6px; padding: 6px 18px; font-weight: 600;
-            }}
-            QPushButton#encryptOk:hover {{ background-color: #0A84FF; }}
-            QPushButton#encryptCancel {{
-                background-color: #F2F2F7; color: {theme["text"]};
-                border: 1px solid #D1D1D6; border-radius: 6px; padding: 6px 18px;
-            }}
-        """)
+        from privacyguard.ui.office_style import apply_office_style
+        apply_office_style(self)
 
     @property
     def open_password(self):

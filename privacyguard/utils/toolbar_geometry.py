@@ -41,13 +41,21 @@ def make_room_for_growth(window, width, height=0, screen=None):
     window.move(left, top)
 
 
+def workbench_width_floor(window):
+    """旧配置的默认下限按工作台区分。保留用户自定值，屏幕放不下时另行收敛。"""
+    width = getattr(window, "_base_min_window_width", 1100)
+    if getattr(window, "current_ui_mode", None) == "pdf" and width == 1120:
+        return 800
+    return width
+
+
 def fit_window_minimum(window, *, idle, screen=None):
     """Keep the native title bar reachable even on high-DPI laptop screens.
 
     Use logical pixels. Restore the configured workbench floor on entry, then
     let cp73 raise it for the visible toolbar. Never scale Qt geometry twice.
     """
-    width, height = window._base_min_window_width, window._base_min_window_height
+    width, height = workbench_width_floor(window), window._base_min_window_height
     if idle:
         width, height = min(550, width), min(360, height)
     display = screen or window.screen()

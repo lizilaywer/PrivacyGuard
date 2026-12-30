@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtGui import QPixmap, QIcon
 from PyQt6.QtCore import Qt, QSize
 
-from theme import Theme
 
 
 class ImageListDialog(QDialog):
@@ -36,7 +35,8 @@ class ImageListDialog(QDialog):
             dialog_height = config.get("app.window.dialog_image_list_height", 500)
         else:
             dialog_width, dialog_height = 600, 500
-        self.resize(dialog_width, dialog_height)
+        from privacyguard.ui.office_style import fit_dialog
+        fit_dialog(self, dialog_width, dialog_height)
         self.image_paths = image_paths
 
         layout = QVBoxLayout(self)
@@ -72,6 +72,7 @@ class ImageListDialog(QDialog):
         # 按钮
         btn_layout = QHBoxLayout()
         btn_ok = QPushButton("确认合并")
+        btn_ok.setProperty("pgRole", "primary")
         btn_ok.clicked.connect(self.accept)
         btn_cancel = QPushButton("取消")
         btn_cancel.clicked.connect(self.reject)
@@ -84,50 +85,8 @@ class ImageListDialog(QDialog):
 
     def _apply_dialog_theme(self):
         """应用对话框浅色主题样式（v37.4.1: 修复 Windows 深色模式显示问题）"""
-        theme = Theme.LIGHT
-
-        self.setStyleSheet(f"""
-            QDialog {{
-                background-color: {theme["background"]};
-            }}
-            QWidget {{
-                background-color: {theme["background"]};
-                color: {theme["text"]};
-            }}
-            QLabel {{
-                color: {theme["text"]};
-                background-color: transparent;
-            }}
-            QListWidget {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 6px;
-                padding: 8px;
-            }}
-            QListWidget::item {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                padding: 8px;
-                border-radius: 4px;
-            }}
-            QListWidget::item:selected {{
-                background-color: {theme["primary"]};
-                color: white;
-            }}
-            QPushButton {{
-                background-color: {theme["primary"]};
-                color: white;
-                border: none;
-                border-radius: 8px;
-                padding: 10px 20px;
-                font-weight: 600;
-            }}
-            QPushButton:hover {{
-                background-color: {theme["primary"]};
-                opacity: 0.9;
-            }}
-        """)
+        from privacyguard.ui.office_style import office_rules
+        self.setStyleSheet(office_rules() + "QListWidget::item { padding: 8px; }")
 
     def get_ordered_paths(self):
         """获取排序后的图片路径"""

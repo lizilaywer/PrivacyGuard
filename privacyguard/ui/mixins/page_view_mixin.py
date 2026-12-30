@@ -124,26 +124,8 @@ class PageViewMixin:
             lambda _v: self._grid_refresh_timer.start())
         row.addWidget(self.page_grid_scroll, 1)
 
-        container.setStyleSheet("""
-            QFrame#pageOpsSidebar {
-                background: #F7FAFD; border: 1px solid #E4EBF3; border-radius: 10px;
-            }
-            QFrame#pageOpsSidebar QPushButton {
-                border: none; background: transparent; border-radius: 8px; outline: none;
-            }
-            QFrame#pageOpsSidebar QPushButton:hover { background: #E8F0FE; }
-            QFrame#pageOpsSidebar QPushButton:pressed { background: #D8E6FB; }
-            QWidget#pageGridContent { background: #EDF1F6; }
-            QFrame#pageGridCard {
-                background: #FFFFFF; border: 1px solid #D9E2EC; border-radius: 8px;
-            }
-            QFrame#pageGridCard[selected="true"] {
-                border: 2px solid #007AFF; background: #F5F9FF;
-            }
-            QLabel#pageGridPageLabel {
-                color: #6E6E73; font-size: 11px; background: transparent;
-            }
-        """)
+        from privacyguard.ui.workbench_styles import apply_grid_style
+        apply_grid_style(container)
         return container
 
     def _toggle_page_view_toolbar(self, checked=False):
@@ -153,6 +135,9 @@ class PageViewMixin:
     def set_page_view_mode(self, enabled):
         """cp67: 进入/退出页面视图（多页网格总览），与单页/双页视图互斥。"""
         enabled = bool(enabled) and bool(self.doc)
+        if enabled and (getattr(self, "_extract_active", False) or getattr(self, "_crop_active", False)):
+            enabled = False
+            self._set_info_bar_message("请先退出提取或截去模式，再打开页面总览。")
         if hasattr(self, "cb_page_view") and self.cb_page_view.isChecked() != enabled:
             self.cb_page_view.blockSignals(True)
             self.cb_page_view.setChecked(enabled)
@@ -520,6 +505,9 @@ class PageViewMixin:
         契约：MainWindow 提供 active_worker（OCRWorker | None）。
         """
         from privacyguard.utils.scan_state import document_busy
+        if getattr(self, "_extract_active", False) and any(self._extract_segments or ()):
+            self._set_info_bar_message("请先保存并退出提取，再调整原文档页面。")
+            return True
         if document_busy(self):
             QMessageBox.information(
                 self, "操作暂不可用",
@@ -748,6 +736,12 @@ class PageViewMixin:
         page_width = page_rect.width
         page_height = page_rect.height
 
+        if getattr(self, "_extract_active", False):
+            from privacyguard.ui.extract_preview import spread_width
+            page_width += spread_width(self, page_width)
+            canvas_width -= 140  # 右侧工具栏、间距和画布边距
+        if canvas_width <= 0 or canvas_height <= 0:
+            return
         # 分别计算宽度和高度的缩放比例
         zoom_w = canvas_width / page_width
         zoom_h = canvas_height / page_height
