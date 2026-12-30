@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
     QLabel, QGridLayout, QMessageBox, QFileDialog,
     QInputDialog, QLineEdit,
 )
-from PyQt6.QtGui import QIcon
+from PyQt6.QtGui import QIcon, QKeySequence
 from PyQt6.QtCore import Qt, QRect, QSize
 
 from privacyguard.utils.security import resource_path
@@ -151,7 +151,8 @@ class PageViewMixin:
                 self._toggle_dual_toolbar(False)
             self.scroll.hide()
             self.page_view_container.show()
-            self._set_info_bar_message("📄 页面视图：Ctrl+滚轮调每行页数，单击选中（Ctrl 多选），双击回单页")
+            mod = "⌘" if getattr(self, "_pdf_navigation_platform", "") == "darwin" else "Ctrl"
+            self._set_info_bar_message(f"📄 页面视图：{mod}+滚轮调每行页数，单击选中（{mod} 多选），双击回单页")
             self._rebuild_page_grid()
         else:
             self.page_view_container.hide()
@@ -433,6 +434,9 @@ class PageViewMixin:
 
     def _invalidate_grid_cache(self, page_idx=None):
         """cp67: 失效缩略图缓存（页面操作/重建后调用）。"""
+        if hasattr(self, "page_rail"):
+            self.page_rail.listing.discard()
+            self.page_rail.refresh()
         if page_idx is None:
             self._grid_pix_cache.clear()
             self._grid_cache_order.clear()
@@ -686,7 +690,7 @@ class PageViewMixin:
         reply = QMessageBox.question(
             self, "确认删除",
             f"确定删除选中的 {len(selected)} 页（第 {preview} 页）吗？\n"
-            "导出时生效；可通过 Ctrl+Z 撤销（依赖结构快照）。",
+            f"导出时生效；可通过 {QKeySequence(QKeySequence.StandardKey.Undo).toString(QKeySequence.SequenceFormat.NativeText)} 撤销（依赖结构快照）。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
         if reply != QMessageBox.StandardButton.Yes:
@@ -726,20 +730,8 @@ class PageViewMixin:
         """cp68: 单页视图下按窗口尺寸计算并应用自适应缩放（fit_page 的计算核心）。"""
         if not self.doc or self.current_page is None:
             return
-        # 获取画布可用尺寸（减去边距）
-        canvas_width = self.scroll.width() - 40  # 40px 边距
-        canvas_height = self.scroll.height() - 40
-
-        # 获取当前页面的实际尺寸（点单位）
-        page = self.doc[self.current_page]
-        page_rect = page.rect
-        page_width = page_rect.width
-        page_height = page_rect.height
-
-        if getattr(self, "_extract_active", False):
-            from privacyguard.ui.extract_preview import spread_width
-            page_width += spread_width(self, page_width)
-            canvas_width -= 140  # 右侧工具栏、间距和画布边距
+        from privacyguard.ui.extract_preview import fit_dimensions
+        canvas_width, canvas_height, page_width, page_height = fit_dimensions(self, self.doc[self.current_page].rect)
         if canvas_width <= 0 or canvas_height <= 0:
             return
         # 分别计算宽度和高度的缩放比例

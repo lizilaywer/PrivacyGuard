@@ -9,6 +9,9 @@
 # 支持浅色/深色主题切换
 
 
+import sys
+
+
 class Theme:
     """主题颜色和样式定义"""
 
@@ -70,6 +73,8 @@ class Theme:
     # cp80: 补 macOS 回退（PingFang SC 苹方 / Helvetica Neue），mac 上样式表
     # 字体不再落到 Arial+合成中文；Windows 仍优先 Segoe/雅黑 UI
     FONT_FAMILY = "'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif"
+    if sys.platform == 'darwin':
+        FONT_FAMILY = "'PingFang SC', 'Helvetica Neue', 'Hiragino Sans GB', sans-serif"
     FONT_SIZE_SMALL = 12
     FONT_SIZE_NORMAL = 14
     FONT_SIZE_LARGE = 18

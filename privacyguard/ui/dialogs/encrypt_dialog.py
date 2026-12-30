@@ -14,6 +14,8 @@ from PyQt6.QtWidgets import (
     QLineEdit, QCheckBox, QPushButton,
 )
 from PyQt6.QtCore import Qt
+from privacyguard.ui.sky_icons import icon
+from .dialog_chrome import heading, notice, divider
 
 
 def request_output_passwords(dialog):
@@ -47,10 +49,12 @@ class EncryptSettingsDialog(QDialog):
         self._apply_theme()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(14)
+        heading(layout, "lock", "文档加密")
 
         lead = QLabel("为当前文档设置密码，加密将在点击“导出”保存时生效。两个密码均可留空。")
+        lead.setTextFormat(Qt.TextFormat.PlainText)
         lead.setWordWrap(True)
         layout.addWidget(lead)
 
@@ -81,11 +85,12 @@ class EncryptSettingsDialog(QDialog):
 
         hint = QLabel("说明：只设编辑密码时，任何人可打开但编辑/复制/注释受限（仍可打印）。"
                       "密码不会被保存，仅当前会话有效。")
-        hint.setWordWrap(True)
+        notice(hint)
         hint.setObjectName("encryptHint")
         hint.setProperty("pgRole", "hint")
         layout.addWidget(hint)
 
+        divider(layout)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
         btn_row.addStretch()
@@ -95,7 +100,7 @@ class EncryptSettingsDialog(QDialog):
         btn_cancel.setMinimumWidth(96)
         btn_cancel.clicked.connect(self.reject)
         btn_row.addWidget(btn_cancel)
-        btn_ok = QPushButton("确定")
+        btn_ok = QPushButton(icon("check", "#FFFFFF"), "确定")
         btn_ok.setObjectName("encryptOk")
         btn_ok.setProperty("pgRole", "primary")
         btn_ok.setDefault(True)

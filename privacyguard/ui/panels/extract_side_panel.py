@@ -7,10 +7,10 @@
 
 """cp123: 右侧浮动工具栏。上、下边缘可拖动，按钮支持键盘和窄屏。"""
 from PyQt6.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QIcon, QKeySequence, QPainter, QShortcut
-from PyQt6.QtWidgets import QFrame, QLabel, QStyle, QToolButton, QVBoxLayout, QWidget
+from PyQt6.QtGui import QColor, QKeySequence, QPainter, QShortcut
+from PyQt6.QtWidgets import QFrame, QLabel, QToolButton, QVBoxLayout, QWidget
 
-from privacyguard.utils.app_paths import resource_root
+from privacyguard.ui.sky_icons import icon
 from theme import Theme
 
 
@@ -61,7 +61,7 @@ class ExtractSidePanel(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("extractSidePanel")
-        self.setFixedWidth(64)
+        self.setFixedWidth(60)
         self.setMouseTracking(True)
         self._drag_offset = None
         self._last_floating_pos = None
@@ -72,24 +72,24 @@ class ExtractSidePanel(QFrame):
         self._stack.setSpacing(2)
         self.page_label = self._label()
         self.btn_new_page = self._button(
-            "新页", "page_extract_new.svg", "另起一个结果页（后续片段拼到新页）", self.new_page_clicked)
+            "新页", "addpage", "另起一个结果页（后续片段拼到新页）", self.new_page_clicked)
         self.btn_export = self._button(
-            "导出", "page_extract_export.svg", "导出提取结果（保存原文，不含本次遮罩和导出密码）",
+            "导出", "out", "导出提取结果（保存原文，不含本次遮罩和导出密码）",
             self.export_clicked)
         self.btn_export.setObjectName("extractExport")
         self.btn_delete = self._button(
-            "删除", "page_extract_delete.svg", "删除选中片段", self.delete_clicked)
+            "删除", "trash", "删除选中片段", self.delete_clicked)
         self.btn_delete.setObjectName("extractDelete")
         self.btn_move_up = self._button(
-            "上移", "page_extract_up.svg", "上移选中片段", self.move_up_clicked)
+            "上移", "arrowUp", "上移选中片段", self.move_up_clicked)
         self.btn_move_down = self._button(
-            "下移", "page_extract_down.svg", "下移选中片段", self.move_down_clicked)
+            "下移", "arrowDown", "下移选中片段", self.move_down_clicked)
         self.btn_replace = self._button(
-            "替换", "page_extract_replace.svg", "重新提取替换选中片段", self.replace_clicked)
+            "替换", "swap", "重新提取替换选中片段", self.replace_clicked)
         self.btn_prev_page = self._button(
-            "上页", QStyle.StandardPixmap.SP_ArrowLeft, "上一结果页", self.prev_page_clicked)
+            "上页", "left", "上一结果页", self.prev_page_clicked)
         self.btn_next_page = self._button(
-            "下页", QStyle.StandardPixmap.SP_ArrowRight, "下一结果页", self.next_page_clicked)
+            "下页", "right", "下一结果页", self.next_page_clicked)
         self.target_label = self._label()
         self._cancel = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self._cancel.activated.connect(self.replace_clicked.emit)
@@ -99,16 +99,14 @@ class ExtractSidePanel(QFrame):
     def _label(self):
         label = QLabel()
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        label.setFixedSize(50, 18)
+        label.setFixedSize(46, 18)
         self._stack.addWidget(label)
         return label
 
     def _button(self, name, image, tooltip, signal):
         btn = QToolButton()
         btn.setText(name)
-        icon = (QIcon(str(resource_root() / "assets" / "icons" / image))
-                if isinstance(image, str) else self.style().standardIcon(image))
-        btn.setIcon(icon)
+        btn.setIcon(icon(image, Theme.LIGHT["primary" if image == "out" else "text"]))
         btn.setToolTip(tooltip)
         btn.setAccessibleName(tooltip)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -230,15 +228,15 @@ class ExtractSidePanel(QFrame):
         area = QRect(origin, stage.size()).adjusted(0, 6, 0, -6)
         # 保留拖动手柄和两行页码，按真实工作区高度排布，避免遮住顶部导出。
         overhead = 2 * self.frameWidth() + 28 + self._stack.spacing() * 9 + self.page_label.height() * 2
-        height = max(22, min(48, (area.height() - overhead) // len(self._buttons)))
+        height = max(22, min(44, (area.height() - overhead) // len(self._buttons)))
         style = Qt.ToolButtonStyle
         icon = max(14, min(19, height - 23))
         for btn in self._buttons:
-            btn.setFixedSize(50, height)
+            btn.setFixedSize(46, height)
             btn.setIconSize(QSize(icon, icon))
             btn.setToolButtonStyle(style.ToolButtonTextUnderIcon if height >= 37 else style.ToolButtonTextOnly)
         self._stack.activate()
         self.setFixedHeight(self._stack.sizeHint().height())
-        pos = self._last_floating_pos or QPoint(area.right() - self.width() - 15, area.top() + 18)
+        pos = self._last_floating_pos or QPoint(area.right() - self.width() - 7, area.top() + 12)
         self.move(max(area.left(), min(area.right() - self.width() + 1, pos.x())),
                   max(area.top(), min(area.bottom() - self.height() + 1, pos.y())))

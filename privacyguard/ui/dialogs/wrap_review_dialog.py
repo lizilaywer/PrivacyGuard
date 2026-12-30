@@ -12,6 +12,8 @@ from PyQt6.QtWidgets import (
 )
 
 from privacyguard.ui.office_style import apply_office_style
+from privacyguard.ui.sky_icons import icon
+from .dialog_chrome import heading
 
 
 def _label(layout, text, name):
@@ -37,15 +39,16 @@ class WrapReviewDialog(QDialog):
         self.setStyleSheet(self.styleSheet() + """
             QDialog, QScrollArea, QWidget#wrapBody { background: white; }
             QLabel { font-size: 14px; color: #465973; background: transparent; }
-            QLabel#wrapTitle { font-size: 21px; font-weight: 700; color: #142c50; }
-            QLabel#wrapSection { font-size: 13px; font-weight: 600; color: #205bd8; }
+            QLabel#wrapTitle { font-size: 15px; font-weight: 600; color: #142c50; }
+            QLabel#wrapHint { font-size: 13px; color: #245096; background: #EAF1FF;
+                border-radius: 9px; padding: 11px 14px; }
             QLabel#wrapNotice, QLabel#wrapRemaining { color: #864508; }
-            QFrame#wrapCard { background: #f4f7fb; border: 1px solid #d7e2ee; border-radius: 10px; }
+            QFrame#wrapCard { background: #ffffff; border: 1px solid #dae4f1; border-radius: 10px; }
             QLabel#wrapCaption { font-size: 13px; color: #243b56; font-weight: 600; }
             QPushButton { font-size: 14px; padding: 8px 14px; }
         """)
         area = (parent or self).screen().availableGeometry()
-        width = min(556, area.width() - 36)
+        width = min(704, area.width() - 36)
         margin = 24 if width >= 540 else 12
         outer = QVBoxLayout(self)
         vertical = 12 if area.height() < 500 else 18
@@ -60,9 +63,8 @@ class WrapReviewDialog(QDialog):
         column = QVBoxLayout(body)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
-        _label(column, "脱敏结果   /   跨行复核", "wrapSection")
+        heading(column, "wrap", "确认跨行文字")
         _label(column, f"已遮住 {applied} 处，另有 {count} 处跨行待确认", "wrapTitle")
-        _label(column, "每组橙框标出同一个词的两段，请核对后再遮住。", "wrapHint")
         if remaining:
             _label(column, f"还有 {remaining} 处未在此显示，本次不会遮住，请另行复核。", "wrapRemaining")
 
@@ -71,7 +73,7 @@ class WrapReviewDialog(QDialog):
         cards = QHBoxLayout()
         cards.setSpacing(12)
         content_width = width - 2 * margin - 18 - cards.spacing() * (count - 1)
-        preview_width = max(1, min(360 if count == 1 else 218, content_width // count - 22))
+        preview_width = max(1, min(580 if count == 1 else 290, content_width // count - 22))
         for index, (page, pic) in enumerate(previews, 1):
             frame = QFrame()
             frame.setObjectName("wrapCard")
@@ -91,6 +93,7 @@ class WrapReviewDialog(QDialog):
             card.addWidget(preview)
             cards.addWidget(frame)
         column.addLayout(cards)
+        _label(column, "每组橙框标出同一个词的两段，请核对后再遮住。", "wrapHint")
         if notice:
             _label(column, notice, "wrapNotice")
         column.addStretch()
@@ -101,9 +104,10 @@ class WrapReviewDialog(QDialog):
         individual.setObjectName("wrapIndividual")
         individual.setDefault(True)
         individual.clicked.connect(self.reject)
-        buttons.addWidget(individual)
         buttons.addStretch()
+        buttons.addWidget(individual)
         confirm = QPushButton("遮住这 1 处" if count == 1 else "同时遮住这 2 处")
+        confirm.setIcon(icon("check", "#FFFFFF"))
         confirm.setProperty("pgRole", "primary")
         confirm.setObjectName("wrapConfirm")
         confirm.setAutoDefault(False)

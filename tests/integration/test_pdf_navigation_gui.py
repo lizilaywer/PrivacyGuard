@@ -141,6 +141,95 @@ class PreviewInputTests(unittest.TestCase):
         self.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
         self.app.processEvents()
 
+    def test_desktop_rail_masks_navigation_invalidation_and_ownership(self):
+        w = self.window
+        w.resize(1440, 900)
+        w.review_dock.hide()
+        self.app.processEvents()
+        w.render_view()
+        self.app.processEvents()
+        rail = w.page_rail.listing
+        self.assertTrue(rail.isVisible())
+        rail._load_one()
+        self.assertIn(0, rail.cache)
+        self.assertTrue(rail.cache[0])
+        # Outside the text area the original page is white. Compare the actual rendered pixels.
+        w.page_data[0]["manual"].append(QRectF(30, 320, 380, 150))
+        w.render_view()
+        def sample():
+            pm = rail.viewport().grab()
+            ratio = pm.devicePixelRatioF()
+            return pm.toImage().pixelColor(round(pm.width()/2), round(60 * ratio)).lightness()
+        w.rb_black.click()
+        self.assertLess(sample(), 20)
+        w.rb_white.click()
+        self.assertGreater(sample(), 240)
+        QTest.mouseClick(rail.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(52, 200))
+        self.assertEqual(w.current_page, 1)
+        w.set_page_view_mode(True)
+        self.assertFalse(rail.isVisible())
+        self.assertFalse(rail.cache)
+        self.assertFalse(rail.work.isActive())
+        w.set_page_view_mode(False)
+        self.app.processEvents()
+        self.assertTrue(rail.isVisible())
+        w._cleanup_before_open()
+        self.app.processEvents()
+        self.assertFalse(rail.cache)
+        self.assertFalse(rail.work.isActive())
+
+    def test_region_toolbar_export_is_separate_and_cancel_preserves_segments(self):
+        w = self.window
+        w.resize(1440, 900)
+        self.app.processEvents()
+        w.page_data[0]["manual"].append(QRectF(20, 40, 160, 90))
+        w.btn_extract.click()
+        w._on_extract_region_selected(0, 20, 170)
+        self.app.processEvents()
+        self.assertTrue(w.btn_result_export.isVisible())
+        self.assertTrue(w.btn_save.isHidden())
+        actions = {b: action for action, b in w._toolbar_overflow_proxies}
+        self.assertEqual(actions[w.btn_save].text(), "导出主文档")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as question, \
+                patch.object(QFileDialog, "getSaveFileName") as select_path:
+            w.btn_result_export.click()
+            self.assertEqual(question.call_args.args[1], "提取的是原文")
+            self.assertEqual(question.call_args.args[-1], QMessageBox.StandardButton.No)
+            select_path.assert_not_called()
+            w.btn_region_exit.click()
+            self.assertTrue(w._extract_active)
+            self.assertEqual(len(w._extract_segments[0]), 1)
+            question.return_value = QMessageBox.StandardButton.Yes
+            w.btn_region_exit.click()
+        self.assertFalse(w._extract_active)
+        self.assertTrue(w.btn_save.isVisible())
+        self.assertFalse(w.btn_result_export.isVisible())
+
+    def test_refresh_does_not_hide_a_running_batch_cancel_button(self):
+        w = self.window
+        try:
+            w.active_task_type = "batch_replace"
+            w.btn_cancel_scan.show()
+            w._sync_ui_mode()
+            self.assertTrue(w.progress_shell.isVisible() and w.btn_cancel_scan.isVisible())
+        finally:
+            w.active_task_type = None
+            w.btn_cancel_scan.hide()
+            w._sync_ui_mode()
+        self.assertFalse(w.progress_shell.isVisible())
+
+    def test_keyboard_zoom_accepts_shift_plus_and_keypad_without_changing_wheel(self):
+        w = self.window
+        mods = Qt.KeyboardModifier
+        with patch.object(w, "zoom_in") as zoom:
+            for platform, modifier in (("win32", mods.ControlModifier), ("darwin", mods.MetaModifier)):
+                w._pdf_navigation_platform = platform
+                for extra in (mods.ShiftModifier, mods.KeypadModifier):
+                    QTest.keyClick(w, Qt.Key.Key_Plus, modifier | extra)
+                    self.assertFalse(w._is_preview_zoom_modifier(modifier | extra))
+            QTest.keyClick(w, Qt.Key.Key_Plus, mods.AltModifier)
+            self.assertEqual(zoom.call_count, 4)
+
     def test_direction_review_keeps_original_until_explicit_rotation_and_undo(self):
         from privacyguard.ui.dialogs.direction_review_dialog import DirectionReviewDialog
         from privacyguard.ui.direction_review import open_direction_review

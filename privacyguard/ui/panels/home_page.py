@@ -306,7 +306,7 @@ class HomePage(QFrame):
         inset = max(10, min(102, pad * 2)) if not small else 14
         self.art.setFixedWidth(min(420, pad * 9))
         self.hero_row.setContentsMargins(inset, v, inset, v)
-        font = 24 if narrow or tight else 36 if full else 30
+        font = 24 if narrow or tight else 38 if full else 30
         self.headline.setStyleSheet(f"font-size:{font}px;font-weight:700;color:{_DARK};")
         self.open_button.setFixedSize(156 if narrow else 164, 42 if tight else 46)
         if columns != self._columns:

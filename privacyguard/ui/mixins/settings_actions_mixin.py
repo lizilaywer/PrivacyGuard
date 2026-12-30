@@ -25,9 +25,7 @@ from privacyguard.utils.helpers_word_rules import (
     normalize_custom_keyword_rules,
 )
 from privacyguard.utils.helpers_ui import (
-    build_settings_hero_tags,
     build_settings_nav_labels,
-    format_signed_percent,
 )
 
 
@@ -47,9 +45,6 @@ class SettingsActionsMixin:
 
         if context == "pdf":
             self.settings_right_field_card.setVisible(False)
-            if len(self.settings_metric_cards) > 2:
-                self.settings_metric_cards[2].setVisible(False)
-            self.settings_custom_lead.setText("这里适合录入姓名、单位、案号等固定内容，命中后按遮罩/替换文本处理。")
             return
 
         # Word does not use PDF OCR or PDF navigation settings.
@@ -60,19 +55,13 @@ class SettingsActionsMixin:
         self.settings_left_field_note.setText(
             "每行一个关键词，Word 智能扫描命中后参与替换。\n"
             "带 |：优先使用该行替换文本，例如：原告|上诉人\n"
-            '不带 |：使用右侧统一替换文本；"Word 替换规则设置"优先级最高。'
+            '不带 |：使用下方统一替换文本；"Word 替换规则设置"优先级最高。'
         )
         for section in self._settings_sections[2:]:
             section.setVisible(False)
         self._settings_sections = self._settings_sections[:2]
         for row in range(self.settings_nav.count() - 1, 1, -1):
             self.settings_nav.takeItem(row)
-        for jump_btn in self.settings_quick_jump_buttons[2:]:
-            jump_btn.setVisible(False)
-        if len(self.settings_metric_cards) > 3:
-            self.settings_metric_cards[3].setVisible(False)
-        self.lbl_settings_advanced_tag.setVisible(False)
-        self.settings_sidebar_note.setText('建议：第一次使用只改通用规则和关键词；Word 替换规则在"2 自定义关键词"里维护。')
 
     def _set_rule_checkbox_states(self, enabled_names):
         """批量更新规则勾选状态，避免多次触发联动刷新。"""
@@ -103,6 +92,7 @@ class SettingsActionsMixin:
         """v37.7.13 cp43: 清空自定义关键词文本框。"""
         if not hasattr(self, "txt_custom_rules"):
             return
+        self._keyword_load_revision = None
         self.txt_custom_rules.clear()
 
     def _load_custom_keyword_rules_to_text(self):
@@ -124,6 +114,7 @@ class SettingsActionsMixin:
         self.txt_custom_rules.blockSignals(True)
         self.txt_custom_rules.setPlainText("\n".join(lines))
         self.txt_custom_rules.blockSignals(False)
+        self._keyword_load_revision = self.txt_custom_rules.document().revision()
 
     def _collect_custom_keyword_rules_from_table(self, silent=True):
         """v37.7.13 cp43: 从文本框收集规则列表。"""
@@ -211,88 +202,6 @@ class SettingsActionsMixin:
         self.slider_adjust.setValue(0)
         self._refresh_ocr_summary()
 
-    def _scroll_to_settings_section(self, row):
-        """左侧导航切换到对应设置区块。"""
-        if getattr(self, "_settings_nav_syncing", False):
-            return
-        if row < 0 or row >= len(getattr(self, "_settings_sections", [])):
-            return
-        target = self._settings_sections[row]
-        if not target or not hasattr(self, "content_scroll"):
-            return
-        self.content_scroll.verticalScrollBar().setValue(max(0, target.pos().y() - 8))
-
-    def _sync_settings_nav_from_scroll(self, value):
-        """滚动右侧内容时，同步高亮左侧设置导航。"""
-        sections = getattr(self, "_settings_sections", [])
-        if not sections or not hasattr(self, "settings_nav"):
-            return
-
-        scroll_bar = self.content_scroll.verticalScrollBar()
-        # 滚动到底部时强制选中最后一项（scroll bar value 可能达不到最后一节的 y 坐标）
-        if value >= scroll_bar.maximum():
-            active_row = len(sections) - 1
-        else:
-            active_row = 0
-            threshold = value + 24
-            for index, section in enumerate(sections):
-                if section and section.pos().y() <= threshold:
-                    active_row = index
-                else:
-                    break
-
-        if self.settings_nav.currentRow() == active_row:
-            return
-
-        self._settings_nav_syncing = True
-        self.settings_nav.blockSignals(True)
-        self.settings_nav.setCurrentRow(active_row)
-        self.settings_nav.blockSignals(False)
-        self._settings_nav_syncing = False
-
-    def _refresh_settings_overview(self):
-        """刷新设置页顶部配置概览。"""
-        if not all(hasattr(self, attr) for attr in [
-            "lbl_metric_rules", "lbl_metric_keywords", "lbl_metric_word_rules", "lbl_metric_ocr"
-        ]):
-            return
-
-        enabled_rules = len([name for name, cb in self.checks.items() if cb.isChecked()]) if hasattr(self, "checks") else 0
-        total_rules = len(self.checks) if hasattr(self, "checks") else 0
-        rules = self._collect_custom_keyword_rules_from_table(silent=True) if hasattr(self, "_collect_custom_keyword_rules_from_table") else []
-        keywords = [r["find"] for r in rules if r.get("enabled", True)]
-        enabled_word_rules = len([r for r in self.word_replace_rules if r.get("enabled", True) and r.get("find")]) if hasattr(self, "word_replace_rules") else 0
-        total_word_rules = len(self.word_replace_rules) if hasattr(self, "word_replace_rules") else 0
-        adjust_value = self.slider_adjust.value() if hasattr(self, "slider_adjust") else 0
-        scan_label = self.combo_precision.currentText().strip() if hasattr(self, "combo_precision") else "-"
-        precision_is_default = True
-        if hasattr(self, "combo_precision") and hasattr(self, "spin_offset_x") and hasattr(self, "spin_offset_w") and hasattr(self, "cb_enhance"):
-            precision_is_default = (
-                self.combo_precision.currentData() == 2.0
-                and self.spin_offset_x.value() == 0
-                and self.spin_offset_w.value() == 0
-                and not self.cb_enhance.isChecked()
-            )
-
-        self.lbl_metric_rules.setText(f"{enabled_rules} / {total_rules} 已启用")
-        self.lbl_metric_keywords.setText(f"{len(keywords)} 条关键词")
-        self.lbl_metric_word_rules.setText(f"{enabled_word_rules} / {total_word_rules} 条规则")
-        self.lbl_metric_ocr.setText(f"{adjust_value}% · {scan_label}")
-        if hasattr(self, "lbl_settings_common_tag") and hasattr(self, "lbl_settings_advanced_tag"):
-            common_tag, advanced_tag = build_settings_hero_tags(
-                enabled_rules,
-                len(keywords),
-                enabled_word_rules,
-                precision_is_default,
-                adjust_value,
-                scan_label,
-            )
-            self.lbl_settings_common_tag.setText(common_tag)
-            self.lbl_settings_common_tag.setToolTip(common_tag)
-            self.lbl_settings_advanced_tag.setText(advanced_tag)
-            self.lbl_settings_advanced_tag.setToolTip(advanced_tag)
-        self._refresh_settings_sidebar()
-
     def _refresh_settings_sidebar(self):
         """刷新左侧导航和侧栏摘要。"""
         if not hasattr(self, "settings_nav"):
@@ -313,20 +222,8 @@ class SettingsActionsMixin:
         nav_labels = build_settings_nav_labels(enabled_rules, keyword_count, precision_is_default, adjust_value)
         for index, text in enumerate(nav_labels):
             item = self.settings_nav.item(index)
-            if item and item.text() != text:
-                item.setText(text)
-
-        if hasattr(self, "settings_sidebar_status"):
-            if getattr(self, "doc_context", None) == "word":
-                self.settings_sidebar_status.setText(
-                    f"常用区：规则 {enabled_rules} 项、关键词 {keyword_count} 条。"
-                )
-            else:
-                advanced_text = "扫描保持默认" if precision_is_default else "扫描参数已微调"
-                self.settings_sidebar_status.setText(
-                    f"常用区：规则 {enabled_rules} 项、关键词 {keyword_count} 条。\n"
-                    f"高级区：{advanced_text} · OCR {format_signed_percent(adjust_value)}。"
-                )
+            if item:
+                item.setToolTip(text)
 
     def _refresh_word_rule_summary(self):
         enabled_count = len([r for r in self.word_replace_rules if r.get("enabled", True) and r.get("find")])
@@ -344,7 +241,7 @@ class SettingsActionsMixin:
         if enabled_count > 3:
             preview = f"{preview} 等 {enabled_count} 项"
         self.lbl_rules_summary.setText(f"当前启用：{preview}")
-        self._refresh_settings_overview()
+        self._refresh_settings_sidebar()
 
     def _refresh_custom_summary(self):
         if not hasattr(self, "input_replacement_text") or not hasattr(self, "lbl_custom_summary"):
@@ -363,7 +260,7 @@ class SettingsActionsMixin:
             self.lbl_custom_summary.setText(
                 f"自定义关键词 {keyword_count} 条{replace_hint} · 统一替换文本：{replacement_preview} · Word 规则：{enabled_rule_count} 条启用"
             )
-        self._refresh_settings_overview()
+        self._refresh_settings_sidebar()
 
     def _refresh_precision_summary(self):
         current_label = self.combo_precision.currentText().strip()
@@ -371,7 +268,7 @@ class SettingsActionsMixin:
         self.lbl_precision_summary.setText(
             f"当前扫描模式：{current_label} · 向左修正 {self.spin_offset_x.value()} pt · 宽度收缩 {self.spin_offset_w.value()} pt · {enhance_text}"
         )
-        self._refresh_settings_overview()
+        self._refresh_settings_sidebar()
 
     def _refresh_ocr_summary(self):
         adjust_value = self.slider_adjust.value()
@@ -382,7 +279,7 @@ class SettingsActionsMixin:
         else:
             trend = "保持原始检测框"
         self.lbl_ocr_summary.setText(f"当前检测框调节：{adjust_value}% · {trend}")
-        self._refresh_settings_overview()
+        self._refresh_settings_sidebar()
 
     def _open_word_rules_editor(self):
         from privacyguard.ui.dialogs.word_replace_rules_dialog import WordReplaceRulesDialog  # 懒导入避免循环依赖
@@ -412,7 +309,10 @@ class SettingsActionsMixin:
         self.selected_rules = [self._default_rules[name] for name, cb in self.checks.items() if cb.isChecked()]
         self.use_enhance = self.cb_enhance.isChecked()
         # v37.7.13 cp43: 从表格收集规则 + 回读手动替换开关
-        self.custom_keyword_rules = self._collect_custom_keyword_rules_from_table(silent=True)
+        # 文本框只展示启用项。未编辑时按原顺序保存完整规则，包括禁用项。
+        # 用户主动编辑或清空时仍以可见文本为准，JSON 导出也只取可见文本。
+        if self.txt_custom_rules.document().revision() != self._keyword_load_revision:
+            self.custom_keyword_rules = self._collect_custom_keyword_rules_from_table(silent=True)
         # 保留旧字符串字段用于向后兼容（仅 enabled+find 条目）
         self.custom_keywords = "\n".join(r["find"] for r in self.custom_keyword_rules if r.get("enabled", True))
         self.manual_replace_prompt = self.cb_manual_replace_prompt.isChecked() if hasattr(self, "cb_manual_replace_prompt") else False

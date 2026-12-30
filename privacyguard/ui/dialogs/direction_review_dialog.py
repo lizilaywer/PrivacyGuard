@@ -7,11 +7,15 @@
 """On-demand direction review. Only keep the current, bounded preview."""
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QPixmap, QTransform
+from PyQt6.QtGui import QKeySequence, QPixmap, QTransform
 from PyQt6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox,
                              QPushButton, QSizePolicy, QVBoxLayout)
 
 from privacyguard.ui.office_style import apply_office_style
+
+
+from privacyguard.ui.sky_icons import icon
+from .dialog_chrome import heading, divider, notice
 
 
 class DirectionReviewDialog(QDialog):
@@ -35,9 +39,11 @@ class DirectionReviewDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
+        layout.setContentsMargins(20, 15, 20, 15)
+        heading(layout, "reset", self.windowTitle(), dense=True)
         top = QHBoxLayout()
-        self.previous = QPushButton("上一页")
-        self.next = QPushButton("下一页")
+        self.previous = QPushButton(icon("left"), "上一页")
+        self.next = QPushButton(icon("right"), "下一页")
         self.page_list = QComboBox()
         for n in self.order:
             state = "请核对" if pages[n]["review"] else "已校正识别方向"
@@ -47,32 +53,33 @@ class DirectionReviewDialog(QDialog):
         top.addWidget(self.next)
         layout.addLayout(top)
         self.explanation = QLabel()
-        self.explanation.setWordWrap(True)
+        notice(self.explanation)
         layout.addWidget(self.explanation)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumSize(260, 170)
+        self.preview.setMinimumSize(240, 100)
         self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
-        self.preview.setStyleSheet("background:#e8edf3;border-radius:6px;")
+        self.preview.setStyleSheet("background:#eaf0f7;border-radius:10px;")
         layout.addWidget(self.preview, 1)
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         controls = QHBoxLayout()
-        self.left = QPushButton("左转 90°")
-        self.right = QPushButton("右转 90°")
-        self.original = QPushButton("原方向")
-        self.jump = QPushButton("到原页核对")
+        self.left = QPushButton(icon("undo"), "左转 90°")
+        self.right = QPushButton(icon("redo"), "右转 90°")
+        self.original = QPushButton(icon("reset"), "原方向")
+        self.jump = QPushButton(icon("target"), "到原页核对")
         self.jump.setProperty("pgRole", "emphasis")
         for button in (self.left, self.right, self.original):
             controls.addWidget(button)
         controls.addStretch()
         controls.addWidget(self.jump)
         layout.addLayout(controls)
+        divider(layout)
         actions = QHBoxLayout()
         self.rotate_all = QPushButton(f"按建议转正 {len(self._bulk)} 页…")
         self.rotate_all.setVisible(len(self._bulk) > 1)
-        self.rotate_one = QPushButton("按预览旋转本页")
+        self.rotate_one = QPushButton(icon("check", "#FFFFFF"), "按预览旋转本页")
         self.rotate_one.setProperty("pgRole", "primary")
         close = QPushButton("关闭")
         actions.addWidget(self.rotate_all)
@@ -154,7 +161,7 @@ class DirectionReviewDialog(QDialog):
             self, "批量转正页面",
             f"按自动建议旋转 {len(self._bulk)} 页，已有遮罩会跟随页面。"
             "不包括方向存疑或仅含局部校正的页面。手动预览角度不会用于批量操作。\n"
-            "修改在导出后生效，可用 Ctrl+Z 撤销。是否继续？",
+            f"修改在导出后生效，可用 {QKeySequence(QKeySequence.StandardKey.Undo).toString(QKeySequence.SequenceFormat.NativeText)} 撤销。是否继续？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes:

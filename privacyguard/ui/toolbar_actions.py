@@ -7,6 +7,11 @@
 """按 Qt 实际按钮宽度分配工具栏空间，保持原按钮、信号和快捷键。"""
 
 from PyQt6.QtCore import QSize
+from PyQt6.QtGui import QKeySequence
+from PyQt6.QtWidgets import QLabel, QPushButton
+
+from .office_style import button_rules
+from .sky_icons import icon
 
 
 def sync_region_buttons(window):
@@ -20,25 +25,6 @@ def sync_region_buttons(window):
                 for b in buttons)
     for button in buttons:
         button.setFixedWidth(width)
-
-
-def size_actions(window, density_mode, scale):
-    """cp86 先量文字和内边距。隐藏按钮也参与测量，避免从小窗恢复时读到旧宽度。"""
-    floor, utility, compare, more = {
-        "wide": (82, 98, 104, 76),
-        "compact": (74, 90, 94, 70),
-        "narrow": (68, 82, 84, 64),
-    }[density_mode]
-    extra, utility_extra = (8, 10) if scale >= 1.5 else ((4, 6) if scale >= 1.25 else (0, 0))
-    for button, minimum, padding in (
-        (window.btn_open, floor + extra, 30),
-        (window.btn_feedback, utility + utility_extra, 40),
-        (window.btn_compare_toggle, compare + utility_extra, 34),
-        (window.btn_more, more + extra, 34),
-        (window.btn_scan, 64, 36),
-        (window.btn_save, 64, 36),
-    ):
-        window._set_toolbar_widget_width(button, min_width=minimum, extra=padding)
 
 
 def _measure(window, buttons):
@@ -79,11 +65,10 @@ def _commands(window, pdf):
         yield window.btn_redo, "恢复"
         yield window.cb_page_view, "页面总览"
         yield window.btn_remove_watermark, "去水印"
-    else:
-        yield window.btn_feedback, "使用/反馈"
+    if not pdf:
+        yield window.btn_word_rules, "替换规则"
     yield window.btn_search, "全文搜索"
     yield window.btn_review, "复核结果"
-    yield window.btn_settings, "高级设置"
     if pdf:
         yield window.rb_color, "取色遮罩"
         yield window.btn_undo, "撤销"
@@ -99,19 +84,160 @@ def fit_actions(window, width_budget, *, pdf):
     menu = window.toolbar_more_menu
     commands = tuple(_commands(window, pdf))
     pinned = {window.btn_extract, window.btn_crop} if pdf else set()
-    active = pinned.union(b for b, _ in commands)
+    mode = region(window)
+    extra = {window.btn_region_exit, window.region_tip} if mode else set()
+    if mode == "提取":
+        extra.add(window.btn_result_export)
+    active = pinned.union((b for b, _ in commands), extra)
     if not menu.isEmpty():
         active.add(window.btn_more)
     measure = _measure(window, active | {window.btn_more})
     if pdf:
-        # cp73 的窗口下限只需保留两个常驻操作和更多。其余宽度可在用户拖动时收回。
         window._region_toolbar_floor = measure(pinned | {window.btn_more})
-    for button, title in commands:
-        if width_budget is None or measure(active) <= width_budget:
-            break
+
+    def collapse(button, title):
         active.add(window.btn_more)
         active.remove(button)
         action = menu.addAction(title, button.click)
         window._toolbar_overflow_proxies.append((action, button))
+
+    if pdf and width_budget is not None and width_budget <= 830 and not mode:
+        for button, title in commands:
+            if button in (window.cb_page_view, window.btn_redo):
+                collapse(button, title)
+    if mode:
+        keep = {window.btn_open}
+        if mode == "截去":
+            keep.update((window.btn_save, window.btn_undo, window.btn_redo))
+        for button, title in commands:
+            if button not in keep:
+                collapse(button, "导出主文档" if button is window.btn_save else title)
+        if width_budget is not None and measure(active) > width_budget:
+            active.discard(window.region_tip)
+    order = list(commands)
+    if mode:
+        order.append((window.btn_region_exit, "退出" + mode))
+        if mode == "提取":
+            order.append((window.btn_result_export, "导出提取结果"))
+    for button, title in order:
+        if width_budget is None or measure(active) <= width_budget:
+            break
+        if button in active:
+            collapse(button, title)
     for button, _ in commands:
         button.setVisible(button in active)
+    for button in extra:
+        button.setVisible(button in active)
+
+
+def region(w):
+    if getattr(w, "current_ui_mode", None) == "pdf":
+        if getattr(w, "_extract_active", False):
+            return "提取"
+        if getattr(w, "_crop_active", False):
+            return "截去"
+    return ""
+
+
+def install(w):
+    """cp123 复用原信号。顶栏导出提取结果与浮条严格走同一个确认流程。"""
+    w.btn_region_exit = QPushButton("退出提取")
+    w.btn_result_export = QPushButton("导出提取结果")
+    w.btn_result_export.setToolTip("只导出提取的原文，不含本次遮罩和导出密码")
+    w.btn_region_exit.clicked.connect(
+        lambda: (w.btn_extract if region(w) == "提取" else w.btn_crop).click() if region(w) else None)
+    w.btn_result_export.clicked.connect(
+        lambda: w.extract_side_panel.btn_export.click() if region(w) == "提取" else None)
+    w.toolbar_utility_layout.insertWidget(w.toolbar_utility_layout.indexOf(w.btn_save), w.btn_region_exit)
+    w.toolbar_utility_layout.addWidget(w.btn_result_export)
+    w.btn_word_rules = QPushButton("替换规则")
+    w.btn_word_rules.clicked.connect(w.open_word_replace_rules)
+    w.toolbar_word_layout.insertWidget(0, w.btn_word_rules)
+    w.toolbar_layout.removeWidget(w.toolbar_word_group)
+    w.toolbar_layout.insertWidget(3, w.toolbar_word_group)
+    w.toolbar_edit_layout.addWidget(w.cb_page_view)
+    w.toolbar_word_layout.addWidget(w.btn_more)
+    w.region_tip = QLabel()
+    w.region_tip.setStyleSheet("color:#526887;font-size:13px;border:0;background:transparent;")
+    w.toolbar_edit_layout.addWidget(w.region_tip)
+    for b in (w.btn_region_exit, w.btn_result_export, w.region_tip):
+        b.hide()
+    for b, action in ((w.btn_undo, QKeySequence.StandardKey.Undo), (w.btn_redo, QKeySequence.StandardKey.Redo)):
+        seq = QKeySequence(action).toString(QKeySequence.SequenceFormat.NativeText)
+        b.setToolTip(b.toolTip().split(" (")[0] + f" ({seq})")
+
+
+def _style(b, name="", role="quiet", active=False, height=36):
+    ink = "#FFFFFF" if role == "primary" or active else ("#205BD8" if role == "emphasis" else "#203754")
+    if name:
+        graphic = icon(name, ink)
+        if b.icon().cacheKey() != graphic.cacheKey():
+            b.setIcon(graphic)
+    b.setIconSize(QSize(17, 17))
+    b.setFixedHeight(height)
+    padding = 10 if b.text() else 4
+    style = button_rules(role=role) + f"""
+        QPushButton {{ font-size: 13px; padding:0 {padding}px; border-radius:7px;
+                       font-weight:{600 if role in ("primary", "emphasis") else 400}; }}
+        QPushButton:disabled {{ border-color: transparent; }}
+        QPushButton::menu-indicator {{ subcontrol-position: right center; }}
+        QPushButton:checked:enabled {{ background:#205BD8; color:white; border-color:#205BD8; }}
+        QPushButton:checked:focus:enabled {{ border-color:#132D51; }}
+        QPushButton:checked:hover:enabled {{ background:#174DBE; }}
+    """
+    if b.menu():
+        style += "QPushButton {padding-right:18px;}"
+    if role == "quiet":
+        style += """QPushButton:disabled { background:transparent; }
+                    QPushButton:checked:enabled {background:#D8E6FF;color:#1646AE;border-color:#BED2FF;}"""
+    if b.styleSheet() != style:
+        b.setStyleSheet(style)
+    b.ensurePolished()
+    b.setFixedWidth(max(33, b.sizeHint().width()))
+
+
+def dress(w, width):
+    """按逻辑像素适配。macOS 与 Windows 各自保留原生快捷键与字体度量。"""
+    mode = region(w)
+    wide = width >= 1180
+    short = w.height() < 720
+    h = 32 if short else 36
+    w.toolbar.setFixedHeight(48 if short else 60)
+    w.workbench_panel.setFixedHeight(49 if short else 62)
+    w.toolbar_layout.setContentsMargins(12, 0, 15, 0)
+    w.toolbar_layout.setSpacing(9)
+    for row in (w.toolbar_primary_layout, w.toolbar_pdf_layout, w.toolbar_word_layout,
+                w.toolbar_edit_layout, w.toolbar_utility_layout):
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(5)
+    w.btn_word_rules.setVisible(w.current_ui_mode == "word")
+    w.btn_word_rules.setEnabled(bool(w.word_doc))
+    _style(w.btn_word_rules, "sliders", height=h)
+    w.btn_region_exit.setText("退出" + mode)
+    w.region_tip.setText("   在左页上下拖选，松手即追加到结果末页" if mode == "提取" else
+                         "   在当前页上下拖选，松手后确认截去")
+    for b in (w.btn_region_exit, w.region_tip, w.btn_result_export):
+        b.setVisible(bool(mode) and (b != w.btn_result_export or mode == "提取"))
+    w.cb_page_view.setText("页面视图" if wide else "")
+    w.btn_search.setText("搜索" if wide else "")
+    w.btn_review.setText("复核" if wide else "")
+    if w.current_ui_mode == "pdf" and width >= 850:
+        w.btn_open.setText("打开")
+        if mode != "提取":
+            w.btn_save.setText("导出 PDF")
+    w.btn_more.setText("更多工具" if wide and not mode else "更多")
+    for b, glyph in ((w.btn_open, "folder"), (w.btn_settings, "gear"), (w.btn_workbench_feedback, "help"),
+                     (w.cb_page_view, "grid"), (w.btn_search, "search"), (w.btn_review, "review"),
+                     (w.btn_remove_watermark, "eraser"), (w.btn_more, "tools"), (w.btn_undo, "undo"),
+                     (w.btn_redo, "redo"), (w.btn_fit_utility, "fit"), (w.btn_reset, "reset"),
+                     (w.btn_compare_toggle, "panels"), (w.btn_highlight_filter, "filter"),
+                     (w.btn_encrypt, ""), (w.btn_bookmark, ""), (w.rb_color, ""), (w.rb_black, ""),
+                     (w.rb_white, "")):
+        _style(b, glyph, height=h)
+    w.sky_header.adapt(w.sky_header.width())
+    for b, glyph in ((w.btn_extract, "take"), (w.btn_crop, "snip")):
+        _style(b, glyph, "emphasis", b.isChecked(), h)
+    _style(w.btn_region_exit, role="secondary", height=h)
+    _style(w.btn_scan, "scan", "emphasis", height=h)
+    _style(w.btn_save, "out", "primary", height=h)
+    _style(w.btn_result_export, "out", "primary", height=h)

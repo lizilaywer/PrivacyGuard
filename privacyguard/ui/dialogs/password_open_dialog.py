@@ -23,6 +23,8 @@ from PyQt6.QtWidgets import (
     QLineEdit, QCheckBox, QPushButton,
 )
 from PyQt6.QtCore import Qt
+from privacyguard.ui.sky_icons import icon
+from .dialog_chrome import heading, notice, divider
 
 
 def request_credentials(dialog):
@@ -58,12 +60,14 @@ class PasswordOpenDialog(QDialog):
         self._apply_theme()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(14)
+        heading(layout, "lock", "打开加密文档")
 
         # 顶部提示
         type_label = "PDF" if self._file_type == "pdf" else "Word"
         lead = QLabel(f"{type_label} 文档「{file_name}」受密码保护，请输入密码。")
+        lead.setTextFormat(Qt.TextFormat.PlainText)
         lead.setWordWrap(True)
         layout.addWidget(lead)
 
@@ -98,12 +102,13 @@ class PasswordOpenDialog(QDialog):
                 "「打开并修改密码」可设置新密码（导出时用新密码）。"
             )
         hint = QLabel(hint_text)
-        hint.setWordWrap(True)
+        notice(hint)
         hint.setObjectName("pwOpenHint")
         hint.setProperty("pgRole", "hint")
         layout.addWidget(hint)
 
         # 动作按钮区
+        divider(layout)
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
         btn_cancel = QPushButton("取消")
@@ -131,7 +136,7 @@ class PasswordOpenDialog(QDialog):
         btn_remove.clicked.connect(lambda: self._accept_with_action("remove"))
         btn_row.addWidget(btn_remove)
 
-        btn_open = QPushButton("打开")
+        btn_open = QPushButton(icon("folder", "#FFFFFF"), "打开")
         btn_open.setObjectName("pwOpenOk")
         btn_open.setProperty("pgRole", "primary")
         btn_open.setDefault(True)

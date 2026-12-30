@@ -30,6 +30,8 @@ class ReviewMixin:
         self.review_dock = QDockWidget("脱敏复核", self)
         self.review_dock.setObjectName("redactionReviewDock")
         self.review_dock.setWidget(self.review_panel)
+        from privacyguard.ui.panels.review_list import title_bar
+        self.review_dock.setTitleBarWidget(title_bar(self.review_dock, self.review_panel))
         self.review_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.review_dock)
         self.review_dock.hide()

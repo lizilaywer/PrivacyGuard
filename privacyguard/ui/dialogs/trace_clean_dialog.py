@@ -50,7 +50,9 @@ class TraceCleanDialog(QDialog):
         from privacyguard.ui.office_style import apply_office_style
         apply_office_style(self)
         self.setWindowTitle("清理使用痕迹")
-        self.resize(460, 340)
+        from privacyguard.ui.office_style import fit_dialog
+        from .dialog_chrome import heading, divider, notice
+        fit_dialog(self, 530, 440)
         self._items = items
         self._allowed_roots = allowed_roots
         self._rows = {}  # key -> (checkbox, size_label)
@@ -63,8 +65,9 @@ class TraceCleanDialog(QDialog):
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(12)
 
+        heading(layout, "trash", self.windowTitle())
         note = QLabel("清理本应用在本机留下的使用痕迹（仅限本应用自有数据，不会触碰你的文档）。")
-        note.setWordWrap(True)
+        notice(note)
         layout.addWidget(note)
 
         for it in items:
@@ -82,6 +85,7 @@ class TraceCleanDialog(QDialog):
             self._rows[it["key"]] = (cb, size_lbl)
 
         layout.addStretch(1)
+        divider(layout)
         actions = QHBoxLayout()
         actions.addStretch(1)
         btn_cancel = QPushButton("取消")

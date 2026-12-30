@@ -10,7 +10,7 @@ import re
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView,
-    QMessageBox,
+    QMessageBox, QStyledItemDelegate, QComboBox,
 )
 from PyQt6.QtCore import Qt
 
@@ -19,7 +19,37 @@ from privacyguard.utils.helpers_word_rules import (
 )
 from privacyguard.ui.mixins.template_actions_mixin import TemplateActionsMixin
 
+from privacyguard.ui.sky_icons import icon
+from .dialog_chrome import heading, divider, notice, rules_table
+
 WORD_RULE_SCHEMA_VERSION = 2
+
+
+class _ModeEditor(QStyledItemDelegate):
+    """界面显示中文，规则表、导入导出与校验仍使用原模式标识。"""
+    labels = {"exact": "精确", "regex": "正则"}
+
+    def displayText(self, value, locale):
+        return self.labels.get(value, str(value))
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        rect = option.rect
+        icon("down", "#546986").paint(painter, rect.right() - 24, rect.center().y() - 7, 14, 14)
+
+    def createEditor(self, parent, option, index):
+        combo = QComboBox(parent)
+        for name, label in self.labels.items():
+            combo.addItem(label, name)
+        combo.activated.connect(lambda: self.commitData.emit(combo))
+        return combo
+
+    def setEditorData(self, editor, index):
+        editor.setCurrentIndex(editor.findData(index.data()))
+
+    def setModelData(self, editor, model, index):
+        if editor.currentIndex() >= 0:
+            model.setData(index, editor.currentData())
 
 
 class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
@@ -32,7 +62,7 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
         apply_office_style(self)
         self.setWindowTitle(title)
         from privacyguard.ui.office_style import fit_dialog
-        fit_dialog(self, 780, 520)
+        fit_dialog(self, 856, 658)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         self.rules = normalize_word_replace_rules(rules or [], default_replacement_text)
@@ -40,9 +70,21 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
 
         main_layout = QVBoxLayout(self)
 
-        header = QLabel("支持精确(exact)和正则(regex)两种模式。执行顺序：精确优先，其次正则；同模式按规则顺序。")
-        header.setWordWrap(True)
-        main_layout.addWidget(header)
+        main_layout.setContentsMargins(24, 17, 24, 17)
+        main_layout.setSpacing(12)
+        heading(main_layout, "list", title)
+        tools = QHBoxLayout()
+        header = QLabel("替换规则")
+        header.setStyleSheet("font-size:15px; font-weight:700;")
+        tools.addWidget(header)
+        tools.addStretch()
+        for text, slot in (("导入JSON", self.import_template), ("导出JSON", self.export_template)):
+            button = QPushButton(text)
+            button.setStyleSheet("QPushButton { background:transparent; border:none; color:#1A51CE; }"
+                                 "QPushButton:hover, QPushButton:focus { background:#E8F0FF; }")
+            button.clicked.connect(slot)
+            tools.addWidget(button)
+        main_layout.addLayout(tools)
         self.setup_template_controls(main_layout, file_paths)
 
         default_row = QHBoxLayout()
@@ -53,44 +95,31 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
         main_layout.addLayout(default_row)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["启用", "模式(exact/regex)", "查找文本", "替换文本"])
+        rules_table(self.table)
+        self.table.setItemDelegateForColumn(1, _ModeEditor(self.table))
+        self.table.setHorizontalHeaderLabels(["启用", "模式", "查找文本", "替换文本"])
+        self.table.horizontalHeaderItem(1).setToolTip("双击选择精确（exact）或正则（regex）")
+        self.table.setColumnWidth(1, 100)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         main_layout.addWidget(self.table)
 
-        row_btn_layout = QHBoxLayout()
-        btn_add = QPushButton("新增规则")
-        btn_del = QPushButton("删除规则")
-        btn_del.setProperty("pgRole", "danger")
-        btn_up = QPushButton("上移")
-        btn_down = QPushButton("下移")
-        btn_import = QPushButton("导入JSON")
-        btn_export = QPushButton("导出JSON")
-        row_btn_layout.addWidget(btn_add)
-        row_btn_layout.addWidget(btn_del)
-        row_btn_layout.addWidget(btn_up)
-        row_btn_layout.addWidget(btn_down)
-        row_btn_layout.addStretch()
-        row_btn_layout.addWidget(btn_import)
-        row_btn_layout.addWidget(btn_export)
-        main_layout.addLayout(row_btn_layout)
-
-        btn_add.clicked.connect(self.add_rule_row)
-        btn_del.clicked.connect(self.remove_selected_rule)
-        btn_up.clicked.connect(lambda: self.move_selected_rule(-1))
-        btn_down.clicked.connect(lambda: self.move_selected_rule(1))
-        btn_import.clicked.connect(self.import_template)
-        btn_export.clicked.connect(self.export_template)
+        self._actions(main_layout)
+        hint = QLabel("支持精确(exact)和正则(regex)两种模式。执行顺序：精确优先，其次正则；同模式按规则顺序。")
+        notice(hint, warning=True)
+        main_layout.addWidget(hint)
+        divider(main_layout)
 
         footer = QHBoxLayout()
         footer.addStretch()
         btn_cancel = QPushButton("取消")
-        btn_apply = QPushButton(apply_text)
+        btn_apply = QPushButton(icon("check", "#FFFFFF"), apply_text)
+        btn_cancel.setMinimumSize(84, 37)
+        btn_apply.setMinimumHeight(37)
         btn_apply.setProperty("pgRole", "primary")
         footer.addWidget(btn_cancel)
         footer.addWidget(btn_apply)
@@ -104,6 +133,22 @@ class WordReplaceRulesDialog(TemplateActionsMixin, QDialog):
 
         if self.table.rowCount() == 0:
             self.add_rule_row()
+
+    def _actions(self, layout):
+        row = QHBoxLayout()
+        for glyph, title, slot in (
+            ("plus", "新增规则", self.add_rule_row),
+            ("trash", "删除规则", self.remove_selected_rule),
+            ("arrowUp", "上移", lambda: self.move_selected_rule(-1)),
+            ("arrowDown", "下移", lambda: self.move_selected_rule(1)),
+        ):
+            button = QPushButton(icon(glyph, "#AC3031" if glyph == "trash" else "#244BB8"), title)
+            if glyph == "trash":
+                button.setProperty("pgRole", "danger")
+            button.clicked.connect(slot)
+            row.addWidget(button)
+        row.addStretch()
+        layout.addLayout(row)
 
     def add_rule_row(self, rule=None):
         rule = rule or {"enabled": True, "mode": "exact", "find": "", "replace": ""}

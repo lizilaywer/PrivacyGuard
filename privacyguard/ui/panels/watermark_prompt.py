@@ -6,7 +6,8 @@
 
 """A non-modal, keyboard-accessible choice. No extracted names or identifiers."""
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QSize
+from privacyguard.ui.sky_icons import icon
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton
 
 
@@ -27,17 +28,21 @@ class WatermarkPrompt(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 4, 5, 4)
         layout.setSpacing(10)
+        symbol = QLabel()
+        symbol.setPixmap(icon("eraser", "#2251BB").pixmap(QSize(20, 20), self.devicePixelRatioF()))
+        layout.addWidget(symbol)
         self.message = QLabel(
-            f"第 {page_number} 页发现疑似水印，是否去除全文水印？", self)
+            f"第 {page_number} 页有疑似水印，是否检查全文？", self)
         self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.message.setWordWrap(True)
         layout.addWidget(self.message, 1)
-        self.accept = QPushButton("是，去水印", self)
+        self.accept = QPushButton(icon("eraser", "#FFFFFF"), "是，去水印", self)
         self.accept.setProperty("pgRole", "primary")
         self.accept.setObjectName("removeDetected")
         self.accept.setToolTip("检查全文，去除能安全分离的水印。只修改工作副本，可撤销，不改原件。")
         self.decline = QPushButton("暂不处理", self)
         self.decline.setToolTip("关闭提示，仍可从工具栏或「更多」中手动去水印。")
-        for button in (self.accept, self.decline):
+        for button in (self.decline, self.accept):
             button.setAutoDefault(False)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             layout.addWidget(button)

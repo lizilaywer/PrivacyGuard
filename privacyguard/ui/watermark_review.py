@@ -10,7 +10,7 @@ from copy import deepcopy
 from time import perf_counter
 
 import fitz
-from PyQt6.QtCore import QObject, Qt, QTimer
+from PyQt6.QtCore import QObject, QTimer
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from privacyguard.utils.export_transaction import ExportValidationError
@@ -77,6 +77,7 @@ class _Probe(QObject):
     def stop(self):
         self.timer.stop()
         if self.banner is not None:
+            self.parent().sky_header.withdraw(self.banner)
             self.banner.hide()
             self.banner.deleteLater()
         self.deleteLater()
@@ -114,9 +115,7 @@ class _Probe(QObject):
         self.banner = WatermarkPrompt(window.workbench_panel, index + 1)
         # Use the existing heading row. Avoid moving the toolbar or refitting
         # the PDF with a second render when the user is about to start work.
-        layout = window.context_top_layout
-        layout.insertWidget(layout.indexOf(window.btn_workbench_feedback), self.banner,
-                            alignment=Qt.AlignmentFlag.AlignVCenter)
+        window.sky_header.offer(self.banner)
         self.banner.accept.clicked.connect(self.accept)
         self.banner.decline.clicked.connect(self.decline)
         self.banner.show()

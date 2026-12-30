@@ -28,6 +28,7 @@ def confirm_word_coverage(parent, notes):
     box.setText("\n\n".join(messages))
     export = box.addButton("已检查，保留导出" if unsupported else "按预览导出", QMessageBox.ButtonRole.AcceptRole)
     cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+    cancel.setText("取消")
     box.setDefaultButton(cancel)
     try:
         box.exec()

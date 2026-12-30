@@ -8,7 +8,7 @@
 
 from dataclasses import dataclass
 
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QSizePolicy
 
 from theme import Theme
@@ -241,6 +241,11 @@ def apply_density(window, density_mode):
     if not hasattr(window, "toolbar") or not hasattr(window, "toolbar_layout"):
         return
     scale = window._get_display_scale_factor()
+    key = (scale, density_mode, window.width(), window.height(), window.current_ui_mode,
+           getattr(window, "word_compare_mode", False), getattr(window, "_extract_active", False))
+    if getattr(window, "_layout_key", None) == key:
+        return
+    window._layout_key = key
     m = _measure(scale, density_mode, window.width(), window.height(), getattr(window, "current_ui_mode", "idle"))
     window._status_badge_font_size = m.chip_font_size
     window._toolbar_meta_font_size = m.meta_font_size
@@ -295,10 +300,6 @@ def _toolbar(window, m):
     if hasattr(window, "workbench_layout"):
         window.workbench_layout.setContentsMargins(m.workbench_h_margin, m.workbench_v_margin, m.workbench_h_margin, m.workbench_v_margin)
         window.workbench_layout.setSpacing(6 if density_mode == "wide" else 5)
-    if hasattr(window, "context_top_layout"):
-        window.context_top_layout.setSpacing(14 if density_mode == "wide" else 10)
-    if hasattr(window, "workbench_text_layout"):
-        window.workbench_text_layout.setSpacing(4 if density_mode == "wide" else 3)
 
 
 def _workspace(window, m):
@@ -311,7 +312,6 @@ def _workspace(window, m):
     preview_shell_padding = 8 if density_mode == "wide" else (6 if density_mode == "compact" else 5)
     preview_content_padding = 10 if density_mode == "wide" else (8 if density_mode == "compact" else 6)
     preview_content_spacing = 12 if density_mode == "wide" else (10 if density_mode == "compact" else 8)
-    compare_header_gap = 10 if density_mode == "wide" else 8
     batch_card_padding_h = 28 if density_mode == "wide" else (24 if density_mode == "compact" else 20)
     batch_card_padding_v = 24 if density_mode == "wide" else (20 if density_mode == "compact" else 18)
     batch_detail_padding_h = 18 if density_mode == "wide" else (16 if density_mode == "compact" else 14)
@@ -386,26 +386,6 @@ def _workspace(window, m):
             workspace_stage_margin,
             workspace_stage_bottom_margin,
         )
-    preview_shell_cap = 2560 if density_mode == "wide" else (2240 if density_mode == "compact" else 1680)
-    preview_shell_min = 1040
-    if getattr(window, "current_ui_mode", "idle") == "word" and getattr(window, "word_compare_mode", False):
-        preview_shell_cap = 2580 if density_mode == "wide" else (2260 if density_mode == "compact" else 1760)
-        preview_shell_min = 1420 if density_mode == "wide" else (1220 if density_mode == "compact" else 980)
-    elif getattr(window, "current_ui_mode", "idle") == "word" and not getattr(window, "word_compare_mode", False):
-        preview_shell_cap = 2580 if density_mode == "wide" else (2220 if density_mode == "compact" else 1700)
-        preview_shell_min = 1360 if density_mode == "wide" else (1160 if density_mode == "compact" else 940)
-    elif getattr(window, "current_ui_mode", "idle") == "pdf":
-        preview_shell_cap = 2600 if density_mode == "wide" else (2280 if density_mode == "compact" else 1760)
-    if m.is_ultra_wide_workspace_window:
-        preview_shell_cap += 140
-    elif m.is_very_wide_workspace_window:
-        preview_shell_cap += 80
-    if m.is_cinema_wide_workspace_window:
-        preview_shell_cap += 220
-    preview_shell_width = min(
-        preview_shell_cap,
-        max(preview_shell_min, m.logical_width - (workspace_stage_margin * 2) - 8),
-    )
     workspace_card_width = min(
         2280 if density_mode == "wide" else (1980 if density_mode == "compact" else 1500),
         max(1040, m.logical_width - (workspace_stage_margin * 2) - 16),
@@ -424,7 +404,7 @@ def _workspace(window, m):
             center_stretch += 2
         if m.is_cinema_wide_workspace_window:
             center_stretch += 4
-        side_stretch = 0 if m.is_ultra_wide_workspace_window else 1
+        side_stretch = 0 if m.is_ultra_wide_workspace_window or getattr(window, "_extract_active", False) else 1
         window.pdf_workspace_row_layout.setStretch(0, side_stretch)
         window.pdf_workspace_row_layout.setStretch(1, center_stretch)
         window.pdf_workspace_row_layout.setStretch(2, side_stretch)
@@ -435,28 +415,6 @@ def _workspace(window, m):
             preview_shell_padding,
             preview_shell_padding,
         )
-    if hasattr(window, "word_workspace_shell"):
-        window.word_workspace_shell.setMaximumWidth(preview_shell_width)
-    if hasattr(window, "word_workspace_row_layout"):
-        center_stretch = 28 if density_mode == "wide" else (22 if density_mode == "compact" else 16)
-        if m.is_very_wide_workspace_window:
-            center_stretch += 4
-        if m.is_ultra_wide_workspace_window:
-            center_stretch += 2
-        if m.is_cinema_wide_workspace_window:
-            center_stretch += 4
-        side_stretch = 0 if m.is_ultra_wide_workspace_window else 1
-        window.word_workspace_row_layout.setStretch(0, side_stretch)
-        window.word_workspace_row_layout.setStretch(1, center_stretch)
-        window.word_workspace_row_layout.setStretch(2, side_stretch)
-    if hasattr(window, "word_workspace_shell_layout"):
-        window.word_workspace_shell_layout.setContentsMargins(
-            preview_shell_padding,
-            preview_shell_padding,
-            preview_shell_padding,
-            preview_shell_padding,
-        )
-        window.word_workspace_shell_layout.setSpacing(max(4, batch_minor_gap - 3))
     if hasattr(window, "batch_card"):
         window.batch_card.setMaximumWidth(workspace_card_width)
         window.batch_card.setSizePolicy(
@@ -538,18 +496,9 @@ def _workspace(window, m):
             preview_content_padding,
         )
         window.canvas_layout.setSpacing(preview_content_spacing)
-    if hasattr(window, "word_compare_layout"):
-        window.word_compare_layout.setContentsMargins(0, 0, 0, 0)
-        window.word_compare_layout.setSpacing(max(4, preview_content_spacing - 5))
-    if hasattr(window, "word_compare_header"):
-        window.word_compare_header.setFixedHeight(m.compare_header_height)
-    if hasattr(window, "word_header_layout"):
-        window.word_header_layout.setSpacing(compare_header_gap)
-        window.word_header_layout.setContentsMargins(0, 0, 0, 1)
-    if hasattr(window, "original_panel_layout"):
-        window.original_panel_layout.setContentsMargins(0, 0, 0, 0)
-    if hasattr(window, "replaced_panel_layout"):
-        window.replaced_panel_layout.setContentsMargins(0, 0, 0, 0)
+    if hasattr(window, "word_workspace_shell"):
+        from .word_workspace import layout_word_workspace
+        layout_word_workspace(window)
     if hasattr(window, "batch_header_layout"):
         window.batch_header_layout.setContentsMargins(0, 0, 0, 2)
         window.batch_header_layout.setSpacing(batch_section_gap - 2)
@@ -640,76 +589,10 @@ def _workspace(window, m):
 
 def _controls(window, m):
     density_mode = m.density_mode
-    icon_button_size = m.button_height
-    for icon_btn in [
-        getattr(window, "btn_encrypt", None),  # cp72: 加密锁图标按钮与导航图标同尺寸
-        getattr(window, "btn_search", None),   # cp81: 搜索放大镜图标按钮同尺寸
-        getattr(window, "btn_undo", None),     # cp83: 撤销/恢复图标按钮同尺寸
-        getattr(window, "btn_redo", None),
-        getattr(window, "btn_bookmark", None),  # v40.1.4（#7）：书签图标纳入统一尺寸
-        getattr(window, "btn_review", None),
-        getattr(window, "btn_reset", None),     # v40.1.4（用户反馈）：全图标按钮统一方形
-        getattr(window, "btn_fit", None),
-        getattr(window, "btn_fit_utility", None),
-        getattr(window, "btn_settings", None),
-    ]:
-        if icon_btn:
-            icon_btn.setFixedSize(icon_button_size, icon_button_size)
-            icon_btn.setIconSize(QSize(max(14, icon_button_size - 14), max(14, icon_button_size - 14)))
-
-    # v40.1.4（用户反馈 #5/#7）：遮罩/页面视图图标开关统一方形尺寸（防挤压重叠）
-    for toggle_btn in (
-        getattr(window, "rb_black", None), getattr(window, "rb_white", None),
-        getattr(window, "rb_color", None), getattr(window, "cb_page_view", None),
-    ):
-        if toggle_btn:
-            toggle_btn.setFixedSize(icon_button_size, icon_button_size)
-            # v40.1.4（用户反馈）：与标准图标按钮同比例（-14），全工具栏字形统一
-            toggle_btn.setIconSize(QSize(max(14, icon_button_size - 14), max(14, icon_button_size - 14)))
-
-    # v40.1.4（用户反馈）：设置图标缩一档，点击区域和其他图标保持同高。
-    if getattr(window, "btn_settings", None) is not None:
-        side = max(12, m.button_height - 18)
-        window.btn_settings.setIconSize(QSize(side, side))
-
+    # cp72 / cp81 / cp83 工具栏图标和文字统一交由 toolbar_actions 分配。
     control_height = m.button_height
-    group_height = control_height + (7 if m.is_pdf_like_mode else 4)
-
-
-    for button in [
-        getattr(window, "btn_open", None),
-        getattr(window, "btn_remove_watermark", None),  # v40.1.4（用户反馈）：去水印与其他同高
-        getattr(window, "btn_scan", None),
-        getattr(window, "btn_compare_toggle", None),
-        getattr(window, "rb_black", None),
-        getattr(window, "rb_white", None),
-        getattr(window, "cb_page_view", None),
-        getattr(window, "btn_fit", None),
-        getattr(window, "btn_fit_utility", None),
-        getattr(window, "btn_settings", None),
-        getattr(window, "btn_feedback", None),
-        getattr(window, "btn_workbench_feedback", None),
-        getattr(window, "btn_more", None),
-        getattr(window, "btn_save", None),
-        getattr(window, "btn_cancel_scan", None),  # v40.1.4（用户反馈）：取消按钮与其他同高
-        getattr(window, "btn_extract", None),   # v40.1.5：提取/截去同高
-        getattr(window, "btn_crop", None),
-    ]:
-        if button:
-            button.setMinimumHeight(control_height)
-            button.setMaximumHeight(control_height)
-
-
-    for group in [
-        getattr(window, "toolbar_primary_group", None),
-        getattr(window, "toolbar_word_group", None),
-        getattr(window, "toolbar_pdf_group", None),
-        getattr(window, "toolbar_edit_group", None),
-        getattr(window, "toolbar_utility_group", None),
-    ]:
-        if group:
-            group.setMinimumHeight(group_height)
-            group.setMaximumHeight(group_height)
+    if hasattr(window, "btn_cancel_scan"):
+        window.btn_cancel_scan.setFixedHeight(control_height)
 
     if hasattr(window, "lbl_batch_result_meta"):
         window.lbl_batch_result_meta.setMinimumHeight(max(28, control_height - 4))
@@ -735,20 +618,8 @@ def _controls(window, m):
 
 
 def _typography(window, m):
-    density_mode = m.density_mode
     theme = Theme.LIGHT
-    control_height = m.button_height
-    if hasattr(window, "lbl_workbench_title"):
-        window.lbl_workbench_title.setStyleSheet(
-            f"color: {theme['text']}; font-size: {m.title_font_size}px; font-weight: 700; background-color: transparent;"
-        )
-    for label in [getattr(window, "lbl_batch_title", None), getattr(window, "lbl_merge_title", None)]:
-        if label:
-            label.setStyleSheet(
-                f"color: {theme['text']}; font-size: {m.title_font_size + 3}px; font-weight: 700; background-color: transparent;"
-            )
     for label in [
-        getattr(window, "lbl_workbench_subtitle", None),
         getattr(window, "lbl_batch_subtitle", None),
         getattr(window, "lbl_merge_subtitle", None),
     ]:
@@ -765,38 +636,6 @@ def _typography(window, m):
             label.setStyleSheet(
                 f"color: {theme['text']}; font-size: {m.subtitle_font_size}px; line-height: 1.7; background-color: transparent;"
             )
-    if hasattr(window, "btn_workbench_feedback"):
-        window.btn_workbench_feedback.setMinimumHeight(control_height)
-        window.btn_workbench_feedback.setMaximumHeight(control_height)
-        window.btn_workbench_feedback.setMinimumWidth(112 if density_mode == "wide" else 96)
-    if hasattr(window, "lbl_workbench_focus"):
-        window.lbl_workbench_focus.setStyleSheet(
-            f"""
-            QLabel#workbenchFocus {{
-                background-color: {theme["hover"]};
-                color: {theme["primary"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 14px;
-                padding: 6px 12px;
-                font-size: {m.chip_font_size}px;
-                font-weight: 700;
-            }}
-            """
-        )
-    for label in getattr(window, "workbench_guidance_labels", []):
-        label.setStyleSheet(
-            f"""
-            QLabel#workbenchHintTag {{
-                background-color: {theme["info_bar"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 7px 12px;
-                font-size: {m.chip_font_size}px;
-                font-weight: 700;
-            }}
-            """
-        )
     if hasattr(window, "info_bar"):
         window.info_bar.setStyleSheet(
             f"""
@@ -811,21 +650,6 @@ def _typography(window, m):
             }}
             """
         )
-    for label in [getattr(window, "lbl_word_original_header", None), getattr(window, "lbl_word_replaced_header", None)]:
-        if label:
-            label.setStyleSheet(
-                f"""
-                QLabel#wordCompareLabel {{
-                    color: {theme['text_secondary']};
-                    background-color: {theme['hover']};
-                    border: 1px solid {theme['border']};
-                    border-radius: 10px;
-                    padding: 3px 10px;
-                    font-size: {max(11, m.compare_header_font_size - 1)}px;
-                    font-weight: 600;
-                }}
-                """
-            )
     for label in [
         getattr(window, "lbl_batch_log_hint", None),
         getattr(window, "lbl_batch_summary_hint", None),

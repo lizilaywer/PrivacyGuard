@@ -17,7 +17,10 @@ class WatermarkProgress(QProgressDialog):
         super().__init__("正在检查 PDF…", "取消", 0, 1000, parent)
         self.setWindowTitle("去水印")
         self.setWindowModality(Qt.WindowModality.WindowModal)
-        self.setMinimumWidth(340)
+        from ..office_style import apply_office_style
+        apply_office_style(self)
+        self.setMinimumWidth(360)
+        self.setMinimumHeight(126)
         self.setMinimumDuration(350)
         self.setAutoClose(False)
         self.setAutoReset(False)

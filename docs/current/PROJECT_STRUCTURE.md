@@ -68,6 +68,10 @@ privacyguard/                    # 运行时模块，详细计数按复验提交
 │   ├── word_open.py             # 导入、解密、旧格式转换与工作副本管理
 │   ├── panels/home_page.py / dialogs/home_qr.py  # 试用首页、公众号与赞赏码
 │   ├── workbench_layout.py / workbench_styles.py / document_export.py
+│   ├── sky_icons.py / panels/workspace_header.py / panels/document_bar.py
+│   ├── panels/page_rail.py / panels/region_context.py / panels/review_list.py
+│   ├── word_workspace.py / word_presentation.py
+│   ├── dialogs/dialog_chrome.py / dialogs/form_chrome.py
 │   ├── widgets.py               # SinglePageCanvas / PdfPreviewScrollArea / 取色
 │   ├── pdf_preview.py / review_preview.py / word_bridge.py
 │   ├── office_style.py / toolbar_actions.py   # 共享样式、工具栏测量和收纳

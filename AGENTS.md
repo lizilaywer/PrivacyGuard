@@ -12,7 +12,7 @@ This file is the primary development guide for Codex and other coding agents wor
 
 所有协作者共用此入口。先按下方 Read First 查现场，再执行[协作与存放规程](docs/AI_COLLABORATION.md)。开发前按下列记录核对本轮边界。
 
-当前 Windows 清风蓝试用见[复验记录](docs/current/BLUE_UI_AUDIT_20261230.md)。所有界面改动遵守[统一设计规范](docs/UI_DESIGN.md)。PDF 顶栏始终保留提取和截去，主文档与原文提取的导出分开验证。
+当前清风蓝桌面试用见[七阶段复验](docs/current/SKY_DESKTOP_AUDIT_20261230.md)，上一版见[初版记录](docs/current/BLUE_UI_AUDIT_20261230.md)。所有界面改动遵守[统一设计规范](docs/UI_DESIGN.md)。PDF 顶栏始终保留提取和截去，主文档与原文提取的导出分开验证。
 
 首页本地变更见[薄荷绿首页与双码](docs/current/MINT_HOME_AUDIT_20261230.md)。
 

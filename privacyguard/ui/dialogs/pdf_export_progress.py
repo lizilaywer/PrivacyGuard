@@ -11,6 +11,9 @@ import time
 from PyQt6.QtCore import QEventLoop, Qt
 from PyQt6.QtWidgets import QApplication, QDialog, QLabel, QProgressBar, QVBoxLayout
 
+from ..office_style import apply_office_style
+from .dialog_chrome import heading
+
 
 class PdfExportProgress(QDialog):
     def __init__(self, parent):
@@ -18,9 +21,15 @@ class PdfExportProgress(QDialog):
         self.setWindowTitle("正在导出 PDF")
         self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
         self.setWindowModality(Qt.WindowModality.WindowModal)
-        self.setMinimumWidth(320)
+        self.setMinimumWidth(360)
+        apply_office_style(self)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 20)
+        layout.setSpacing(12)
+        heading(layout, "out", self.windowTitle(), dense=True)
         self.label = QLabel()
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
+        self.label.setWordWrap(True)
         self.bar = QProgressBar()
         layout.addWidget(self.label)
         layout.addWidget(self.bar)

@@ -86,3 +86,15 @@ def spread_width(window, empty_width):
     if result is not None and not result.is_closed and 0 <= index < len(result):
         return result[index].rect.width
     return empty_width
+
+
+def fit_dimensions(window, page):
+    """主预览与提取拼接统一使用可见高度。顶栏和原文警告不算作可绘制区域。"""
+    margins = window.scroll.viewportMargins()
+    width = window.scroll.width() - 40
+    height = window.scroll.height() - 40 - margins.top() - margins.bottom()
+    paper_width = page.width
+    if getattr(window, "_extract_active", False):
+        paper_width += spread_width(window, page.width)
+        width -= 140  # 右侧浮条、双栏间距和画布边距
+    return width, height, paper_width, page.height

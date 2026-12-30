@@ -195,6 +195,9 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `direction_review.py` / `dialogs/direction_review_dialog.py` | 只渲染当前预览。用户明确选定旋转后才通过 `PageEdit` 改动工作副本，批量操作只采用方向明确的整页建议 |
 | `dialogs/`（as of v40.4.6，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`、`WatermarkPrompt`（独立 QWidget，信号解耦） |
+| 空间与命令 | panels/workspace_header.py 保留系统窗口，toolbar_actions.py 负责按钮与收纳，panels/document_bar.py 保留单独导航区 |
+| PDF 侧栏 | panels/page_rail.py 只渲染可见缩略图并按当前遮罩叠绘，panels/review_list.py 保存复核定位入口。panels/region_context.py 管理提取及截去双栏的视口边距 |
+| 表单和 Word | dialogs/dialog_chrome.py、dialogs/form_chrome.py 负责弹窗控件。word_workspace.py 和 word_presentation.py 负责对比与批量布局。业务仍由原来的文档和工作线程处理 |
 | `panels/home_page.py`、`dialogs/home_qr.py` | 清风蓝首页、原文件分流信号、双码本地校验和放大 |
 | `office_style.py`、`toolbar_actions.py` | 语义按钮、弹窗尺寸、顶栏测量和菜单收纳。详见[设计规范](docs/UI_DESIGN.md) |
 | `extract_preview.py`、`panels/extract_side_panel.py` | 连续结果页、片段选区、导航、目标提示与浮动操作 |

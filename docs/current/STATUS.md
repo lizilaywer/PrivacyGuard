@@ -1,5 +1,9 @@
 # PrivacyGuard 当前状态（Single Source）
 
+## 2026-12-30 · 清风蓝 A 桌面试用
+
+本地分支 codex/sky-desktop-406，未合入、未发布。见[桌面复验](SKY_DESKTOP_AUDIT_20261230.md)。保留 c636a09 及前版便携包，macOS 真机验收尚未完成。
+
 ## 2026-12-30 · 清风蓝 Windows 本地试用
 
 本地工作台和首页已统一，提取、截去常驻 PDF 顶栏。Windows 本地试用包为 `c900bbe` 的 Blue-UI-Test。回退保留上一轮薄荷绿便携包，见[清风蓝复验](BLUE_UI_AUDIT_20261230.md)。正式版仍为 v40.4.6，未推送、未发布。

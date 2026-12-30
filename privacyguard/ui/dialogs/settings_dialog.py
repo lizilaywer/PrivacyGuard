@@ -11,16 +11,13 @@ import sys
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QFrame, QCheckBox, QComboBox, QSpinBox, QSlider,
-    QScrollArea, QWidget, QGridLayout, QSizePolicy,
-    QListWidget, QPlainTextEdit,
-    QLineEdit, QApplication,
+    QGridLayout, QPlainTextEdit, QLineEdit,
 )
 from PyQt6.QtCore import Qt
 
-from theme import Theme
-from privacyguard.utils.security import resource_path
+from .form_chrome import action, label as caption
 from privacyguard.utils.pdf_navigation import PdfNavigationPreferences
-from privacyguard.ui.mixins.settings_layout_mixin import SettingsLayoutMixin
+from privacyguard.ui.mixins.settings_layout_mixin import DetectionExample, SettingsLayoutMixin
 from privacyguard.ui.mixins.settings_actions_mixin import SettingsActionsMixin
 from privacyguard.utils.helpers_word_rules import (
     normalize_word_replace_rules,
@@ -79,39 +76,6 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
             Qt.WindowType.WindowTitleHint |
             Qt.WindowType.WindowCloseButtonHint
         )
-
-        # v37.0: 从配置读取窗口尺寸，并结合当前屏幕做自适应约束
-        if self.config:
-            dialog_width = self.config.get("app.window.dialog_settings_width", 550)
-            dialog_height = self.config.get("app.window.dialog_settings_height", 700)
-        else:
-            dialog_width, dialog_height = 550, 700
-
-        self.setWindowTitle("高级设置")
-        screen = (parent or self).screen() or QApplication.primaryScreen()
-        if screen:
-            available = screen.availableGeometry()
-            max_w = min(max(760, int(available.width() * 0.92)), max(320, available.width() - 22))
-            max_h = min(max(620, int(available.height() * 0.90)), max(240, available.height() - 52))
-            preferred_w = min(max_w, 1180)
-            preferred_h = min(max_h, 900)
-            min_w = min(900, max_w)
-            min_h = min(680, max_h)
-            width = max(min(min(max(dialog_width, 960), preferred_w), max_w), min_w)
-            height = max(min(min(max(dialog_height, 760), preferred_h), max_h), min_h)
-            self.resize(width, height)
-            self.setMinimumSize(min_w, min_h)
-            self.setMaximumSize(max_w, max_h)
-        else:
-            self.resize(980, 760)
-            self.setMinimumSize(820, 620)
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.setSizeGripEnabled(True)
-        self._settings_bound_window_handle = None
-
-        # v37.4.1: 应用对话框主题样式
-        self._apply_dialog_theme()
-
         self.selected_rules = []
         self.use_enhance = use_enhance
         self.custom_keywords = custom_keywords
@@ -123,6 +87,28 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         self.default_replacement_text = "[已脱敏]"
         self.recommended_rule_names = ["身份证号", "手机号码"]
 
+        self._load_scan_options()
+        self.setWindowTitle("高级设置 · Word" if self.doc_context == "word" else "高级设置")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self._build_settings_shell()
+        self._settings_sections = [
+            self._rules_page(current_rules), self._keyword_page(),
+            self._precision_page(), self._detection_page(), self._create_pdf_navigation_section(),
+        ]
+        for page in self._settings_sections:
+            self.content_widget.layout().addWidget(page)
+            page.hide()
+        self.content_widget.layout().addStretch(1)
+        self.settings_nav.currentRowChanged.connect(self._show_settings_page)
+        self._apply_doc_context_visibility()
+        self.settings_nav.setCurrentRow(0)
+        self._show_settings_page(0)
+        self._refresh_word_rule_summary()
+        self._refresh_rule_summary()
+        self._refresh_precision_summary()
+        self._refresh_ocr_summary()
+
+    def _load_scan_options(self):
         # v37.0: 从配置读取范围和标签
         # v37.7.18 cp50: 兜底默认值与 DEFAULT_CONFIG 对齐（1.0/1.5/2.0，默认 1.0）
         # 修复配置漂移：旧兜底为 1.5/2.0/3.0，与 config.json 不一致
@@ -152,272 +138,65 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         self.available_levels = available_levels
         self.level_labels = level_labels
 
-        outer_layout = QVBoxLayout(self)
-        outer_layout.setContentsMargins(18, 16, 18, 18)
-        outer_layout.setSpacing(14)
 
-        hero = QFrame(self)
-        hero.setObjectName("settingsHero")
-        hero_layout = QVBoxLayout(hero)
-        hero_layout.setContentsMargins(18, 16, 18, 16)
-        hero_layout.setSpacing(6)
-        self.settings_hero_layout = hero_layout
-        hero_title = QLabel("高级设置中心")
-        hero_title.setObjectName("settingsTitle")
-        self.settings_hero_title = hero_title
-        hero_subtitle = QLabel("这里保存长期配置。PDF 的黑 / 白、页面总览、缩放等即时操作，仍然放在主工作台里。")
-        hero_subtitle.setObjectName("settingsSubtitle")
-        hero_subtitle.setWordWrap(True)
-        self.settings_hero_subtitle = hero_subtitle
-        hero_layout.addWidget(hero_title)
-        hero_layout.addWidget(hero_subtitle)
-        hero_tag_layout = QHBoxLayout()
-        hero_tag_layout.setSpacing(8)
-        self.settings_hero_tag_layout = hero_tag_layout
-        self.lbl_settings_common_tag = QLabel("常用设置：通用规则 / 关键词 / Word 替换")
-        self.lbl_settings_common_tag.setObjectName("settingsHeroTag")
-        self.lbl_settings_advanced_tag = QLabel("高级微调：扫描 / 覆盖 / OCR 检测框")
-        self.lbl_settings_advanced_tag.setObjectName("settingsHeroTag")
-        hero_tag_layout.addWidget(self.lbl_settings_common_tag)
-        hero_tag_layout.addWidget(self.lbl_settings_advanced_tag)
-        hero_tag_layout.addStretch()
-        hero_layout.addLayout(hero_tag_layout)
-        outer_layout.addWidget(hero)
-
-        body_layout = QHBoxLayout()
-        body_layout.setSpacing(18)
-        self.settings_body_layout = body_layout
-        outer_layout.addLayout(body_layout, stretch=1)
-
-        sidebar = QFrame(self)
-        sidebar.setObjectName("settingsSidebar")
-        sidebar.setFixedWidth(236)
-        self.settings_sidebar = sidebar
-        sidebar_layout = QVBoxLayout(sidebar)
-        sidebar_layout.setContentsMargins(16, 16, 16, 16)
-        sidebar_layout.setSpacing(12)
-        self.settings_sidebar_layout = sidebar_layout
-
-        nav_hint = QLabel("设置导航")
-        nav_hint.setObjectName("settingsHint")
-        self.settings_nav_hint = nav_hint
-        sidebar_layout.addWidget(nav_hint)
-        nav_subtitle = QLabel("点击左侧即可快速跳转到对应模块。")
-        nav_subtitle.setObjectName("settingsSidebarSubtle")
-        nav_subtitle.setWordWrap(True)
-        self.settings_nav_subtitle = nav_subtitle
-        sidebar_layout.addWidget(nav_subtitle)
-        sidebar_layout.addWidget(self._create_settings_divider())
-
-        self.settings_nav = QListWidget()
-        self.settings_nav.setObjectName("settingsNav")
-        self.settings_nav.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
-        self._settings_nav_base_titles = ["1 通用规则", "2 自定义关键词", "3 扫描与微调", "4 OCR 检测框", "5 浏览与手势"]
-        for title in self._settings_nav_base_titles:
-            self.settings_nav.addItem(title)
-        sidebar_layout.addWidget(self.settings_nav, stretch=1)
-
-        sidebar_meta_card = QFrame()
-        sidebar_meta_card.setObjectName("settingsSidebarMetaCard")
-        self.settings_sidebar_meta_card = sidebar_meta_card
-        sidebar_meta_layout = QVBoxLayout(sidebar_meta_card)
-        sidebar_meta_layout.setContentsMargins(12, 12, 12, 12)
-        sidebar_meta_layout.setSpacing(10)
-        sidebar_note = QLabel("建议：第一次使用只改规则和关键词；OCR 微调只在识别偏移时再调整。")
-        sidebar_note.setWordWrap(True)
-        sidebar_note.setObjectName("settingsSidebarNote")
-        self.settings_sidebar_note = sidebar_note
-        sidebar_meta_layout.addWidget(sidebar_note)
-        sidebar_meta_layout.addWidget(self._create_settings_divider())
-        self.settings_sidebar_status = QLabel("")
-        self.settings_sidebar_status.setWordWrap(True)
-        self.settings_sidebar_status.setObjectName("settingsSidebarStatus")
-        sidebar_meta_layout.addWidget(self.settings_sidebar_status)
-        sidebar_layout.addWidget(sidebar_meta_card)
-        body_layout.addWidget(sidebar)
-
-        content_scroll = QScrollArea(self)
-        content_scroll.setWidgetResizable(True)
-        content_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        self.content_scroll = content_scroll
-
-        content_widget = QWidget()
-        self.content_widget = content_widget
-        layout = QVBoxLayout(content_widget)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(14)
-
-        overview_card = QFrame()
-        overview_card.setObjectName("settingsOverview")
-        self.settings_overview_card = overview_card
-        overview_layout = QVBoxLayout(overview_card)
-        overview_layout.setContentsMargins(18, 16, 18, 16)
-        overview_layout.setSpacing(12)
-        self.settings_overview_layout = overview_layout
-        overview_title = QLabel("当前配置概览")
-        overview_title.setObjectName("settingsOverviewTitle")
-        self.settings_overview_title = overview_title
-        overview_text = QLabel("先看这里，就能快速知道当前默认规则、关键词、Word 替换和 OCR 微调处于什么状态。")
-        overview_text.setObjectName("settingsOverviewText")
-        overview_text.setWordWrap(True)
-        self.settings_overview_text = overview_text
-        overview_layout.addWidget(overview_title)
-        overview_layout.addWidget(overview_text)
-
-        overview_metrics_layout = QGridLayout()
-        overview_metrics_layout.setHorizontalSpacing(10)
-        overview_metrics_layout.setVerticalSpacing(10)
-        self.settings_overview_metrics_layout = overview_metrics_layout
-        self.lbl_metric_rules = None
-        self.lbl_metric_keywords = None
-        self.lbl_metric_word_rules = None
-        self.lbl_metric_ocr = None
-        self.settings_metric_cards = []
-        for key, title in [
-            ("rules", "通用规则"),
-            ("keywords", "自定义关键词"),
-            ("word_rules", "Word 规则"),
-            ("ocr", "OCR 调节"),
-        ]:
-            metric_card, metric_value = self._create_settings_metric_card(title)
-            setattr(self, f"lbl_metric_{key}", metric_value)
-            self.settings_metric_cards.append(metric_card)
-            overview_metrics_layout.addWidget(metric_card, 0, len(self.settings_metric_cards) - 1)
-        overview_layout.addLayout(overview_metrics_layout)
-
-        overview_actions_layout = QGridLayout()
-        overview_actions_layout.setHorizontalSpacing(8)
-        overview_actions_layout.setVerticalSpacing(8)
-        self.settings_overview_actions_layout = overview_actions_layout
-        self._settings_quick_jump_titles = [
-            ("去看通用规则", "通用规则"),
-            ("去看关键词", "关键词"),
-            ("去看扫描微调", "扫描微调"),
-            ("去看 OCR", "OCR"),
-        ]
-        self.settings_quick_jump_buttons = []
-        for row, (title, _short_title) in enumerate(self._settings_quick_jump_titles):
-            jump_btn = QPushButton(title)
-            jump_btn.setObjectName("settingsQuickJumpButton")
-            jump_btn.clicked.connect(lambda _checked=False, target_row=row: self.settings_nav.setCurrentRow(target_row))
-            jump_btn.setMinimumHeight(32)
-            self.settings_quick_jump_buttons.append(jump_btn)
-            overview_actions_layout.addWidget(jump_btn, 0, row)
-        overview_layout.addLayout(overview_actions_layout)
-        layout.addWidget(overview_card)
-
-        # 1. 规则
-        box_rules = QFrame()
-        box_rules.setObjectName("settingsSectionCard")
-        v_box = QVBoxLayout(box_rules)
-        v_box.setContentsMargins(16, 16, 16, 16)
-        v_box.setSpacing(12)
-        rules_lead = QLabel("勾选后的规则会作为默认智能识别规则。第一次使用建议至少保留身份证号和手机号。")
-        rules_lead.setObjectName("settingsSectionLead")
-        rules_lead.setWordWrap(True)
-        self.lbl_rules_summary = QLabel("")
-        self.lbl_rules_summary.setObjectName("settingsSectionSummary")
-        self.lbl_rules_summary.setWordWrap(True)
-        v_box.addWidget(self._create_settings_section_header("1. 通用规则", rules_lead, self.lbl_rules_summary))
-        rules_actions = QHBoxLayout()
-        rules_actions.setSpacing(8)
-        rules_actions.addWidget(self._create_settings_action_hint("快捷操作"))
-        btn_rules_recommended = QPushButton("恢复推荐勾选")
-        btn_rules_recommended.setObjectName("settingsInlineButton")
-        btn_rules_recommended.clicked.connect(self._apply_recommended_rules)
-        rules_actions.addWidget(btn_rules_recommended)
-        btn_rules_all = QPushButton("全部勾选")
-        btn_rules_all.setObjectName("settingsInlineButton")
-        btn_rules_all.clicked.connect(self._select_all_rules)
-        rules_actions.addWidget(btn_rules_all)
-        btn_rules_clear = QPushButton("全部清空")
-        btn_rules_clear.setObjectName("settingsInlineButton")
-        btn_rules_clear.clicked.connect(self._clear_all_rules)
-        rules_actions.addWidget(btn_rules_clear)
-        rules_actions.addStretch()
-        v_box.addLayout(rules_actions)
-        rules_columns = QHBoxLayout()
-        rules_columns.setSpacing(24)
-        rules_left_col = QVBoxLayout()
-        rules_left_col.setSpacing(6)
-        rules_right_col = QVBoxLayout()
-        rules_right_col.setSpacing(6)
+    def _rules_page(self, current_rules):
+        page, layout = self._page()
+        title = QHBoxLayout()
+        title.addWidget(caption("选择识别内容", "settingsSectionTitle"))
+        title.addStretch()
+        title.addWidget(caption("按文档需要勾选", "settingsFieldNote"))
+        layout.addLayout(title)
+        actions = QHBoxLayout()
+        recommended = action("恢复推荐勾选", self._apply_recommended_rules, "reset", "emphasis")
+        recommended.setToolTip("勾选后的规则会作为默认智能识别规则。第一次使用建议至少保留身份证号和手机号。")
+        actions.addWidget(recommended)
+        actions.addWidget(action("全部勾选", self._select_all_rules, role="link"))
+        actions.addWidget(action("全部清空", self._clear_all_rules, role="danger"))
+        actions.addStretch()
+        layout.addSpacing(1)
+        layout.addLayout(actions)
+        self.rules_grid = QGridLayout()
+        self.rules_grid.setContentsMargins(0, 17, 0, 12)
+        self.rules_grid.setVerticalSpacing(23)
         self.checks = {}
-        rule_items = list(self._default_rules.items())
-        split_index = (len(rule_items) + 1) // 2
-        for index, (name, pattern) in enumerate(rule_items):
+        for name, pattern in self._default_rules.items():
             cb = QCheckBox(name)
             if name in ("印章", "签名手印"):
                 cb.setText(name + "（PDF）")
                 cb.setToolTip("自动遮盖识别到的印章，疑似淡章请在复核栏确认。黑白章、残章需手工检查。"
                               if name == "印章" else
                               "自动遮盖识别到的手印，签字栏附近的笔迹需看原图确认。请手工检查其他签字和灰色手印。")
-            if current_rules and pattern in current_rules: cb.setChecked(True)
-            elif not current_rules and name in ["身份证号", "手机号码"]: cb.setChecked(True)
+            # None 才是首次默认。显式空列表表示仅用关键词或手工遮罩。
+            cb.setChecked(pattern in current_rules if current_rules is not None else name in self.recommended_rule_names)
             self.checks[name] = cb
             cb.toggled.connect(self._refresh_rule_summary)
-            if index < split_index:
-                rules_left_col.addWidget(cb)
-            else:
-                rules_right_col.addWidget(cb)
-        rules_left_col.addStretch()
-        rules_right_col.addStretch()
-        rules_columns.addLayout(rules_left_col, stretch=1)
-        rules_columns.addLayout(rules_right_col, stretch=1)
-        v_box.addLayout(rules_columns)
-        layout.addWidget(box_rules)
+        layout.addLayout(self.rules_grid)
+        layout.addWidget(self._create_settings_divider())
+        self.lbl_rules_summary = caption("", "settingsSectionSummary", wrap=True)
+        layout.addWidget(self.lbl_rules_summary)
+        layout.addWidget(caption("需要精确匹配姓名、单位或案号时，可在「自定义关键词」中逐行添加。",
+                                 "settingsFieldNote", wrap=True))
+        return page
 
-        # 2. 关键词 + 统一替换文本 + Word 替换规则入口
-        box_custom = QFrame()
-        box_custom.setObjectName("settingsSectionCard")
-        v_custom = QVBoxLayout(box_custom)
-        v_custom.setContentsMargins(16, 16, 16, 16)
-        v_custom.setSpacing(12)
-        custom_lead = QLabel("这里适合录入姓名、单位、案号等固定内容；Word 替换规则适合更精细的定向替换。")
-        custom_lead.setObjectName("settingsSectionLead")
-        custom_lead.setWordWrap(True)
-        self.settings_custom_lead = custom_lead
-        self.lbl_custom_summary = QLabel("")
-        self.lbl_custom_summary.setObjectName("settingsSectionSummary")
-        self.lbl_custom_summary.setWordWrap(True)
-        v_custom.addWidget(self._create_settings_section_header("2. 自定义关键词", custom_lead, self.lbl_custom_summary))
-        custom_row = QGridLayout()
-        custom_row.setHorizontalSpacing(28)
-        custom_row.setVerticalSpacing(14)
-        self.settings_custom_row = custom_row
-
-        left_panel_widget = QFrame()
-        left_panel_widget.setObjectName("settingsFieldCard")
-        self.settings_left_field_card = left_panel_widget
-        left_panel_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        left_panel = QVBoxLayout(left_panel_widget)
-        left_panel.setContentsMargins(16, 16, 16, 16)
-        left_panel.setSpacing(10)
-        left_title = QLabel("关键词列表")
-        left_title.setObjectName("settingsFieldTitle")
-        left_note = QLabel("每行填一个完整的查找词或短语。用 | 分开查找内容与替换内容，例如 2025年|2026。留空时 PDF 仅遮罩，Word 使用统一替换文字。")
-        left_note.setObjectName("settingsFieldNote")
-        left_note.setWordWrap(True)
-        self.settings_left_field_note = left_note
-        left_panel.addWidget(left_title)
-        left_panel.addWidget(left_note)
-        left_panel.addWidget(self._create_settings_divider())
-        custom_actions = QHBoxLayout()
-        custom_actions.setSpacing(8)
-        custom_actions.addWidget(self._create_settings_action_hint("快捷操作"))
-        btn_import_kw = QPushButton("导入JSON")
-        btn_import_kw.setObjectName("settingsInlineButton")
-        btn_import_kw.clicked.connect(self._import_custom_keyword_rules_json)
-        custom_actions.addWidget(btn_import_kw)
-        btn_export_kw = QPushButton("导出JSON")
-        btn_export_kw.setObjectName("settingsInlineButton")
-        btn_export_kw.clicked.connect(self._export_custom_keyword_rules_json)
-        custom_actions.addWidget(btn_export_kw)
-        custom_actions.addStretch()
-        left_panel.addLayout(custom_actions)
+    def _keyword_page(self):
+        page, layout = self._page()
+        self.settings_left_field_card = QFrame()
+        left_panel = QVBoxLayout(self.settings_left_field_card)
+        left_panel.setContentsMargins(0, 0, 0, 0)
+        left_panel.setSpacing(12)
+        header = QHBoxLayout()
+        header.addWidget(caption("关键词列表", "settingsSectionTitle"))
+        header.addStretch()
+        header.addWidget(action("导入 JSON", self._import_custom_keyword_rules_json, role="link"))
+        header.addWidget(action("导出 JSON", self._export_custom_keyword_rules_json, role="link"))
+        left_panel.addLayout(header)
+        self.settings_left_field_note = caption(
+            "每行一个词组，用 | 隔开原词和替换词，如 2025年|2026。未填替换词时，PDF 仅遮罩。",
+            "settingsFieldNote", wrap=True)
+        left_panel.addWidget(self.settings_left_field_note)
         # v37.7.13 cp43: 关键词文本框（每行 "find|replace"，无 | 表示纯遮罩）
         self.txt_custom_rules = QPlainTextEdit()
-        self.txt_custom_rules.setMinimumHeight(160)
+        self.txt_custom_rules.setFixedHeight(126)
         self.txt_custom_rules.setPlaceholderText("每行一个关键词\n张三|张某某\n李四\n案号2024-001|案件XXX")
         left_panel.addWidget(self.txt_custom_rules)
         # 加载已有规则到文本框
@@ -446,59 +225,42 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         checks_box.addWidget(self.cb_bookmark_redact)
         # v40.1.4（用户反馈 #3）：一键清空关键词输入框（顶格与左侧勾选框上沿平齐）
         btn_clear_kw = QPushButton("清空")
-        btn_clear_kw.setObjectName("settingsInlineButton")
-        btn_clear_kw.setToolTip("清空上方关键词输入框的全部内容（需点\"确定\"才生效）")
-        btn_clear_kw.clicked.connect(self.txt_custom_rules.clear)
-        opts_row = QHBoxLayout()
+        btn_clear_kw.setProperty("pgRole", "danger")
+        btn_clear_kw.setToolTip("清空上方关键词输入框的全部内容（保存设置后生效）")
+        btn_clear_kw.clicked.connect(self._clear_custom_keywords)
+        opts_row = self.keyword_options = QHBoxLayout()
         opts_row.setContentsMargins(0, 0, 0, 0)
         opts_row.setSpacing(8)
         opts_row.addLayout(checks_box, 1)
         opts_row.addWidget(btn_clear_kw, 0, Qt.AlignmentFlag.AlignTop)
         left_panel.addLayout(opts_row)
-        custom_row.addWidget(left_panel_widget, 0, 0)
+        layout.addWidget(self.settings_left_field_card)
+        self.settings_right_field_card = self._word_rules()
+        layout.addWidget(self.settings_right_field_card)
+        self.lbl_custom_summary = caption("", "settingsSectionSummary", wrap=True)
+        layout.addWidget(self.lbl_custom_summary)
+        return page
 
-        right_panel_widget = QFrame()
-        right_panel_widget.setObjectName("settingsFieldCard")
-        right_panel_widget.setMinimumWidth(320)
-        self.settings_right_field_card = right_panel_widget
-        right_panel_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        right_panel = QVBoxLayout(right_panel_widget)
-        right_panel.setContentsMargins(16, 16, 16, 16)
+    def _word_rules(self):
+        card = QFrame()
+        right_panel = QVBoxLayout(card)
+        right_panel.setContentsMargins(0, 0, 0, 0)
         right_panel.setSpacing(10)
-        right_title = QLabel("Word 替换规则")
-        right_title.setObjectName("settingsFieldTitle")
-        right_note = QLabel("这里适合维护更精细的 exact / regex 替换规则，批量 Word 会直接复用。")
-        right_note.setObjectName("settingsFieldNote")
-        right_note.setWordWrap(True)
-        right_panel.addWidget(right_title)
-        right_panel.addWidget(right_note)
         right_panel.addWidget(self._create_settings_divider())
+        right_panel.addWidget(caption("Word 替换规则", "settingsSectionTitle"))
         replacement_row = QHBoxLayout()
-        replacement_row.setSpacing(8)
-        replacement_row.addWidget(self._create_settings_form_label("统一替换文本:", 102))
+        replacement_row.addWidget(caption("统一替换文本"))
         self.input_replacement_text = QLineEdit(self.replacement_text)
         self.input_replacement_text.setPlaceholderText("[已脱敏]")
-        self.input_replacement_text.setMinimumWidth(240)
         self.input_replacement_text.textChanged.connect(self._refresh_custom_summary)
-        replacement_row.addWidget(self.input_replacement_text)
+        replacement_row.addWidget(self.input_replacement_text, 1)
         right_panel.addLayout(replacement_row)
-        replacement_actions = QHBoxLayout()
-        replacement_actions.setSpacing(8)
-        replacement_actions.addWidget(self._create_settings_action_hint("快捷操作"))
-        btn_reset_replacement = QPushButton("恢复默认替换词")
-        btn_reset_replacement.setObjectName("settingsInlineButton")
-        btn_reset_replacement.clicked.connect(self._reset_replacement_text)
-        replacement_actions.addWidget(btn_reset_replacement)
-        replacement_actions.addStretch()
-        right_panel.addLayout(replacement_actions)
-
-        right_panel.addSpacing(8)
-        right_panel.addWidget(self._create_settings_form_label("Word 替换规则:", 120))
-        self.btn_edit_word_rules = QPushButton("打开替换规则设置")
-        self.btn_edit_word_rules.clicked.connect(self._open_word_rules_editor)
-        self.btn_edit_word_rules.setMinimumHeight(34)
-        right_panel.addWidget(self.btn_edit_word_rules)
-
+        buttons = QHBoxLayout()
+        self.btn_edit_word_rules = action("打开替换规则设置", self._open_word_rules_editor, "list", "emphasis")
+        buttons.addWidget(self.btn_edit_word_rules)
+        buttons.addWidget(action("恢复默认替换词", self._reset_replacement_text, "reset", "link"))
+        buttons.addStretch()
+        right_panel.addLayout(buttons)
         self.lbl_word_rule_count = QLabel("")
         self.lbl_word_rule_count.setObjectName("settingsFieldNote")
         self.lbl_word_rule_count.setWordWrap(True)
@@ -508,92 +270,39 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         word_rules_hint.setObjectName("settingsFieldNote")
         right_panel.addWidget(word_rules_hint)
         right_panel.addStretch()
+        return card
 
-        custom_row.addWidget(right_panel_widget, 0, 1)
-        v_custom.addLayout(custom_row)
-        layout.addWidget(box_custom)
-
-        # 3. 精度与微调
-        box_enhance = QFrame()
-        box_enhance.setObjectName("settingsSectionCard")
-        v_enhance = QVBoxLayout(box_enhance)
-        v_enhance.setContentsMargins(16, 16, 16, 16)
-        v_enhance.setSpacing(12)
-        precision_lead = QLabel("只有当扫描偏移、覆盖范围不理想时再调整这里；默认设置更适合大多数文档。")
-        precision_lead.setObjectName("settingsSectionLead")
-        precision_lead.setWordWrap(True)
-        self.lbl_precision_summary = QLabel("")
-        self.lbl_precision_summary.setObjectName("settingsSectionSummary")
-        self.lbl_precision_summary.setWordWrap(True)
-        v_enhance.addWidget(self._create_settings_section_header("3. 精度与微调", precision_lead, self.lbl_precision_summary))
-        precision_actions = QHBoxLayout()
-        precision_actions.setSpacing(8)
-        precision_actions.addWidget(self._create_settings_action_hint("快捷操作"))
-        btn_reset_precision = QPushButton("恢复推荐值")
-        btn_reset_precision.setObjectName("settingsInlineButton")
-        btn_reset_precision.clicked.connect(self._reset_precision_defaults)
-        precision_actions.addWidget(btn_reset_precision)
-        precision_actions.addStretch()
-        v_enhance.addLayout(precision_actions)
-
-        precision_cards = QGridLayout()
-        precision_cards.setHorizontalSpacing(16)
-        precision_cards.setVerticalSpacing(14)
-        self.settings_precision_cards_layout = precision_cards
-
-        scan_card = QFrame()
-        scan_card.setObjectName("settingsFieldCard")
-        self.settings_scan_card = scan_card
-        scan_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        scan_card_layout = QVBoxLayout(scan_card)
-        scan_card_layout.setContentsMargins(16, 16, 16, 16)
-        scan_card_layout.setSpacing(10)
-        scan_title = QLabel("扫描模式")
-        scan_title.setObjectName("settingsFieldTitle")
-        scan_note = QLabel("正常情况下保持默认即可。模式越高越细，但速度也会更慢。")
-        scan_note.setObjectName("settingsFieldNote")
-        scan_note.setWordWrap(True)
-        scan_card_layout.addWidget(scan_title)
-        scan_card_layout.addWidget(scan_note)
-        scan_card_layout.addWidget(self._create_settings_divider())
+    def _precision_page(self):
+        page, layout = self._page()
+        layout.addWidget(caption("扫描模式", "settingsSectionTitle"))
         h_precision = QHBoxLayout()
-        h_precision.addWidget(self._create_settings_form_label("当前模式:", 86))
-        self.combo_precision = QComboBox()
+        h_precision.addWidget(caption("识别精度"))
+        h_precision.addStretch()
+        self.combo_precision = _NavigationComboBox()
         # v37.0: 从配置动态添加扫描级别选项
         for level in self.available_levels:
             label = self.level_labels.get(str(level), f"{level}x")
             self.combo_precision.addItem(label, level)
-        idx = self.combo_precision.findData(scan_level)
-        self.combo_precision.setCurrentIndex(idx if idx >=0 else 1)
+        idx = self.combo_precision.findData(self.scan_level)
+        self.combo_precision.setCurrentIndex(idx if idx >= 0 else 1)
         self.combo_precision.currentIndexChanged.connect(self._refresh_precision_summary)
         h_precision.addWidget(self.combo_precision)
-        scan_card_layout.addLayout(h_precision)
-        scan_card_layout.addStretch()
-        precision_cards.addWidget(scan_card, 0, 0)
-
-        calibrate_card = QFrame()
-        calibrate_card.setObjectName("settingsFieldCard")
-        self.settings_calibrate_card = calibrate_card
-        calibrate_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        calibrate_card_layout = QVBoxLayout(calibrate_card)
-        calibrate_card_layout.setContentsMargins(16, 16, 16, 16)
-        calibrate_card_layout.setSpacing(10)
-        calibrate_title = QLabel("覆盖微调")
-        calibrate_title.setObjectName("settingsFieldTitle")
-        calibrate_note = QLabel("只有在遮罩范围明显偏左、偏宽时再调，默认值更适合多数 PDF。")
-        calibrate_note.setObjectName("settingsFieldNote")
-        calibrate_note.setWordWrap(True)
-        calibrate_card_layout.addWidget(calibrate_title)
-        calibrate_card_layout.addWidget(calibrate_note)
-        calibrate_card_layout.addWidget(self._create_settings_divider())
+        layout.addLayout(h_precision)
+        layout.addWidget(caption("正常情况下保持默认即可。模式越高越细，但速度也会更慢。", "settingsFieldNote", wrap=True))
+        layout.addWidget(self._create_settings_divider())
+        title = QHBoxLayout()
+        title.addWidget(caption("覆盖微调", "settingsSectionTitle"))
+        title.addStretch()
+        title.addWidget(action("恢复推荐值", self._reset_precision_defaults, "reset", "link"))
+        layout.addLayout(title)
         h_calibrate = QHBoxLayout()
         v_cal_1 = QVBoxLayout()
         label_offset_x = QLabel("向左修正(pt):")
         label_offset_x.setObjectName("settingsFieldLabel")
         v_cal_1.addWidget(label_offset_x)
         self.spin_offset_x = QSpinBox()
-        self.spin_offset_x.setRange(x_range[0], x_range[1])
-        self.spin_offset_x.setValue(offset_x)
+        self.spin_offset_x.setRange(*self.x_range[:2])
+        self.spin_offset_x.setValue(self.offset_x)
         self.spin_offset_x.valueChanged.connect(self._refresh_precision_summary)
         v_cal_1.addWidget(self.spin_offset_x)
 
@@ -602,183 +311,72 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         label_offset_w.setObjectName("settingsFieldLabel")
         v_cal_2.addWidget(label_offset_w)
         self.spin_offset_w = QSpinBox()
-        self.spin_offset_w.setRange(w_range[0], w_range[1])
-        self.spin_offset_w.setValue(offset_w)
+        self.spin_offset_w.setRange(*self.w_range[:2])
+        self.spin_offset_w.setValue(self.offset_w)
         self.spin_offset_w.valueChanged.connect(self._refresh_precision_summary)
         v_cal_2.addWidget(self.spin_offset_w)
 
         h_calibrate.addLayout(v_cal_1)
         h_calibrate.addLayout(v_cal_2)
-        calibrate_card_layout.addLayout(h_calibrate)
+        layout.addLayout(h_calibrate)
         calibrate_tip = QLabel("提示：对扫描区域 / 嵌入图片区域生效")
         calibrate_tip.setObjectName("settingsFieldNote")
         calibrate_tip.setWordWrap(True)
-        calibrate_card_layout.addWidget(calibrate_tip)
+        layout.addWidget(calibrate_tip)
 
         self.cb_enhance = QCheckBox("图像增强补读（含手写文字）")
         self.cb_enhance.setToolTip("先识别原图，再补读部分漏行和低置信文字。新增位置须在脱敏复核中对照原图确认。")
-        self.cb_enhance.setChecked(use_enhance)
+        self.cb_enhance.setChecked(self.use_enhance)
         self.cb_enhance.toggled.connect(self._refresh_precision_summary)
-        calibrate_card_layout.addWidget(self.cb_enhance)
-        calibrate_card_layout.addStretch()
-        precision_cards.addWidget(calibrate_card, 0, 1)
+        layout.addWidget(self.cb_enhance)
+        self.lbl_precision_summary = caption("", "settingsSectionSummary", wrap=True)
+        layout.addWidget(self.lbl_precision_summary)
+        return page
 
-        v_enhance.addLayout(precision_cards)
-        layout.addWidget(box_enhance)
-
-        # v37.4.0: 4. OCR 检测框调节（移除引擎选择，只保留 RapidOCR）
-        box_ocr = QFrame()
-        box_ocr.setObjectName("settingsSectionCard")
-        v_ocr = QVBoxLayout(box_ocr)
-        v_ocr.setContentsMargins(16, 16, 16, 16)
-        v_ocr.setSpacing(12)
-        ocr_lead = QLabel("检测框只在 OCR 结果偏大或偏小时再调。负值扩大框，正值收缩框，0 表示保持原样。")
-        ocr_lead.setObjectName("settingsSectionLead")
-        ocr_lead.setWordWrap(True)
-        self.lbl_ocr_summary = QLabel("")
-        self.lbl_ocr_summary.setObjectName("settingsSectionSummary")
-        self.lbl_ocr_summary.setWordWrap(True)
-        v_ocr.addWidget(self._create_settings_section_header("4. OCR 检测框调节", ocr_lead, self.lbl_ocr_summary))
-        ocr_actions = QHBoxLayout()
-        ocr_actions.setSpacing(8)
-        ocr_actions.addWidget(self._create_settings_action_hint("快捷操作"))
-        btn_reset_ocr = QPushButton("恢复 0%")
-        btn_reset_ocr.setObjectName("settingsInlineButton")
-        btn_reset_ocr.clicked.connect(self._reset_ocr_adjustment)
-        ocr_actions.addWidget(btn_reset_ocr)
-        ocr_actions.addStretch()
-        v_ocr.addLayout(ocr_actions)
-
-        adjust_card = QFrame()
-        adjust_card.setObjectName("settingsFieldCard")
-        self.settings_adjust_card = adjust_card
-        adjust_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        adjust_card_layout = QVBoxLayout(adjust_card)
-        adjust_card_layout.setContentsMargins(16, 16, 16, 16)
-        adjust_card_layout.setSpacing(10)
-        adjust_title = QLabel("检测框调节")
-        adjust_title.setObjectName("settingsFieldTitle")
-        adjust_note = QLabel("当 OCR 框偏大或偏小时再调。负值扩大，正值收缩。")
-        adjust_note.setObjectName("settingsFieldNote")
-        adjust_note.setWordWrap(True)
-        adjust_card_layout.addWidget(adjust_title)
-        adjust_note.setObjectName("settingsFieldNote")
-        adjust_card_layout.addWidget(adjust_note)
-        adjust_card_layout.addWidget(self._create_settings_divider())
+    def _detection_page(self):
+        page, layout = self._page()
+        title = QHBoxLayout()
+        title.addWidget(caption("检测框调节", "settingsSectionTitle"))
+        title.addStretch()
+        title.addWidget(action("恢复 0%", self._reset_ocr_adjustment, "reset", "link"))
+        layout.addLayout(title)
 
         # v37.3.5: 检测框大小调节（支持负值扩大、正值收缩）
-        h_adjust = QHBoxLayout()
-        h_adjust.addWidget(self._create_settings_form_label("检测框调节:", 96))
-
         # 读取当前配置值（新配置名）
         adjust_ratio = self.config.get("ocr.box_adjust_ratio", 0.0) if self.config else 0.0
 
         # v37.7.18 cp50: 滑块范围动态读取 ocr.box_adjust_range 配置（修复死配置）
         box_adjust_range = self.config.get("ocr.box_adjust_range", [-0.3, 0.5]) if self.config else [-0.3, 0.5]
-        slider_min = int(box_adjust_range[0] * 100)  # -0.3 -> -30
-        slider_max = int(box_adjust_range[1] * 100)  # 0.5 -> 50
+        slider_min = round(box_adjust_range[0] * 100)  # -0.3 -> -30
+        slider_max = round(box_adjust_range[1] * 100)  # 0.5 -> 50
 
         self.slider_adjust = QSlider(Qt.Orientation.Horizontal)
         self.slider_adjust.setRange(slider_min, slider_max)
-        self.slider_adjust.setValue(int(adjust_ratio * 100))
+        # 整数百分比回读，避免 ±0.29 的浮点误差被直接截断成 ±28%。
+        self.slider_adjust.setValue(round(adjust_ratio * 100))
         self.slider_adjust.valueChanged.connect(self._on_adjust_changed)
-        h_adjust.addWidget(self.slider_adjust)
-
-        self.label_adjust_value = QLabel(f"{int(adjust_ratio * 100)}%")
-        self.label_adjust_value.setMinimumWidth(40)
-        h_adjust.addWidget(self.label_adjust_value)
-
-        adjust_card_layout.addLayout(h_adjust)
-
-        adjust_info = QLabel("提示：负值扩大，正值收缩，0保持原样（默认0%）")
-        adjust_info.setObjectName("settingsFieldNote")
-        adjust_info.setWordWrap(True)
-        adjust_card_layout.addWidget(adjust_info)
-
-        # 说明标签
-        info_text = (
-            "\n引擎说明：\n"
-            "• RapidOCR：默认 OCR 引擎，速度快，适合大文档批量处理\n"
-        )
-
-        info = QLabel(info_text)
-        info.setObjectName("settingsFieldNote")
-        info.setWordWrap(True)
-        adjust_card_layout.addWidget(info)
-        v_ocr.addWidget(adjust_card)
-        layout.addWidget(box_ocr)
-
-        box_navigation = self._create_pdf_navigation_section()
-        layout.addWidget(box_navigation)
-
-        layout.addStretch(1)
-        content_scroll.setWidget(content_widget)
-        body_layout.addWidget(content_scroll, stretch=1)
-
-        self._build_settings_footer(outer_layout)
-        self._settings_sections = [box_rules, box_custom, box_enhance, box_ocr, box_navigation]
-        self._settings_nav_syncing = False
-        self.settings_nav.currentRowChanged.connect(self._scroll_to_settings_section)
-        self.content_scroll.verticalScrollBar().valueChanged.connect(self._sync_settings_nav_from_scroll)
-        self.settings_nav.setCurrentRow(0)
-        self._apply_doc_context_visibility()
-        self._refresh_word_rule_summary()
-        self._refresh_rule_summary()
-        self._refresh_precision_summary()
-        self._refresh_ocr_summary()
-        self._refresh_settings_layout_density()
-
-    def _build_settings_footer(self, outer_layout):
-        footer = QFrame(self)
-        footer.setObjectName("settingsFooter")
-        footer_layout = QHBoxLayout(footer)
-        footer_layout.setContentsMargins(18, 14, 18, 14)
-        footer_layout.setSpacing(12)
-        self.settings_footer_layout = footer_layout
-
-        footer_note = QLabel('修改完成后点击"保存设置"，取消不会影响当前已生效配置。')
-        footer_note.setObjectName("settingsFooterNote")
-        footer_note.setWordWrap(True)
-        self.settings_footer_note = footer_note
-        footer_layout.addWidget(footer_note, stretch=1)
-
-        footer_actions = QHBoxLayout()
-        footer_actions.setSpacing(10)
-        # cp88/cp90: 清理使用痕迹（隐私清理入口，含草稿/临时文件/预览缓存/日志）
-        btn_clear_drafts = QPushButton("清理使用痕迹")
-        btn_clear_drafts.setProperty("pgRole", "danger")
-        btn_clear_drafts.setObjectName("settingsSecondaryButton")
-        btn_clear_drafts.setToolTip("清理本应用在本机留下的使用痕迹（脱敏草稿/临时文件/预览缓存/日志）")
-        btn_clear_drafts.clicked.connect(self._open_trace_clean)
-        btn_clear_drafts.setMinimumHeight(40)
-        btn_clear_drafts.setMinimumWidth(130)
-        footer_actions.addWidget(btn_clear_drafts)
-        btn_cancel = QPushButton("取消")
-        btn_cancel.setObjectName("settingsSecondaryButton")
-        btn_cancel.clicked.connect(self.reject)
-        btn_cancel.setMinimumHeight(40)
-        btn_cancel.setMinimumWidth(116)
-        self.btn_settings_cancel = btn_cancel
-        footer_actions.addWidget(btn_cancel)
-
-        btn_ok = QPushButton("保存设置")
-        btn_ok.setProperty("pgRole", "primary")
-        btn_ok.setObjectName("settingsPrimaryButton")
-        btn_ok.clicked.connect(self.save_settings)
-        btn_ok.setMinimumHeight(40)
-        btn_ok.setMinimumWidth(164)
-        self.btn_settings_save = btn_ok
-        footer_actions.addWidget(btn_ok)
-        footer_layout.addLayout(footer_actions)
-        outer_layout.addWidget(footer)
+        example = DetectionExample(self.slider_adjust)
+        layout.addWidget(example)
+        row = QHBoxLayout()
+        row.addWidget(caption("扩大", "settingsFieldNote"))
+        row.addStretch()
+        self.label_adjust_value = caption(f"{self.slider_adjust.value()}%", "settingsSectionSummary")
+        row.addWidget(self.label_adjust_value)
+        row.addStretch()
+        row.addWidget(caption("收缩", "settingsFieldNote"))
+        layout.addLayout(row)
+        self.slider_adjust.setAccessibleName("检测框调节")
+        layout.addWidget(self.slider_adjust)
+        layout.addWidget(caption("负值扩大，正值收缩。保持 0% 时使用原始范围。", wrap=True))
+        layout.addWidget(caption("框线为位置示意，实际范围请在原页核对。使用 RapidOCR 引擎。",
+                                 "settingsFieldNote", wrap=True))
+        self.lbl_ocr_summary = caption("", "settingsSectionSummary", wrap=True)
+        layout.addWidget(self.lbl_ocr_summary)
+        return page
 
     def _create_pdf_navigation_section(self):
-        card = QFrame()
-        card.setObjectName("settingsSectionCard")
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
-        layout.addWidget(self._create_settings_section_title("5. 浏览与手势"))
+        card, layout = self._page()
+        layout.addWidget(caption("浏览与手势", "settingsSectionTitle"))
         lead = QLabel("仅调整 PDF 和图片工作台。页内滚动仍由系统控制，不改变遮罩或导出内容。")
         lead.setObjectName("settingsSectionLead")
         lead.setWordWrap(True)
@@ -795,11 +393,12 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         ))
         fields = QGridLayout()
         fields.setHorizontalSpacing(12)
-        fields.setVerticalSpacing(8)
-        fields.setColumnStretch(1, 1)
+        fields.setVerticalSpacing(22)
+        fields.setColumnStretch(0, 1)
         self._pdf_navigation_inputs = {}
         for row, (key, title, choices) in enumerate(options):
             combo = _NavigationComboBox()
+            combo.setMinimumWidth(172)
             for value, label in choices:
                 combo.addItem(label, value)
             combo.setCurrentIndex(combo.findData(getattr(self.pdf_navigation, key)))
@@ -820,291 +419,3 @@ class SettingsDialog(SettingsLayoutMixin, SettingsActionsMixin, QDialog):
         hint.setWordWrap(True)
         layout.addWidget(hint)
         return card
-
-    def _apply_dialog_theme(self):
-        """应用对话框浅色主题样式（v37.4.1: 修复 Windows 深色模式显示问题）"""
-        theme = Theme.LIGHT
-
-        from privacyguard.ui.office_style import action_rules
-        self.setStyleSheet(action_rules() + f"""
-            QDialog {{
-                background-color: {theme["background"]};
-                font-family: {Theme.FONT_FAMILY};
-            }}
-            QWidget {{
-                background-color: {theme["background"]};
-                color: {theme["text"]};
-                font-family: {Theme.FONT_FAMILY};
-            }}
-            QFrame#settingsHero {{
-                background-color: {theme["surface"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-            }}
-            QFrame#settingsOverview {{
-                background-color: {theme["surface"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-            }}
-            QFrame#settingsMetricCard {{
-                background-color: #F8FBFE;
-                border: 1px solid {theme["border"]};
-                border-radius: 12px;
-            }}
-            QLabel#settingsTitle {{
-                color: {theme["text"]};
-                font-size: 20px;
-                font-weight: 700;
-            }}
-            QLabel#settingsOverviewTitle {{
-                color: {theme["text"]};
-                font-size: 16px;
-                font-weight: 700;
-            }}
-            QLabel#settingsOverviewText {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.6;
-            }}
-            QLabel#settingsMetricLabel {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                font-weight: 700;
-            }}
-            QLabel#settingsMetricValue {{
-                color: {theme["text"]};
-                font-size: 16px;
-                font-weight: 700;
-            }}
-            QLabel#settingsSubtitle {{
-                color: {theme["text_secondary"]};
-                font-size: 12px;
-                line-height: 1.6;
-            }}
-            QLabel#settingsHeroTag {{
-                color: {theme["primary"]};
-                background-color: {theme["hover"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 6px 10px;
-                font-size: 11px;
-                font-weight: 700;
-            }}
-            QFrame#settingsSidebar {{
-                background-color: {theme["surface"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-            }}
-            QFrame#settingsSidebarMetaCard {{
-                background-color: #FBFCFE;
-                border: 1px solid {theme["border"]};
-                border-radius: 14px;
-            }}
-            QFrame#settingsFooter {{
-                background-color: {theme["surface"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 16px;
-            }}
-            QFrame#settingsFieldCard, QWidget#settingsInnerPanel {{
-                background-color: #FBFCFE;
-                border: 1px solid {theme["border"]};
-                border-radius: 14px;
-            }}
-            QLabel#settingsHint {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 0.05em;
-            }}
-            QLabel#settingsSidebarNote {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.6;
-            }}
-            QLabel#settingsSidebarSubtle {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.6;
-            }}
-            QLabel#settingsSidebarStatus {{
-                color: {theme["text_secondary"]};
-                background-color: #F8FBFE;
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 8px 10px;
-                font-size: 11px;
-                line-height: 1.6;
-                font-weight: 600;
-            }}
-            QLabel#settingsFooterNote {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.6;
-                padding-right: 8px;
-            }}
-            QLabel#settingsFieldTitle {{
-                color: {theme["text"]};
-                font-size: 12px;
-                font-weight: 700;
-            }}
-            QLabel#settingsFieldLabel {{
-                color: {theme["text"]};
-                font-size: 11px;
-                font-weight: 600;
-            }}
-            QLabel#settingsFieldNote {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.6;
-            }}
-            QFrame#settingsFieldDivider {{
-                background-color: {theme["border"]};
-                border: none;
-            }}
-            QLabel#settingsSectionLead {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.7;
-            }}
-            QLabel#settingsSectionSummary {{
-                color: {theme["text_secondary"]};
-                background-color: #F8FBFE;
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 8px 12px;
-                font-size: 11px;
-                font-weight: 600;
-                line-height: 1.6;
-            }}
-            QListWidget#settingsNav {{
-                background-color: transparent;
-                border: none;
-                outline: none;
-                padding: 0;
-            }}
-            QListWidget#settingsNav::item {{
-                background-color: transparent;
-                border: 1px solid transparent;
-                border-radius: 10px;
-                padding: 10px 12px;
-                margin: 2px 0;
-                color: {theme["text"]};
-                font-weight: 600;
-            }}
-            QListWidget#settingsNav::item:selected {{
-                background-color: {theme["hover"]};
-                border-color: {theme["border"]};
-                color: {theme["primary"]};
-            }}
-            QListWidget#settingsNav::item:hover {{
-                background-color: {theme["hover"]};
-            }}
-            QFrame#settingsSectionCard {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 16px;
-            }}
-            QFrame#settingsSectionHeader {{
-                background-color: transparent;
-                border: none;
-            }}
-            QLabel#settingsSectionTitle {{
-                color: {theme["primary"]};
-                font-size: 15px;
-                font-weight: 700;
-                background-color: transparent;
-            }}
-            QLabel {{
-                color: {theme["text"]};
-                background-color: transparent;
-            }}
-            QCheckBox {{
-                color: {theme['text']};
-                background-color: transparent;
-                spacing: 8px;
-                font-size: 13px;
-            }}
-            QCheckBox::indicator {{
-                width: 15px;
-                height: 15px;
-                border: 1.2px solid {theme['border']};
-                border-radius: 3px;
-                background-color: {theme['surface']};
-            }}
-            QCheckBox::indicator:hover {{
-                border-color: {theme['primary']};
-            }}
-            QCheckBox::indicator:checked {{
-                background-color: {theme['primary']};
-                border-color: {theme['primary']};
-                image: url("{resource_path('assets/check_white.svg').replace(chr(92), '/')}");
-            }}
-            QTextEdit {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 6px;
-                padding: 8px;
-            }}
-            QLineEdit {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 6px;
-                padding: 6px 8px;
-                min-height: 22px;
-            }}
-            QComboBox {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 6px;
-                padding: 6px;
-                min-width: 100px;
-            }}
-            QComboBox::drop-down {{
-                border: none;
-                width: 24px;
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                selection-background-color: {theme["primary"]};
-            }}
-            QSpinBox {{
-                background-color: {theme["surface"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 6px;
-                padding: 6px;
-            }}
-            QSlider {{
-                background-color: transparent;
-            }}
-            QSlider::groove:horizontal {{
-                border: none;
-                height: 4px;
-                background-color: {theme["border"]};
-                border-radius: 2px;
-            }}
-            QSlider::handle:horizontal {{
-                background-color: {theme["primary"]};
-                border: none;
-                width: 16px;
-                height: 16px;
-                margin: -6px 0;
-                border-radius: 8px;
-            }}
-            QScrollArea {{
-                background-color: transparent;
-                border: none;
-            }}
-            QPushButton {{ padding: 7px 14px; }}
-            QLabel#settingsActionHint {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                font-weight: 700;
-            }}
-            QPushButton#settingsInlineButton {{ padding: 6px 10px; font-size: 12px; }}
-        """)

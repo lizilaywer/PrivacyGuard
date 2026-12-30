@@ -136,45 +136,6 @@ def apply_light_theme(window):
                 background-color: {theme["surface"]};
                 border-bottom: 1px solid {theme["border"]};
             }}
-            QLabel#workbenchTitle {{
-                color: {theme["text"]};
-                font-size: 16px;
-                font-weight: 700;
-                background-color: transparent;
-            }}
-            QLabel#workbenchSubtitle {{
-                color: {theme["text_secondary"]};
-                font-size: 11px;
-                line-height: 1.4;
-                background-color: transparent;
-            }}
-            QLabel#workbenchFocus {{
-                background-color: {theme["hover"]};
-                color: {theme["primary"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 5px 12px;
-                font-size: 11px;
-                font-weight: 700;
-            }}
-            QLabel#workbenchHintTag {{
-                background-color: {theme["info_bar"]};
-                color: {theme["text"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 7px 12px;
-                font-size: 11px;
-                font-weight: 700;
-            }}
-            QLabel#contextMessage {{
-                background-color: {theme["info_bar"]};
-                color: {theme["text_secondary"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 7px 12px;
-                font-weight: 600;
-                font-size: {Theme.FONT_SIZE_SMALL}px;
-            }}
             """
         )
 
@@ -374,50 +335,6 @@ def apply_light_theme(window):
 
     # 滚动区域
     window.scroll.setStyleSheet(window.scroll_style.format(theme["scroll_area"]))
-
-    # Word 双栏预览头部（紧凑样式）
-    if hasattr(window, "word_compare_header"):
-        window.word_compare_header.setStyleSheet("""
-            QFrame#wordCompareHeader {
-                background-color: transparent;
-                border: none;
-            }
-        """)
-    if hasattr(window, "lbl_word_original_header"):
-        window.lbl_word_original_header.setStyleSheet(
-            f"""
-            QLabel#wordCompareLabel {{
-                color: {theme['text_secondary']};
-                background-color: {theme["info_bar"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 4px 12px;
-                font-size: 12px;
-                font-weight: 700;
-            }}
-            """
-        )
-    if hasattr(window, "lbl_word_replaced_header"):
-        window.lbl_word_replaced_header.setStyleSheet(
-            f"""
-            QLabel#wordCompareLabel {{
-                color: {theme['text_secondary']};
-                background-color: {theme["info_bar"]};
-                border: 1px solid {theme["border"]};
-                border-radius: 10px;
-                padding: 4px 12px;
-                font-size: 12px;
-                font-weight: 700;
-            }}
-            """
-        )
-    if hasattr(window, "word_header_divider"):
-        window.word_header_divider.setStyleSheet("background-color: transparent; border: none;")
-
-    for toggle_btn in [window.rb_black, window.rb_white, window.cb_page_view]:
-        window._apply_button_variant(toggle_btn, "toggle")
-
-    window._refresh_toolbar_more_button_style()
 
     # 进度条
     window.progress.setStyleSheet(progress_rules())

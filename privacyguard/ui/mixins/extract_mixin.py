@@ -118,6 +118,8 @@ class ExtractMixin:
     def exit_extract_mode(self):
         """退出提取模式：隐藏分屏 + 面板，清理状态。"""
         self._extract_active = False
+        if hasattr(self, "region_context"):
+            self.region_context.refresh()
         self.canvas_left.vertical_select_mode = False
         try:
             self.canvas_left.vertical_region_selected.disconnect(self._on_extract_region_selected)
@@ -299,6 +301,8 @@ class ExtractMixin:
         selected = self._selected_segment()
         self.extract_side_panel.update_result(
             idx, len(pages), len(pages[idx]), selected[1] if selected else None, target)
+        if hasattr(self, "region_context"):
+            self.region_context.refresh()
 
     # === 右侧点击选中 + 右键菜单 ===
 

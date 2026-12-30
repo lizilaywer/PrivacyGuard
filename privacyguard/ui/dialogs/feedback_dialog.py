@@ -5,18 +5,15 @@
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
 """开发者信息与反馈对话框"""
-import os
 import webbrowser
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, QGroupBox, QTextBrowser, QMessageBox, QApplication,
+    QDialog, QVBoxLayout, QSizePolicy, QHBoxLayout, QLabel, QPushButton,
+    QGroupBox, QTextBrowser, QMessageBox, QApplication,
 )
-from PyQt6.QtGui import QPixmap
 from PyQt6.QtCore import Qt
 
 from theme import Theme
-from privacyguard.utils.security import resource_path
 from privacyguard import __version__ as VERSION, __app_name__ as APP_NAME
 
 from privacyguard.ui.dialogs.donate_dialog import DonateDialog
@@ -47,6 +44,8 @@ class FeedbackDialog(QDialog):
         else:
             dialog_width, dialog_height = 480, 600
         from privacyguard.ui.office_style import fit_dialog
+        if (dialog_width, dialog_height) == (480, 600):
+            dialog_width, dialog_height = 570, 645
         fit_dialog(self, dialog_width, dialog_height)
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
@@ -60,9 +59,11 @@ class FeedbackDialog(QDialog):
         self.theme = Theme.LIGHT if not parent or not hasattr(parent, 'is_dark') or not parent.is_dark else Theme.DARK
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setSpacing(13)
         layout.setContentsMargins(20, 14, 20, 14)
 
+        from privacyguard.ui.sky_icons import icon
+        from .dialog_chrome import divider
         # === 标题区域 ===
         title_layout = QHBoxLayout()
         logo_label = QLabel()
@@ -91,10 +92,7 @@ class FeedbackDialog(QDialog):
         layout.addLayout(title_layout)
 
         # === 分隔线 ===
-        line1 = QFrame()
-        line1.setFrameShape(QFrame.Shape.HLine)
-        line1.setStyleSheet(f"background: {self.theme['border']}; max-height: 1px;")
-        layout.addWidget(line1)
+        divider(layout)
 
         # === 社交媒体账号 ===
         social_group = QGroupBox("关注开发者")
@@ -128,7 +126,7 @@ class FeedbackDialog(QDialog):
         row1.addWidget(wx_account_label)
         row1.addStretch()
 
-        wx_qr_btn = QPushButton("扫码关注")
+        wx_qr_btn = QPushButton(icon("qr"), "扫码关注")
         wx_qr_btn.setMinimumSize(78, 30)
         wx_qr_btn.setProperty("pgRole", "emphasis")
         wx_qr_btn.clicked.connect(self._show_wx_qrcode)
@@ -148,7 +146,7 @@ class FeedbackDialog(QDialog):
         row2.addWidget(other_label)
         row2.addStretch()
 
-        copy_btn = QPushButton("复制")
+        copy_btn = QPushButton(icon("copy"), "复制")
         copy_btn.setMinimumSize(56, 30)
         copy_btn.clicked.connect(lambda checked, a=other_account: self._copy_to_clipboard(a))
         row2.addWidget(copy_btn)
@@ -195,17 +193,17 @@ class FeedbackDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.setSpacing(12)
 
-        feedback_btn = QPushButton("反馈建议")
+        feedback_btn = QPushButton(icon("feedback", "#FFFFFF"), "反馈建议")
         feedback_btn.setProperty("pgRole", "primary")
         feedback_btn.clicked.connect(self._open_feedback)
         btn_layout.addWidget(feedback_btn)
 
         # 新增：使用手册按钮
-        manual_btn = QPushButton("使用手册")
+        manual_btn = QPushButton(icon("help"), "使用手册")
         manual_btn.clicked.connect(self._open_manual)
         btn_layout.addWidget(manual_btn)
 
-        donate_btn = QPushButton("打赏支持")
+        donate_btn = QPushButton(icon("qr"), "打赏支持")
         donate_btn.setProperty("pgRole", "emphasis")
         donate_btn.clicked.connect(self._show_donate)
         btn_layout.addWidget(donate_btn)
@@ -213,10 +211,7 @@ class FeedbackDialog(QDialog):
         layout.addLayout(btn_layout)
 
         # === 分隔线 ===
-        line2 = QFrame()
-        line2.setFrameShape(QFrame.Shape.HLine)
-        line2.setStyleSheet(f"background: {self.theme['border']}; max-height: 1px;")
-        layout.addWidget(line2)
+        divider(layout)
 
         # === 免责声明 ===
         disclaimer = QTextBrowser()
@@ -261,12 +256,12 @@ class FeedbackDialog(QDialog):
         """显示微信公众号二维码对话框"""
         dialog = QDialog(self)
         dialog.setWindowTitle("关注微信公众号")
-        dialog.setFixedSize(400, 480)
-        from privacyguard.ui.office_style import apply_office_style
+        from privacyguard.ui.office_style import fit_dialog, apply_office_style
         apply_office_style(dialog)
+        fit_dialog(dialog, 400, 480)
 
         layout = QVBoxLayout(dialog)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setContentsMargins(18, 16, 18, 16)
 
         # 标题
         title = QLabel("扫码关注微信公众号")
@@ -290,25 +285,14 @@ class FeedbackDialog(QDialog):
         name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(name_label)
 
-        # 二维码图片
-        qr_path = resource_path(os.path.join("assets", "wx_qrcode.png"))
-        if os.path.exists(qr_path):
-            qr_label = QLabel()
-            pixmap = QPixmap(qr_path)
-            if not pixmap.isNull():
-                scaled_pixmap = pixmap.scaled(280, 280, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
-                qr_label.setPixmap(scaled_pixmap)
-                qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                layout.addWidget(qr_label)
-            else:
-                qr_label.setText("二维码加载失败")
-                qr_label.setStyleSheet(f"color: {self.theme['text']};")
-                layout.addWidget(qr_label)
+        # 与首页共用内置资源校验及物理像素对齐。点击可放大。
+        from .home_qr import HomeQrButton
+        code = HomeQrButton("wx", dialog)
+        code.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        if code.isEnabled():
+            layout.addWidget(code, 1)
         else:
-            qr_label = QLabel("请添加微信公众号二维码图片至\nassets/wx_qrcode.png")
-            qr_label.setStyleSheet(f"color: {self.theme['text']};")
-            qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(qr_label)
+            layout.addWidget(QLabel("二维码加载失败"))
 
         # 提示文字
         hint = QLabel("微信扫一扫，关注公众号获取更多AI工具")
@@ -327,6 +311,7 @@ class FeedbackDialog(QDialog):
         close_btn.clicked.connect(dialog.close)
         layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.exec()
 
     def _open_feedback(self):
@@ -340,4 +325,5 @@ class FeedbackDialog(QDialog):
     def _show_donate(self):
         """显示打赏二维码对话框"""
         dialog = DonateDialog(self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.exec()

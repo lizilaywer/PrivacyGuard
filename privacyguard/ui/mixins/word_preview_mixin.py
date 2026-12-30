@@ -25,6 +25,8 @@ from PyQt6.QtWebChannel import QWebChannel
 logger = logging.getLogger("privacyguard.word_preview")
 
 from privacyguard.ui.word_preview_resources import clear_word_view
+from privacyguard.ui.word_presentation import PAPER, add_rule_markers
+from privacyguard.ui.word_workspace import update_word_status
 from privacyguard.utils.security import resource_path
 from privacyguard.utils.word_layout import bind_preview, panel_marks
 from privacyguard.utils.helpers_word_preview import (
@@ -135,6 +137,11 @@ class WordPreviewMixin:
                 self.word_preview_replaced.page().setWebChannel(self.word_web_channel)
 
             self._pending_word_preview_blocks = self._build_word_original_panel_updates()
+            if compare_enabled:
+                self._pending_word_replaced_blocks = self._build_word_replaced_panel_updates()
+                add_rule_markers(self._pending_word_preview_blocks, self._pending_word_replaced_blocks)
+            update_word_status(self, self._pending_word_replaced_blocks if compare_enabled
+                               else self._pending_word_preview_blocks)
             if should_reload_word_panel(
                 source_changed,
                 self._word_preview_loaded_source_path,
@@ -147,7 +154,6 @@ class WordPreviewMixin:
                 self._apply_word_panel_updates(self.word_preview, self._pending_word_preview_blocks)
 
             if compare_enabled:
-                self._pending_word_replaced_blocks = self._build_word_replaced_panel_updates()
                 self._word_replaced_html = self._word_replaced_document_html
                 if should_reload_word_panel(
                     source_changed,
@@ -184,42 +190,7 @@ class WordPreviewMixin:
         text_blocks = self._build_word_text_blocks()
         tagged_html = self._add_data_key_attributes(base_html, text_blocks)
 
-        style = f"""
-        <style>
-            body {{ font-family: {PREVIEW_FONT_STACK}; padding: 20px; line-height: 1.6; }}
-            p:empty {{ display: none; margin: 0; }}
-            [data-word-block] {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
-            summary {{ cursor: pointer; font-size: 0.92em; color: #465673; }}
-            details {{ border-top: 1px solid #dde4ee; padding: 10px 0; }}
-            details small {{ display: block; margin: 10px 0 2px; color: #556682; }}
-            details p {{ margin: 0 0 4px; }}
-            [data-pg-caption="images"] {{ background: #fff6da; color: #795400;
-                border-radius: 6px; font-size: 0.88em; padding: 6px 10px; margin-bottom: 12px; }}
-            table {{ border-collapse: collapse; width: 100%; margin: 10px 0; }}
-            td, th {{ border: 1px solid #ddd; padding: 8px; vertical-align: top; }}
-            mark.ocr-highlight {{ background-color: #ffeb3b; color: #000; display: inline; box-decoration-break: clone; -webkit-box-decoration-break: clone; }}
-            mark.manual-highlight {{ background-color: #ff6b6b; color: #fff; display: inline; cursor: pointer; box-shadow: 0 0 0 1px #e03131; box-decoration-break: clone; -webkit-box-decoration-break: clone; }}
-            mark.manual-highlight:hover {{ box-shadow: 0 0 0 1px #e03131, 0 0 4px rgba(225, 49, 49, 0.5); }}
-            mark.replace-preview-highlight {{
-                background-color: #ffd666;
-                color: #2b1f00;
-                border-radius: 3px;
-                padding: 0 2px;
-                box-decoration-break: clone;
-                -webkit-box-decoration-break: clone;
-                box-shadow: inset 0 -1px 0 rgba(43, 31, 0, 0.20);
-            }}
-            /* 按来源筛选：被筛掉的高亮去除背景/边框，仅保留文字，不影响内容 */
-            mark[data-hl-filtered="1"] {{
-                background-color: transparent !important;
-                color: inherit !important;
-                box-shadow: none !important;
-                border: none !important;
-                padding: 0 !important;
-                cursor: auto !important;
-            }}
-        </style>
-        """
+        style = PAPER
 
         if "<head>" in tagged_html:
             tagged_html = tagged_html.replace("<head>", "<head>" + style, 1)
@@ -503,23 +474,7 @@ class WordPreviewMixin:
                     element.append(source_text)
 
             replaced_html = self._wrap_html_document(str(soup))
-            style = f"""
-            <style>
-                body {{ font-family: {PREVIEW_FONT_STACK}; padding: 20px; line-height: 1.6; }}
-                p:empty {{ display: none; margin: 0; }}
-                table {{ border-collapse: collapse; width: 100%; margin: 10px 0; }}
-                td, th {{ border: 1px solid #ddd; padding: 8px; }}
-                mark.replace-preview-highlight {{
-                    background-color: #ffd666;
-                    color: #2b1f00;
-                    border-radius: 3px;
-                    padding: 0 2px;
-                    box-decoration-break: clone;
-                    -webkit-box-decoration-break: clone;
-                    box-shadow: inset 0 -1px 0 rgba(43, 31, 0, 0.20);
-                }}
-            </style>
-            """
+            style = PAPER
             if "<head>" in replaced_html:
                 replaced_html = replaced_html.replace("<head>", "<head>" + style, 1)
             else:

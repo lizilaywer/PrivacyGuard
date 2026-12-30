@@ -10,10 +10,15 @@ cp65: 识别文字（可编辑）+ 可选全文遮罩 + 替换文本。
 """
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPlainTextEdit,
-    QPushButton, QCheckBox, QLineEdit, QApplication,
+    QDialog, QHBoxLayout, QPlainTextEdit,
+    QCheckBox, QLineEdit, QApplication,
 )
 from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QColor, QPainter, QPen, QPixmap
+from PyQt6.QtWidgets import QSizePolicy
+from theme import Theme
+from .form_chrome import form, action, label
+from privacyguard.ui.sky_icons import icon
 from PyQt6 import sip  # cp118: QTimer 回调守卫，防 modal 关闭后访问已删除控件
 
 
@@ -36,118 +41,165 @@ class ManualRegionRedactDialog(QDialog):
             Qt.WindowType.WindowTitleHint |
             Qt.WindowType.WindowCloseButtonHint
         )
-        self.setMinimumWidth(480)
-        # cp65: 用户点"纯遮罩"按钮时置 True，调用方据此跳过全文遮罩并强制空替换文本
+        # cp65: 用户点"纯遮罩"时跳过全文遮罩并强制空替换文本。
         self.pure_mask_only = False
-        self._apply_theme()
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
-
-        lbl_text = QLabel("识别到的文字（可编辑修改）:")
-        layout.addWidget(lbl_text)
+        t = Theme.LIGHT
+        layout, footer, _, _ = form(self, "pen", 634, 606, f"""
+            #regionPreview {{ background: #F8FAFE; border: 1px solid {t['border']}; border-radius: 10px; }}
+            #matchStrip {{ background: #F4F7FC; border-radius: 8px; }}
+            #beforeWord {{ padding: 4px 7px; color: #7B4909; background: #FFE8B5; border-radius: 5px; }}
+            #afterWord {{ padding: 4px 7px; color: {t['primary']}; background: #E1EDFF; border-radius: 5px; }}
+        """)
+        layout.setSpacing(14)
+        layout.setContentsMargins(25, 24, 25, 12)
+        self.preview = label("", "regionPreview")
+        self.preview.setFixedHeight(92)
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.preview.hide()
+        layout.addWidget(self.preview)
+        self._add_text_tools(layout)
         self.txt_recognized = QPlainTextEdit()
+        self.txt_recognized.setAccessibleName("识别到的文字（可编辑修改）")
         self.txt_recognized.setPlainText(recognized_text or "")
         self.txt_recognized.setPlaceholderText("未识别到文字，可手动输入用于全文查找")
-        self.txt_recognized.setMinimumHeight(84)
-        self.txt_recognized.setMaximumHeight(150)
+        self.txt_recognized.setFixedHeight(65)
         layout.addWidget(self.txt_recognized)
-
-        self._add_text_tools(layout)
-        search_row = QHBoxLayout()
-        search_row.addStretch()
         self.cb_search_all = QCheckBox("根据已识别的文字查找全文并遮罩")
-        self.cb_search_all.setChecked(False)
         # cp128: 提取模式下禁用全文遮罩（避免对原文档搜索造成逻辑混乱）
-        if disable_search_all:
-            self.cb_search_all.setEnabled(False)
-            self.cb_search_all.setToolTip("提取模式下不可用（全文遮罩作用于原文档）")
-        search_row.addWidget(self.cb_search_all)
-        layout.addLayout(search_row)
-        if disable_search_all:
-            # 隐藏全文遮罩相关提示（提取模式下不显示）
-            pass
-        else:
-            search_hint = QLabel(
-                "勾选后，以上方文字为一个整体，在整个 PDF 查找并遮罩。"
-                "扫描件会自动逐页 OCR，耗时与智能扫描相当。"
-            )
-            search_hint.setWordWrap(True)
-            search_hint.setObjectName("manualRegionHint")
-            search_hint.setProperty("pgRole", "hint")
-            layout.addWidget(search_hint)
-
-        replace_row = QHBoxLayout()
-        replace_row.setSpacing(8)
-        lbl_replace = QLabel("替换文本:")
-        replace_row.addWidget(lbl_replace)
+        self.cb_search_all.setDisabled(disable_search_all)
+        self.cb_search_all.setVisible(not disable_search_all)
+        self.cb_search_all.setToolTip("提取模式下不可用（全文遮罩作用于原文档）" if disable_search_all else
+                                      "勾选后，以上方文字为一个整体，在整个 PDF 查找并遮罩。")
+        layout.addWidget(self.cb_search_all)
+        layout.addWidget(label("替换文本", "formSubtitle"))
         self.input_replace = QLineEdit()
+        self.input_replace.setAccessibleName("替换文本")
+        self.input_replace.setMinimumHeight(37)
         self.input_replace.setPlaceholderText("输入遮罩后叠加的替换文本（留空=纯遮罩）")
-        replace_row.addWidget(self.input_replace)
-        layout.addLayout(replace_row)
-        replace_hint = QLabel("若勾选了全文遮罩，所有被遮罩的区域都会叠加这个替换文本。")
-        replace_hint.setWordWrap(True)
-        replace_hint.setObjectName("manualRegionHint")
-        replace_hint.setProperty("pgRole", "hint")
-        layout.addWidget(replace_hint)
+        layout.addWidget(self.input_replace)
+        self._add_match_strip(layout)
+        self.hint = label("", wrap=True)
+        self.hint.setProperty("pgRole", "hint")
+        layout.addWidget(self.hint)
+        layout.addStretch()
 
-        btn_row = QHBoxLayout()
-        btn_row.setSpacing(10)
-        # cp65: 最左端"纯遮罩"按钮——即便弹窗已开启，本次也只做纯遮罩
-        # （清空替换文本 + 关闭全文遮罩 + 置标志后 accept）
-        self.btn_pure_mask = QPushButton("仅遮当前框")
+        # cp65: 最左端"纯遮罩"按钮只做纯遮罩（清空替换文本 + 关闭全文遮罩）。
+        self.btn_pure_mask = action("仅遮当前框", self._accept_pure_mask, role="link")
         self.btn_pure_mask.setObjectName("manualRegionPureMask")
-        self.btn_pure_mask.setProperty("pgRole", "emphasis")
         self.btn_pure_mask.setToolTip("本次只遮罩框选区域，不叠加替换文本、不做全文遮罩")
-        self.btn_pure_mask.setMinimumHeight(34)
-        self.btn_pure_mask.setMinimumWidth(96)
-        self.btn_pure_mask.clicked.connect(self._accept_pure_mask)
-        btn_row.addWidget(self.btn_pure_mask)
-        btn_row.addStretch()
-        btn_cancel = QPushButton("取消")
+        footer.addWidget(self.btn_pure_mask)
+        footer.addStretch()
+        btn_cancel = action("取消", self.reject, width=78)
         btn_cancel.setObjectName("manualRegionCancel")
-        btn_cancel.setMinimumHeight(34)
-        btn_cancel.setMinimumWidth(96)
-        btn_cancel.clicked.connect(self.reject)
-        btn_row.addWidget(btn_cancel)
-        btn_ok = QPushButton("确定")
-        btn_ok.setObjectName("manualRegionOk")
-        btn_ok.setProperty("pgRole", "primary")
-        self.cb_search_all.toggled.connect(lambda checked: btn_ok.setText("查找并遮罩全文" if checked else "确定"))
-        btn_ok.setDefault(True)
-        btn_ok.setMinimumHeight(34)
-        btn_ok.setMinimumWidth(116)
-        btn_ok.clicked.connect(self.accept)
-        btn_row.addWidget(btn_ok)
-        layout.addLayout(btn_row)
+        footer.addWidget(btn_cancel)
+        self.btn_ok = action("确定", self.accept, role="primary", width=102)
+        self.btn_ok.setObjectName("manualRegionOk")
+        self.btn_ok.setDefault(True)
+        footer.addWidget(self.btn_ok)
+        self.cb_search_all.toggled.connect(self._refresh_mode)
+        self.input_replace.textChanged.connect(self._refresh_words)
+        self.txt_recognized.textChanged.connect(self._refresh_words)
+        self._refresh_mode()
+        self.txt_recognized.setFocus()
 
     def _add_text_tools(self, layout):
-        # cp74: 识别文字框下方小工具：去空白 / 复制
-        text_tools_row = QHBoxLayout()
-        text_tools_row.setSpacing(8)
-        self.btn_strip_blank = QPushButton("去空白")
-        self.btn_strip_blank.setObjectName("manualRegionMiniBtn")
+        # cp74: 识别文字框小工具：去空白 / 复制 / 清空。
+        row = QHBoxLayout()
+        row.addWidget(label("识别到的文字", "formSubtitle"))
+        row.addStretch()
+        self.btn_strip_blank = action("去空白", self._strip_whitespace, role="link")
         self.btn_strip_blank.setToolTip("去除识别文字中的所有空白（空格/制表符/换行）")
-        self.btn_strip_blank.clicked.connect(self._strip_whitespace)
-        text_tools_row.addWidget(self.btn_strip_blank)
-        self.btn_copy_text = QPushButton("复制")
-        self.btn_copy_text.setObjectName("manualRegionMiniBtn")
+        self.btn_copy_text = action("复制", self._copy_text, "copy", "link")
         self.btn_copy_text.setToolTip("复制识别框里的全部文字")
-        self.btn_copy_text.clicked.connect(self._copy_text)
-        text_tools_row.addWidget(self.btn_copy_text)
-        self.btn_clear_text = QPushButton("清空")
-        self.btn_clear_text.setObjectName("manualRegionMiniBtn")
+        self.btn_clear_text = action("清空", self._clear_text, role="danger")
         self.btn_clear_text.setToolTip("清空识别框里的全部文字")
-        self.btn_clear_text.clicked.connect(self._clear_text)
-        text_tools_row.addWidget(self.btn_clear_text)
-        text_tools_row.addStretch()
-        layout.addLayout(text_tools_row)
+        for item in (self.btn_strip_blank, self.btn_copy_text, self.btn_clear_text):
+            item.setMinimumHeight(28)
+            item.setObjectName("manualRegionMiniBtn")
+            row.addWidget(item)
+        layout.addLayout(row)
 
-    def _apply_theme(self):
-        """浅色主题，与其他对话框一致（防 Windows 深色模式发黑）。"""
-        from privacyguard.ui.office_style import apply_office_style
-        apply_office_style(self)
+    def _add_match_strip(self, layout):
+        from PyQt6.QtWidgets import QFrame
+        strip = QFrame()
+        strip.setObjectName("matchStrip")
+        row = QHBoxLayout(strip)
+        row.setContentsMargins(14, 10, 14, 10)
+        self.scope = label("")
+        self.scope.setProperty("pgRole", "hint")
+        row.addWidget(self.scope)
+        self.before = label("", "beforeWord")
+        self.after = label("", "afterWord")
+        row.addWidget(self.before)
+        arrow = label("")
+        arrow.setPixmap(icon("arrow").pixmap(17, 17))
+        row.addWidget(arrow)
+        row.addWidget(self.after)
+        row.addStretch()
+        layout.addWidget(strip)
+
+    def _refresh_mode(self):
+        whole = self.search_whole_doc
+        self.btn_ok.setText("查找并遮罩全文" if whole else "确定")
+        self.btn_ok.setMinimumWidth(154 if whole else 102)
+        self.btn_ok.setIcon(icon("search" if whole else "check", Theme.LIGHT["surface"]))
+        self.hint.setText("全文按整体查找，每处只叠加一次替换文本。扫描件会自动逐页 OCR，耗时与智能扫描相当。"
+                          if whole else "仅处理当前框选区域。留空时只遮罩，不叠加替换文本。")
+        self._refresh_words()
+
+    def _refresh_words(self):
+        self.scope.setText(("整词替换" if self.replacement_text else "全文遮罩") if self.search_whole_doc else "当前框选")
+        self.before.setText(self._short(self.recognized_text or ("未输入文字" if self.search_whole_doc else "框选区域")))
+        self.after.setText(self._short(self.replacement_text or "仅遮罩"))
+
+    def _short(self, text):
+        return self.fontMetrics().elidedText(" ".join(text.split()), Qt.TextElideMode.ElideRight, 116)
+
+    def set_region_preview(self, window, page_index, rect, reading_turn=0):
+        """只重画当前页的现有画布及其遮罩。无同页画布时不显示预览。"""
+        self.preview.clear()
+        self.preview.hide()
+        canvases = ((getattr(window, "_grid_canvases", None) or {}).get(page_index),
+                    getattr(window, "canvas_left", None), getattr(window, "canvas_right", None))
+        for canvas in canvases:
+            if canvas is None or sip.isdeleted(canvas) or not canvas.isVisible():
+                continue
+            if canvas.page_index != page_index or canvas.pixmap().isNull():
+                continue
+            selected = canvas.pdf_to_screen(rect).normalized()
+            if selected.isEmpty():
+                continue
+            width, height = min(558, max(250, self.width() - 70)), 76
+            ratio = self.devicePixelRatioF()
+            pixmap = QPixmap(round(width * ratio), round(height * ratio))
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(QColor("white"))
+            painter = QPainter(pixmap)
+            try:
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                painter.translate(width / 2, height / 2)
+                turn = int(reading_turn or 0) % 360
+                painter.rotate(-turn)
+                w, h = selected.width(), selected.height()
+                if turn % 180:
+                    w, h = h, w
+                scale = min(3.0, (width - 18) / w, 32 / h if w > h else (height - 18) / h)
+                painter.scale(scale, scale)
+                painter.translate(-selected.center())
+                canvas.paint_content(painter)
+                painter.setPen(QPen(QColor("#D8860A"), 2 / scale))
+                painter.setBrush(QColor(255, 210, 87, 48))
+                painter.drawRect(selected)
+            finally:
+                painter.end()
+            self.preview.setPixmap(pixmap)
+            self.preview.show()
+            return
+
+    def done(self, result):
+        self.preview.clear()
+        super().done(result)
 
     def _strip_whitespace(self):
         """cp74: 去除识别文字中的所有空白（空格/制表符/换行等）。"""

@@ -10,6 +10,8 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QDialog, QVBoxLayout, QLabel, QTableWidget, QTableWidgetItem,
     QComboBox, QDialogButtonBox, QHeaderView, QPushButton)
 from privacyguard.utils.rule_templates import canonical_file, preset_rules
+from privacyguard.ui.sky_icons import icon
+from .dialog_chrome import heading, divider, notice, rules_table
 
 
 class BatchFilePlanDialog(QDialog):
@@ -22,18 +24,23 @@ class BatchFilePlanDialog(QDialog):
         self.custom_rules = {}
         self.setWindowTitle("逐文件规则计划")
         from privacyguard.ui.office_style import fit_dialog
-        fit_dialog(self, 650, 430)
+        fit_dialog(self, 810, 500)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 18, 24, 18)
+        layout.setSpacing(14)
+        heading(layout, "sliders", self.windowTitle())
         note = QLabel("默认每个文件使用当前规则。可单独选择起始模板或跳过；未设置或全部停用的规则将跳过，不生成副本。图片仍需另行核对。")
-        note.setWordWrap(True)
+        notice(note)
         layout.addWidget(note)
         self.table = QTableWidget(len(files), 3)
         self.table.setHorizontalHeaderLabels(["文件", "本文件规则", "调整"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.verticalHeader().setDefaultSectionSize(38)
+        rules_table(self.table)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         for row, path in enumerate(files):
             item = QTableWidgetItem(os.path.basename(path))
+            item.setIcon(icon("file", "#2059D5"))
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, item)
             combo = QComboBox()
@@ -41,10 +48,11 @@ class BatchFilePlanDialog(QDialog):
             combo.activated.connect(lambda _choice, index=row: self._choose_rules(index))
             item.setToolTip(path)
             self.table.setCellWidget(row, 1, combo)
-            button = QPushButton("调整规则")
+            button = QPushButton(icon("sliders"), "调整规则")
             button.clicked.connect(lambda _checked=False, index=row: self.edit_row(index))
             self.table.setCellWidget(row, 2, button)
         layout.addWidget(self.table)
+        divider(layout)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setProperty("pgRole", "primary")
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定")

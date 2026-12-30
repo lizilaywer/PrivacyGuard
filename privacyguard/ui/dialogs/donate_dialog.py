@@ -5,16 +5,14 @@
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
 """打赏二维码对话框"""
-import os
 
 from PyQt6.QtWidgets import (
-    QDialog, QVBoxLayout, QLabel, QPushButton,
+    QDialog, QVBoxLayout, QSizePolicy, QLabel, QPushButton,
 )
-from PyQt6.QtGui import QPixmap
 from PyQt6.QtCore import Qt
 
 from theme import Theme
-from privacyguard.utils.security import resource_path
+from .home_qr import HomeQrButton
 
 
 class DonateDialog(QDialog):
@@ -50,31 +48,13 @@ class DonateDialog(QDialog):
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(subtitle)
 
-        # 二维码图片
-        qr_label = QLabel()
-        qr_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        qr_label.setFixedSize(260, 260)
-
-        # 尝试加载二维码图片
-        qr_path = resource_path(os.path.join("assets", "donate_qrcode.png"))
-        if os.path.exists(qr_path):
-            pixmap = QPixmap(qr_path)
-            if not pixmap.isNull():
-                qr_label.setPixmap(pixmap.scaled(240, 240, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-            else:
-                qr_label.setText("二维码加载失败")
-                qr_label.setStyleSheet(f"color: {self.theme['danger']}; font-size: 14px;")
+        # 与首页共用已校验的打赏码。屏幕较小时可点击放大，不缩放整张海报。
+        code = HomeQrButton("donate", self)
+        code.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        if code.isEnabled():
+            layout.addWidget(code, 1)
         else:
-            qr_label.setText("请添加二维码图片至\nassets/donate_qrcode.png")
-            qr_label.setStyleSheet(f"""
-                color: {self.theme['text_secondary']};
-                font-size: 12px;
-                background: {self.theme['hover']};
-                border: 2px dashed {self.theme['border']};
-                border-radius: 8px;
-            """)
-
-        layout.addWidget(qr_label, alignment=Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(QLabel("二维码加载失败"), alignment=Qt.AlignmentFlag.AlignCenter)
 
         # 提示文字
         tip_label = QLabel("微信扫码打赏")
@@ -84,5 +64,8 @@ class DonateDialog(QDialog):
 
         # 关闭按钮
         close_btn = QPushButton("关闭")
+        close_btn.setProperty("pgRole", "primary")
+        close_btn.setDefault(True)
         close_btn.clicked.connect(self.accept)
-        layout.addWidget(close_btn)
+        close_btn.setMinimumSize(112, 36)
+        layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignCenter)

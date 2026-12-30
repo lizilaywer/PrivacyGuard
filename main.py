@@ -1543,61 +1543,16 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         context_layout.setSpacing(4)
         self.workbench_layout = context_layout
 
-        context_top_layout = QHBoxLayout()
-        context_top_layout.setSpacing(14)
-        context_top_layout.setContentsMargins(0, 0, 0, 0)
-        self.context_top_layout = context_top_layout
-        workbench_text = QVBoxLayout()
-        workbench_text.setContentsMargins(0, 0, 0, 0)
-        workbench_text.setSpacing(4)
-        self.workbench_text_layout = workbench_text
-
-        self.lbl_workbench_title = QLabel("欢迎使用 PrivacyGuard")
-        self.lbl_workbench_title.setObjectName("workbenchTitle")
-        self.lbl_workbench_subtitle = QLabel("拖拽或打开文件即可开始处理。")
-        self.lbl_workbench_subtitle.setObjectName("workbenchSubtitle")
-        self.lbl_workbench_subtitle.setWordWrap(True)
-        workbench_text.addWidget(self.lbl_workbench_title)
-        workbench_text.addWidget(self.lbl_workbench_subtitle)
-
-        self.lbl_workbench_focus = QLabel("开始")
-        self.lbl_workbench_focus.setObjectName("workbenchFocus")
-        self.btn_workbench_feedback = self.create_btn("使用/反馈", self.show_feedback, style="secondary")
-        self.btn_workbench_feedback.hide()
-
-        from privacyguard.ui.panels.document_bar import brand_mark, document_bar
-        context_top_layout.addWidget(brand_mark())
-        self.lbl_workbench_subtitle.setTextFormat(Qt.TextFormat.PlainText)
-        context_top_layout.addLayout(workbench_text, stretch=1)
-        context_top_layout.addWidget(self.btn_workbench_feedback, alignment=Qt.AlignmentFlag.AlignVCenter)
-        context_top_layout.addWidget(self.lbl_workbench_focus, alignment=Qt.AlignmentFlag.AlignVCenter)
-        context_layout.addLayout(context_top_layout)
-
-        workbench_guidance_layout = QGridLayout()
-        workbench_guidance_layout.setHorizontalSpacing(8)
-        workbench_guidance_layout.setVerticalSpacing(8)
-        workbench_guidance_layout.setContentsMargins(0, 0, 0, 0)
-        workbench_guidance_layout.setColumnStretch(0, 1)
-        workbench_guidance_layout.setColumnStretch(1, 1)
-        self.workbench_guidance_layout = workbench_guidance_layout
-        self.workbench_guidance_labels = []
-        for index in range(4):
-            guidance_label = QLabel("")
-            guidance_label.setObjectName("workbenchHintTag")
-            guidance_label.setWordWrap(True)
-            guidance_label.hide()
-            row = index // 2
-            col = index % 2
-            workbench_guidance_layout.addWidget(guidance_label, row, col)
-            self.workbench_guidance_labels.append(guidance_label)
-        context_layout.addLayout(workbench_guidance_layout)
+        from privacyguard.ui.panels.document_bar import DocumentBar
+        from privacyguard.ui.panels.workspace_header import WorkspaceHeader
+        self.sky_header = WorkspaceHeader(self)
+        context_layout.addWidget(self.sky_header)
 
         self.info_bar = QLabel(self.default_info_bar_text)
         self.info_bar.setObjectName("contextMessage")
         self.info_bar.setWordWrap(True)
         self.info_bar.setTextFormat(Qt.TextFormat.PlainText)
         self.info_bar.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-        context_layout.addWidget(self.info_bar)
 
         # 工具栏
         toolbar = QFrame()
@@ -1621,10 +1576,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                                             tooltip="高级设置：脱敏规则 / 关键词 / 功能开关")
         self.btn_settings.setObjectName("toolbarSettingsButton")
         self.btn_settings.setIcon(QIcon(resource_path(os.path.join("assets", "icons", "settings_gear.svg"))))
-        self.toolbar_word_layout.addWidget(self.btn_settings)
-        # v40.1.4（用户反馈）：去水印固定放"高级设置"右侧（原在左上主操作组，
-        # v40.0 工具栏变挤后 narrow 模式被收进"更多"菜单，用户找不到）。
-        # 仅 PDF 模式显示；宽度不足时与其他低频操作一起收纳。
+        self.sky_header.add_settings(self.btn_settings)
+        # v40.1.4 PDF 去水印保留独立操作，空间不足时收入更多。
         self.btn_remove_watermark = self.create_btn(
             "去水印", self.remove_case_file_watermark, style="secondary",
             tooltip="检查全文并去除可分离的卷宗文字水印和水印批注。可撤销，不修改原件。"
@@ -1735,7 +1688,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         tb_layout.addStretch(1)
 
         # v40.1.6 原翻页和缩放均由独立底栏承接，不随顶部工具按钮一起缩放。
-        self.doc_bottom_bar = document_bar(self)
+        self.doc_bottom_bar = DocumentBar(self)
 
         # cp86: 中部与右侧 utility（搜索/加密/智能脱敏/导出）之间的伸缩项：
         # 吸收右半留白，使 utility 组始终贴右且不会被先裁切（左侧组优先让位）
@@ -1747,8 +1700,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                                                tooltip="适应页面（按窗口大小缩放）")
         self.btn_fit_utility.hide()
         self.toolbar_utility_layout.addWidget(self.btn_fit_utility)
-        self.btn_feedback = self.create_btn("使用/反馈", self.show_feedback, style="secondary")
-        self.toolbar_utility_layout.addWidget(self.btn_feedback)
         self.btn_more = self.create_btn("更多", self._show_toolbar_more_menu, style="secondary")
         self.btn_more.setObjectName("toolbarMoreButton")
         self.toolbar_more_menu = QMenu(self)
@@ -1795,8 +1746,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         layout = QVBoxLayout(main)
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.workbench_panel)
-        layout.addWidget(toolbar)
+        from privacyguard.ui.panels.workspace_header import mount_header
+        mount_header(self)
+        layout.addWidget(self.info_bar)
 
         # v37.7.10 cp39: 取色遮罩色板面板（内联展开，初始隐藏）
         # 点击 rb_color 按钮后展开，提供常用色块 + 自定义色值输入 + 全屏取色器
@@ -2257,78 +2209,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         merge_outer_layout.addLayout(merge_card_row_layout)
         merge_outer_layout.addStretch(1)
 
-        self.word_compare_container = QWidget()
-        word_compare_outer_layout = QVBoxLayout(self.word_compare_container)
-        word_compare_outer_layout.setContentsMargins(14, 10, 14, 16)
-        word_compare_outer_layout.setSpacing(0)
-        self.word_compare_outer_layout = word_compare_outer_layout
-
-        self.word_workspace_shell = QFrame()
-        self.word_workspace_shell.setObjectName("previewWorkspaceCard")
-        self.word_workspace_shell.setMaximumWidth(1940)
-        self.word_workspace_shell.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        word_workspace_shell_layout = QVBoxLayout(self.word_workspace_shell)
-        word_workspace_shell_layout.setContentsMargins(8, 8, 8, 8)
-        word_workspace_shell_layout.setSpacing(6)
-        self.word_workspace_shell_layout = word_workspace_shell_layout
-
-        self.word_compare_header = QFrame()
-        self.word_compare_header.setObjectName("wordCompareHeader")
-        self.word_compare_header.setFixedHeight(28)
-        word_header_layout = QHBoxLayout(self.word_compare_header)
-        word_header_layout.setContentsMargins(0, 0, 0, 0)
-        word_header_layout.setSpacing(12)
-        self.word_header_layout = word_header_layout
-
-        self.lbl_word_original_header = QLabel("原文预览")
-        self.lbl_word_original_header.setObjectName("wordCompareLabel")
-        self.lbl_word_original_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.word_header_divider = QFrame()
-        self.word_header_divider.setFrameShape(QFrame.Shape.NoFrame)
-        self.word_header_divider.setFixedWidth(12)
-        self.lbl_word_replaced_header = QLabel("替换后预览")
-        self.lbl_word_replaced_header.setObjectName("wordCompareLabel")
-        self.lbl_word_replaced_header.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        word_header_layout.addWidget(self.lbl_word_original_header, stretch=1)
-        word_header_layout.addWidget(self.word_header_divider)
-        word_header_layout.addWidget(self.lbl_word_replaced_header, stretch=1)
-        word_workspace_shell_layout.addWidget(self.word_compare_header)
-
-        self.word_compare_content = QWidget()
-        self.word_compare_content.setObjectName("previewStage")
-        word_compare_layout = QHBoxLayout(self.word_compare_content)
-        word_compare_layout.setContentsMargins(0, 0, 0, 0)
-        word_compare_layout.setSpacing(8)
-        self.word_compare_layout = word_compare_layout
-
-        self.word_preview_original_panel = QWidget()
-        self.word_preview_original_panel.setObjectName("wordPreviewShell")
-        self.word_preview_original_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        original_panel_layout = QVBoxLayout(self.word_preview_original_panel)
-        original_panel_layout.setContentsMargins(1, 1, 1, 1)
-        original_panel_layout.setSpacing(0)
-        self.original_panel_layout = original_panel_layout
-
-        self.word_preview_replaced_panel = QWidget()
-        self.word_preview_replaced_panel.setObjectName("wordPreviewShell")
-        self.word_preview_replaced_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        replaced_panel_layout = QVBoxLayout(self.word_preview_replaced_panel)
-        replaced_panel_layout.setContentsMargins(1, 1, 1, 1)
-        replaced_panel_layout.setSpacing(0)
-        self.replaced_panel_layout = replaced_panel_layout
-
-        word_compare_layout.addWidget(self.word_preview_original_panel, stretch=1)
-        word_compare_layout.addWidget(self.word_preview_replaced_panel, stretch=1)
-        word_workspace_shell_layout.addWidget(self.word_compare_content, stretch=1)
-        word_workspace_row_layout = QHBoxLayout()
-        word_workspace_row_layout.setContentsMargins(0, 0, 0, 0)
-        word_workspace_row_layout.setSpacing(0)
-        word_workspace_row_layout.addStretch(1)
-        word_workspace_row_layout.addWidget(self.word_workspace_shell, 18)
-        word_workspace_row_layout.addStretch(1)
-        self.word_workspace_row_layout = word_workspace_row_layout
-        word_compare_outer_layout.addLayout(word_workspace_row_layout, 1)
+        from privacyguard.ui.word_workspace import build_word_workspace
+        build_word_workspace(self)
 
         # 创建主容器，包含 canvas_container 和 word_compare_container
         self.main_container = QWidget()
@@ -2369,6 +2251,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         content_row.addWidget(self.scroll, 1)
         from privacyguard.ui.panels.crop_preview import CropPreview
         self.crop_preview = CropPreview(self.canvas_left, self.scroll)
+        from privacyguard.ui.panels.region_context import RegionContext
+        self.region_context = RegionContext(self)
+        self.region_context.sourceChanged.connect(self.doc_bottom_bar.source.setText)
         content_row.addWidget(self.crop_preview)
 
         # cp67: 页面视图容器（左侧页面操作工具栏 + 多页网格滚动区），与 self.scroll 互斥显示
@@ -2380,7 +2265,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.search_panel = self._build_search_panel()
         self.search_panel.hide()
         content_row.addWidget(self.search_panel, 0)
+        from privacyguard.ui.panels.page_rail import PageRail
+        self.page_rail = PageRail(self)
+        content_row.insertWidget(0, self.page_rail)
         self.setup_review()
+        self.btn_review.setCheckable(True)
+        self.review_dock.visibilityChanged.connect(self.btn_review.setChecked)
         self.review_panel.watermark_button.clicked.connect(
             lambda: watermark_ocr.start(self, OCRWorker, DEFAULT_RULES))
 
@@ -2422,26 +2312,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 应用浅色主题样式
         workbench_styles.apply_light_theme(self)
         self._sync_ui_mode()
-
-    def _refresh_toolbar_more_button_style(self):
-        """刷新更多按钮样式，保持响应式和隐藏菜单箭头逻辑一致。"""
-        if not hasattr(self, "btn_more"):
-            return
-        style = (
-            self._get_button_style("secondary") +
-            """
-            QPushButton#toolbarMoreButton {
-                padding-right: 16px;
-            }
-            QPushButton#toolbarMoreButton::menu-indicator {
-                image: none;
-                width: 0px;
-                height: 0px;
-            }
-            """
-        )
-        if self.btn_more.styleSheet() != style:
-            self.btn_more.setStyleSheet(style)
 
     def _apply_native_toolbar_icons(self):
         """v40.1.5 底部四个导航按钮保留原图标；适应页面避免依赖字体冷僻字形。"""
@@ -2496,7 +2366,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 self.info_bar.setVisible(False)
             return
 
-        if self.info_bar_message:
+        if self.sky_header.route_notice(self.info_bar_message):
+            self.info_bar.hide()
+        elif self.info_bar_message:
             self.info_bar.setText(self.info_bar_message)
             self.info_bar.setVisible(True)
         else:
@@ -2538,13 +2410,12 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             style_type = button.property("btn_style")
             if not style_type:
                 continue
-            if button is getattr(self, "btn_more", None):
+            if self.workspace_top.isAncestorOf(button):
                 continue
             style = self._get_button_style(style_type)
             if button.styleSheet() != style:
                 button.setStyleSheet(style)
 
-        self._refresh_toolbar_more_button_style()
         self._apply_native_toolbar_icons()
 
     def _refresh_toolbar_group_visibility(self):
@@ -2561,40 +2432,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 layout.activate()
         self.toolbar_layout.invalidate()
         self.toolbar_layout.activate()
-
-    def _set_toolbar_widget_width(self, widget, min_width=0, extra=28):
-        """根据当前文案为工具栏控件设置稳定宽度，避免文字被硬挤压。"""
-        if not widget or not hasattr(widget, "fontMetrics"):
-            return
-
-        text = widget.text() if hasattr(widget, "text") else ""
-        metrics = widget.fontMetrics()
-        text_width = metrics.horizontalAdvance(text) + extra
-        hint_width = 0
-        try:
-            widget.ensurePolished()
-            hint_width = widget.sizeHint().width()
-        except Exception:
-            hint_width = 0
-
-        if widget.objectName() == "toolbarMoreButton":
-            hint_width += 12
-
-        width = max(text_width, hint_width)
-        width = max(width, min_width)
-        widget.setMinimumWidth(width)
-        widget.setMaximumWidth(width)
-
-    def _set_toolbar_group_width(self, group, width=None):
-        """为工具栏分组设置统一外宽；传 None 时恢复内容驱动宽度。"""
-        if not group:
-            return
-        if width is None:
-            group.setMinimumWidth(0)
-            group.setMaximumWidth(16777215)
-            return
-        group.setMinimumWidth(width)
-        group.setMaximumWidth(width)
 
     def _refresh_toolbar_overflow_menu(self, is_pdf, is_word, density_mode, width_budget=None):
         """把低频动作收进更多菜单，避免窄窗口时挤爆工具栏。"""
@@ -2672,7 +2509,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         is_idle = mode == "idle"
         is_pdf = mode == "pdf"
         is_word = mode == "word"
-        is_image_merge = mode == "image_merge"
         has_mode_results = self._has_pdf_redactions() if is_pdf else (self._has_word_replacement_candidates() if is_word else False)
         enabled_word_rules = self._count_enabled_word_rules() if is_word else 0
 
@@ -2713,9 +2549,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if hasattr(self, "btn_remove_watermark"):
             watermark_text = "去水印" if density_mode != "narrow" else "水印"
             self.btn_remove_watermark.setText(watermark_text)
-        self.btn_settings.setText("")
-        self.btn_feedback.setText("使用/反馈")
-        self.btn_workbench_feedback.setText("使用/反馈")
+        self.btn_settings.setVisible(not is_idle)
         extracting = is_pdf and getattr(self, "_extract_active", False)
         self.btn_save.setText("导出主文档" if extracting else label_config["save_text"])
         self.btn_more.setText("更多")
@@ -2726,16 +2560,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_fit.setToolTip("按窗口大小适应页面")
         self.btn_fit_utility.setToolTip("按窗口大小适应页面")
         self.btn_settings.setToolTip("高级设置：脱敏规则 / 关键词 / 功能开关")
-        self.btn_feedback.setToolTip("查看使用说明或提交反馈")
         self.btn_workbench_feedback.setToolTip("查看使用说明或提交反馈")
-        self.btn_save.setToolTip("导出主文档。要保存提取结果，请点右侧浮动栏的导出。" if extracting else label_config["save_tooltip"])
+        self.btn_save.setToolTip("导出主文档。要保存提取原文，请点导出提取结果或浮动栏的导出。" if extracting else label_config["save_tooltip"])
         self.btn_more.setToolTip("显示收纳的操作")
 
-        if not is_pdf and not (is_word and density_mode == "narrow"):
-            self.btn_settings.setVisible(not is_idle)
-        if not (is_word and density_mode == "narrow"):
-            self.btn_feedback.setVisible((not is_idle) and not (is_pdf or is_image_merge))
-        self.btn_workbench_feedback.setVisible(is_pdf or is_image_merge)
+        self.btn_workbench_feedback.setVisible(not is_idle)
         self.btn_fit.hide()
         if not is_pdf:
             self.btn_fit_utility.hide()
@@ -2743,7 +2572,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.btn_highlight_filter.setVisible(is_word and density_mode != "narrow")
 
         from privacyguard.utils.toolbar_geometry import toolbar_width_budget
-        toolbar_actions.size_actions(self, density_mode, scale)
+        toolbar_actions.dress(self, effective_width)
         self._sync_extract_crop_size()
         budget = toolbar_width_budget(self, effective_width) if is_pdf or is_word else None
         self._refresh_toolbar_overflow_menu(is_pdf, is_word, density_mode, budget)
@@ -2825,13 +2654,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 self.resize(int(target), self.height())
         except Exception:
             pass
-
-    def _refresh_workbench_guidance(self, guidance_items):
-        """刷新主工作台顶部的下一步引导标签。当前版本默认隐藏，保持上下文条简洁。"""
-        if not hasattr(self, "workbench_guidance_labels"):
-            return
-        for label in self.workbench_guidance_labels:
-            label.hide()
 
     def _create_batch_metric_card(self, title):
         """创建批量 Word 工作台指标卡。"""
@@ -3257,13 +3079,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.lbl_batch_metric_result.setText(result_value)
             self.lbl_batch_metric_result_note.setText(result_note)
 
-        if self.batch_current_file:
-            self.lbl_batch_current_file.setText(f"当前文件：{self.batch_current_file}")
-        elif total_selected:
-            self.lbl_batch_current_file.setText("当前文件：等待开始处理")
-        else:
-            self.lbl_batch_current_file.setText("当前文件：尚未选择批量文档")
-
+        from privacyguard.ui.word_workspace import update_batch_file
+        update_batch_file(self, total_selected)
         if hasattr(self, "batch_summary_browser"):
             self.batch_summary_browser.setPlainText(self._build_batch_summary_text(total_selected, replacement_preview))
         if hasattr(self, "lbl_batch_result_hint"):
@@ -3379,86 +3196,16 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def _refresh_workbench_context(self):
         """刷新主工作台标题、步骤和下一步提示。"""
-        if not hasattr(self, "lbl_workbench_title"):
+        if not hasattr(self, "sky_header"):
             return
 
         mode = self.current_ui_mode
-        focus_text = "第 1 步"
-        focus_fg = Theme.LIGHT["primary"]
-        focus_bg = Theme.LIGHT["hover"]
-        guidance_items = build_workbench_guidance("idle")
-        show_focus_badge = mode != "idle"
-        show_workbench_subtitle = mode != "idle"
-
-        if mode == "pdf" and self.doc:
-            total_pages = len(self.doc)
-            current_page = (self.current_page + 1) if self.current_page is not None else 0
-            has_results = self._has_pdf_redactions()
-            extracting, cutting = getattr(self, "_extract_active", False), getattr(self, "_crop_active", False)
-            focus_text = "提取模式" if extracting else "截去模式" if cutting else "本地处理"
-            if cutting:
-                focus_fg, focus_bg = Theme.LIGHT["danger"], Theme.LIGHT["danger_soft"]
-            self.lbl_workbench_title.setText("提取与拼接" if extracting else "截去区域" if cutting else "PDF 脱敏工作台")
-            self.lbl_workbench_subtitle.setText(
-                f"{os.path.basename(self.file_path or '')} · 第 {current_page} 页 / 共 {total_pages} 页"
-            )
-            guidance_items = build_workbench_guidance("pdf", has_results=has_results)
-        elif mode == "word" and self.word_doc:
-            paragraph_count = len(self.word_doc.paragraphs)
-            table_count = len(self.word_doc.tables)
-            has_results = self._has_word_redactions() or self._count_enabled_word_rules() > 0
-            focus_text = "本地处理"
-            focus_fg = Theme.LIGHT["primary"]
-            focus_bg = Theme.LIGHT["hover"]
-            compare_status = "已开启" if self.word_compare_mode else "已隐藏"
-            self.lbl_workbench_title.setText("Word 替换工作台")
-            self.lbl_workbench_subtitle.setText(
-                f"{os.path.basename(self.file_path or '')} · 段落 {paragraph_count} · 表格 {table_count} · 对比 {compare_status}"
-            )
-            guidance_items = build_workbench_guidance("word", has_results=has_results, compare_mode=self.word_compare_mode)
-        elif mode == "batch":
-            if self.batch_stage == "running":
-                focus_text = "批量执行中"
-                focus_fg = Theme.LIGHT["primary"]
-                focus_bg = Theme.LIGHT["hover"]
-                summary_text = (
-                    f"已选 {self.batch_total_files or len(self.batch_selected_files)} 个文档 · "
-                    f"成功 {self.batch_success_count} · 失败 {self.batch_failed_count}"
-                )
-            elif self.batch_stage in ("finished", "stopped"):
-                focus_text = "批量结果"
-                focus_fg = Theme.LIGHT["success"] if self.batch_stage == "finished" else Theme.LIGHT["danger"]
-                focus_bg = "#EAF8F1" if self.batch_stage == "finished" else "#FDECEC"
-                summary_text = (
-                    f"已选 {self.batch_total_files or len(self.batch_selected_files)} 个文档 · "
-                    f"成功 {self.batch_success_count} · 失败 {self.batch_failed_count}"
-                )
-            else:
-                focus_text = "规则确认"
-                focus_fg = Theme.LIGHT["warning"]
-                focus_bg = "#FFF3E6"
-                summary_text = (
-                    f"已选 {self.batch_total_files or len(self.batch_selected_files)} 个文档 · "
-                    f"启用规则 {self._count_enabled_word_rules()} 条"
-                )
-
-            self.lbl_workbench_title.setText("批量 Word 工作台")
-            self.lbl_workbench_subtitle.setText(summary_text)
-            guidance_items = build_workbench_guidance("batch", batch_stage=self.batch_stage)
-        elif mode == "image_merge":
-            focus_text = "图片合并"
-            self.lbl_workbench_title.setText("图片合并为 PDF")
-            self.lbl_workbench_subtitle.setText(f"当前待合并图片：{self.image_merge_total_images} 张 · 完成后自动进入 PDF 脱敏模式")
-            guidance_items = build_workbench_guidance("image_merge")
-        else:
-            self.lbl_workbench_title.setText("欢迎使用 PrivacyGuard")
-            self.lbl_workbench_subtitle.setText("拖拽或打开文件即可开始处理。")
-
-        self.lbl_workbench_focus.setText(focus_text)
-        self._set_status_badge_style(self.lbl_workbench_focus, focus_fg, focus_bg)
-        self.lbl_workbench_focus.setVisible(show_focus_badge)
-        self.lbl_workbench_subtitle.setVisible(show_workbench_subtitle)
-        self._refresh_workbench_guidance(guidance_items)
+        self.sky_header.refresh(mode)
+        if hasattr(self, "region_context"):
+            self.region_context.refresh()
+        if hasattr(self, "page_rail"):
+            self.page_rail.refresh()
+            self.doc_bottom_bar.refresh(self)
         self._refresh_batch_workspace()
         self._refresh_merge_workspace()
 
@@ -3574,12 +3321,13 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.word_compare_container.setVisible(is_word)
         if hasattr(self, "workbench_panel"):
             self.workbench_panel.setVisible(not is_idle)
+            self.workspace_top.setVisible(not is_idle)
         if hasattr(self, "toolbar"):
             self.toolbar.setVisible(not is_idle)
         if hasattr(self, "progress_shell"):
             # v40.1.5（用户反馈）：进度条区不常驻——仅任务进行时出现（start 时 show、
             # 完成时 hide），平时彻底不占底部空间（此前非空闲常驻 ~24px 空条）
-            self.progress_shell.setVisible(False)
+            self.progress_shell.setVisible(bool(self.active_task_type) and not self.btn_cancel_scan.isHidden())
 
         self._refresh_mode_badge()
         self._refresh_word_compare_toggle()
@@ -4110,6 +3858,9 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def open_word_replace_rules(self):
         """打开 Word 多字段替换规则设置。"""
+        if document_busy(self):
+            self._set_info_bar_message("文档正在处理，请稍候再操作。")
+            return
         if not self.word_doc:
             QMessageBox.information(self, "提示", "请先打开 Word 文档。")
             return
@@ -4603,6 +4354,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 lambda p: self._on_merge_finished(p, final_path, _merge_gen, reserved=temp_pdf))
             self.merge_worker.error_signal.connect(
                 lambda msg: self._on_merge_error(msg, temp_pdf, _merge_gen))
+            self.progress.setValue(0)
+            self.progress_shell.show()
             start_pdf_worker(self.merge_worker)
 
             self._set_info_bar_message(f"正在合并 {len(image_paths)} 张图片...")
@@ -4632,7 +4385,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 return
             self.image_merge_in_progress = False
             if self._open_pdf_file(temp_pdf, image_suggestion=final_path):
-                self._set_info_bar_message("图片已在临时工作区打开。请用“保存”导出 PDF。")
+                self._set_info_bar_message("图片已在临时工作区打开。请点击“导出 PDF”保存。")
             else:
                 self.image_merge_total_images = 0
                 self._sync_ui_mode()
@@ -5036,6 +4789,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 canvas.clear()
             canvas.page_index = page_idx
             page = self.doc[page_idx]
+            canvas.page_dimensions = (page.rect.width, page.rect.height)
             from privacyguard.ui.pdf_preview import render_page
             pixmap = render_page(page, zoom, canvas)
             data = self.page_data.get(page_idx)
@@ -5118,6 +4872,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         """
         key = event.key()
         modifiers = event.modifiers()
+        if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal, Qt.Key.Key_Minus, Qt.Key.Key_0):
+            modifiers &= ~Qt.KeyboardModifier.KeypadModifier
+            if key == Qt.Key.Key_Plus:
+                modifiers &= ~Qt.KeyboardModifier.ShiftModifier
 
         # PageUp: 上一页
         if key == Qt.Key.Key_PageUp:
@@ -5242,7 +5000,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         dlg = ManualRegionRedactDialog(self, recognized_text=recognized)
         dlg.setWindowTitle(f"手动框选脱敏 · 第 {target.index + 1} 页")
+        if hasattr(dlg, "set_region_preview"):
+            dlg.set_region_preview(self, target.index, rect, reading_turn)
         accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        if hasattr(dlg, "deleteLater"):
+            dlg.deleteLater()
         entry = target.resolve(self.doc, self.page_data)
         if entry is None or getattr(self, "_closing", False):
             return
