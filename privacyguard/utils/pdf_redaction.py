@@ -16,7 +16,7 @@ from .export_transaction import ExportValidationError
 from .export_validation import _hit_rect
 from .helpers_pdf import compute_replace_text_fontsize
 from .pdf_hits import reading_turn, value
-from .pdf_source_covers import cover_regions, remove_covered_links, render_visible
+from .pdf_source_covers import cover_regions, remove_covered_links
 from .pdf_exposure import has_inline_alternatives, require_separable, verify_structure
 from .pdf_structure import PDF_ENGINE_ERRORS
 from .pdf_text_integrity import glyphs, retained_glyphs, same_positions, remove_pdf_content
@@ -142,9 +142,6 @@ class PdfRedaction:
                 checked_structure = True
             require_separable(page, areas)
             remove_covered_links(page, areas + covers)
-            # Preserve /NoRotate appearances exactly as shown before editing
-            # the disposable page in its unrotated coordinate system.
-            rendered = render_visible(page, 180, unrotated=True) if angle and covers else None
             try:
                 if angle:
                     page.set_rotation(0)
@@ -153,7 +150,7 @@ class PdfRedaction:
                 if (areas or graphics is None) and document.xref_get_key(page.xref, "Thumb")[0] != "null":
                     document.xref_set_key(page.xref, "Thumb", "null")
                 if graphics is None:
-                    rebuild_page(page, items, self, covers=covers, rendered=rendered)
+                    rebuild_page(page, items, self, covers=covers, rotation=angle)
                 # v37.3: drop annotation objects only after capturing visible
                 # covers and applying every pending redaction.
                 for annot in list(page.annots()):
@@ -167,7 +164,7 @@ class PdfRedaction:
                 if areas and self._text_survived(page, areas):
                     # No label has been added yet. An interior character can
                     # only come from the source, even for an identical label.
-                    rebuild_page(page, items, self)
+                    rebuild_page(page, items, self, rotation=angle)
                     self.issues[number].add("检测到遮罩下仍有原文，已按遮罩效果重建本页")
                     continue
                 for rect, _, _ in items:
@@ -236,9 +233,12 @@ class PdfRedaction:
                     or page.get_cdrawings() or page.get_text().strip()):
                 raise ExportValidationError("纯图页面包含额外对象或缺少成品图。")
             placements = page.get_image_info()
-            bounds = page.rect * page.derotation_matrix
-            transform = (bounds.width, 0, 0, bounds.height, 0, 0)
-            if len(placements) != 1 or any(abs(a - b) > 0.01 for a, b in zip(placements[0]["transform"], transform)):
+            if len(placements) != 1:
+                raise ExportValidationError(f"第 {number} 页的成品图数量异常。")
+            # The signed image transform and the viewer's rotation must cancel.
+            shown = fitz.Matrix(*placements[0]["transform"]) * page.rotation_matrix
+            expected = (page.rect.width, 0, 0, page.rect.height, 0, 0)
+            if any(not math.isclose(a, b, rel_tol=0, abs_tol=0.01) for a, b in zip(shown, expected)):
                 raise ExportValidationError(f"第 {number} 页的成品图未覆盖完整页面。")
             pix = fitz.Pixmap(page.parent, images[0][0])
             if self.raster_digests.get(page.number) != hashlib.sha256(pix.samples_mv).digest():

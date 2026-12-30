@@ -140,6 +140,37 @@ class TestWindowsPortableBuilder(unittest.TestCase):
         (self.internal / "config.json").write_text("{}", encoding="utf-8")
         self.assertTrue(any("Private runtime data" in e
                             for e in builder.validate_bundle(self.app, "40.2.5")["errors"]))
+        dest = self.root / "never.zip"
+        with self.assertRaisesRegex(ValueError, "Private runtime data"):
+            builder.archive_bundle(self.app, dest)
+        self.assertFalse(dest.exists())
+        self.assertFalse(dest.with_suffix(".zip.sha256").exists())
+
+    def test_skip_reparse_directories_before_reading_them_even_without_windows_privileges(self):
+        from types import SimpleNamespace
+
+        directory = self.internal / "linked"
+        directory.mkdir()
+        sample = directory / "sample.txt"
+        sample.write_text("not part of this build")
+        original = Path.lstat
+
+        def simulated(path):
+            self.assertNotEqual(path, sample)
+            info = original(path)
+            if path == directory:
+                return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=0x400)
+            return info
+
+        dest = self.root / "never.zip"
+        with patch.object(Path, "lstat", simulated):
+            self.assertTrue(any("reparse" in e
+                                for e in builder.validate_bundle(self.app, "40.2.5")["errors"]))
+            with self.assertRaisesRegex(ValueError, "reparse"):
+                builder.archive_bundle(self.app, dest)
+        self.assertFalse(dest.exists())
+        self.assertEqual(list(self.root.glob("pg_windows_*")), [])
+        self.assertTrue(sample.is_file())
 
     def test_rejects_empty_model(self):
         (self.internal / "PP-OCRv6_det_small.onnx").write_bytes(b"")

@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -79,8 +80,29 @@ QT_RUNTIME = (
 )
 
 
+def _bundle_files(app_dir):
+    """Check each directory before descending, including Windows junctions."""
+    pending = [app_dir]
+    while pending:
+        path = pending.pop()
+        info = path.lstat()
+        if (stat.S_ISLNK(info.st_mode)
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise ValueError(f"Unexpected symlink or reparse point: {path.relative_to(app_dir)}")
+        if stat.S_ISDIR(info.st_mode):
+            pending.extend(path.iterdir())
+        elif stat.S_ISREG(info.st_mode):
+            yield path
+        else:
+            raise ValueError(f"Unexpected file type: {path.relative_to(app_dir)}")
+
+
 def validate_bundle(app_dir, version):
     errors, binaries = [], 0
+    try:
+        files = list(_bundle_files(app_dir))
+    except (OSError, ValueError) as exc:
+        return {"version": version, "target": "Windows-x64", "binary_count": 0, "errors": [str(exc)]}
     internal = app_dir / "_internal"
     for path in (app_dir / "PrivacyGuard.exe", internal / "version.txt",
                  internal / "config.json.template", internal / "assets/js/word_preview_interactive.js"):
@@ -92,12 +114,7 @@ def validate_bundle(app_dir, version):
             errors.append(f"Missing license file: {path.relative_to(app_dir)}")
     if (internal / "version.txt").exists() and (internal / "version.txt").read_text().strip() != version:
         errors.append("Embedded version.txt differs from source")
-    for path in app_dir.rglob("*"):
-        if path.is_symlink():
-            errors.append(f"Unexpected symlink: {path.relative_to(app_dir)}")
-            continue
-        if not path.is_file():
-            continue
+    for path in files:
         if path.name.lower() in {"icu.dll", "icuin.dll", "icuuc.dll"}:
             errors.append(f"Bundled file shadows Windows system ICU: {path.relative_to(app_dir)}")
         if private_input(path, bundle_resources=internal):
@@ -111,7 +128,7 @@ def validate_bundle(app_dir, version):
                 errors.append(str(exc))
     for name in ("PP-OCRv6_det_small.onnx", "PP-OCRv6_rec_small.onnx",
                  "ch_ppocr_mobile_v2.0_cls_mobile.onnx"):
-        if not any(p.is_file() and not p.is_symlink() and p.stat().st_size > 0 for p in internal.rglob(name)):
+        if not any(p.name == name and p.is_relative_to(internal) and p.stat().st_size for p in files):
             errors.append(f"Missing offline model: {name}")
     for name in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
         if not (app_dir / name).is_file() and not (internal / name).is_file():
@@ -199,21 +216,20 @@ def archive_bundle(app_dir, destination, *, verify_unpacked=None):
     pending = Path(pending_name)
     try:
         with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-            for path in sorted(app_dir.rglob("*")):
-                if path.is_symlink():
-                    raise ValueError(f"Cannot archive symlink: {path}")
-                if path.is_file():
-                    relative = path.relative_to(app_dir)
-                    # Directory data collected by PyInstaller can carry local
-                    # compile paths and pip's absolute wheel URL into a ZIP.
-                    parts = relative.parts
-                    if len(parts) >= 2 and parts[0] == "_internal" and (
-                        "__pycache__" in parts
-                        or (path.name == "direct_url.json" and path.parent.name.endswith(".dist-info"))
-                        or (parts[1] in {"numpy", "shapely"} and "tests" in parts[2:-1])
-                    ):
-                        continue
-                    archive.write(path, (Path(app_dir.name) / relative).as_posix())
+            for path in sorted(_bundle_files(app_dir)):
+                relative = path.relative_to(app_dir)
+                # Directory data collected by PyInstaller can carry local
+                # compile paths and pip's absolute wheel URL into a ZIP.
+                parts = relative.parts
+                if len(parts) >= 2 and parts[0] == "_internal" and (
+                    "__pycache__" in parts
+                    or (path.name == "direct_url.json" and path.parent.name.endswith(".dist-info"))
+                    or (parts[1] in {"numpy", "shapely"} and "tests" in parts[2:-1])
+                ):
+                    continue
+                if private_input(path, bundle_resources=app_dir / "_internal"):
+                    raise ValueError("Private runtime data: archive cancelled")
+                archive.write(path, (Path(app_dir.name) / relative).as_posix())
         with zipfile.ZipFile(pending) as archive:
             corrupt = archive.testzip()
             if corrupt:

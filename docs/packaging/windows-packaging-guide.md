@@ -41,7 +41,7 @@ releases/windows/PrivacyGuard-v40.4.1-Windows-Portable.validation.json
 4. 使用当前解释器 `python -m PyInstaller` 和标准 Windows spec 构建。Qt 插件按原目录收集，保留软件绘制与 D3D 支持。排除 WebEngine 调试资源副本和仅用于视频的 OpenCV 插件。
 5. 检查 EXE/DLL/PYD 全部为 x64，版本、JS、配置模板及三个离线 OCR 模型齐全。再次核对运行版预览资源、中文和英文语言包、平台插件、图像和图标插件。
 6. 要求三个 VC++ DLL 在根目录或 `_internal`，必要时从本机 System32 复制。
-7. 拒绝私有 `config.json`、日志、草稿和符号链接混入成品。
+7. 校验目录和生成 ZIP 时均在进入子目录前检查符号链接与 Windows 重解析点。写入 ZIP 前再确认私有配置、日志和草稿未混入成品。
 8. 运行冻结程序 `--self-test`（含真实离线 OCR、原有覆盖效果、含图 Word 转换和替换、切回 PDF 后再开 Word、窗口关闭），180 秒超时中止。
 9. 再检查成品，ZIP 保留全部隐藏资源与 `_internal`。CRC 通过后先解压到独立路径，隔离用户目录和开发环境，再跑冻结自检并核对包内容。通过后写正式文件名、SHA256 和验证报告。
 

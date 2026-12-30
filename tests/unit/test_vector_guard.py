@@ -82,12 +82,10 @@ class TestVectorGuard(unittest.TestCase):
                     p = src.new_page(width=380, height=290)
                     image_at(p, "160 120 -60 80 65 45")
                     scale = fitz.Matrix(2.5, 2.5)
-                    # Rebuilt pages are rendered before /Rotate is restored.
-                    # Match the renderer's orientation for font antialiasing.
-                    if policy == "raster":
-                        p.set_rotation(angle)
-                    reference = p.get_pixmap(matrix=scale)
+                    # Compare the actual displayed pixels without undoing the
+                    # viewer's rotation. All modes must use the same sampling grid.
                     p.set_rotation(angle)
+                    reference = p.get_pixmap(matrix=scale)
                     job = self.save(src, policy, path)
                     self.assertIn(0, job.raster_digests)
                     if policy != "raster":
@@ -95,11 +93,9 @@ class TestVectorGuard(unittest.TestCase):
                     with fitz.open(path) as saved:
                         output = saved[0]
                         self.assertEqual(output.rotation, 0 if policy == "raster" else angle)
-                        if policy != "raster":
-                            output.set_rotation(0)
                         result = output.get_pixmap(matrix=scale)
                         for rect, _ in job._areas(p):
-                            box = (rect * p.rotation_matrix if policy == "raster" else rect) * scale
+                            box = rect * p.rotation_matrix * scale
                             self.assertEqual(result.pixel(*map(int, (box.tl + box.br) / 2)), (0, 0, 0))
                             # Ignore antialiasing only at the requested boundary.
                             edge = (box + (-1, -1, 1, 1)).irect

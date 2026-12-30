@@ -153,7 +153,7 @@ def graphics_mode(page, masks):
     return fitz.PDF_REDACT_LINE_ART_REMOVE_IF_TOUCHED
 
 
-def rebuild_page(page, items, redaction, *, covers=(), rendered=None):
+def rebuild_page(page, items, redaction, *, covers=(), rotation=0):
     """Replace only this export page's contents/resources, never shared streams."""
     if page.first_widget is not None:
         raise ExportValidationError(
@@ -161,14 +161,27 @@ def rebuild_page(page, items, redaction, *, covers=(), rendered=None):
         )
     from .pdf_sanitize import render_for_raster
 
-    pix, scale = rendered or render_for_raster(page, 180)
-    redaction.paint_raster(page, pix, scale, items=items)
+    # A rotated scan is sampled on a different pixel grid if first drawn at
+    # angle zero. Render the untouched view, including /NoRotate appearances,
+    # then counter-rotate the PDF placement, never the captured pixels.
+    doc = page.parent
+    if redaction.source is doc:
+        if rotation:
+            page.set_rotation(rotation)
+        source = page
+    else:
+        source = redaction.source[page.number]
+    if source.rotation != rotation or source.cropbox != page.cropbox or source.mediabox != page.mediabox:
+        raise ExportValidationError("工作副本的页面方向或范围已变化，请重新核对遮罩。")
+    pix, scale = render_for_raster(source, 180)
+    redaction.paint_raster(source, pix, scale, items=items)
+    if page.rotation:
+        page.set_rotation(0)
     # Keep the page xref, media box and TOC destinations. Directly replace its
     # references rather than editing a resource dictionary shared by other pages.
-    doc = page.parent
     doc.xref_set_key(page.xref, "Contents", "null")
     doc.xref_set_key(page.xref, "Resources", "<<>>")
-    page.insert_image(page.rect, pixmap=pix, keep_proportion=False)
+    page.insert_image(page.rect, pixmap=pix, keep_proportion=False, rotate=rotation)
     reason = "为保留原有覆盖效果并移除底层原文" if covers else "为清除遮罩内的图形"
     redaction.issues[page.number + 1].add(reason + "，本页已转为图片，不能选字，请核对版面")
 

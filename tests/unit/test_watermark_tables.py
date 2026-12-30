@@ -36,6 +36,39 @@ def form(page, drawing):
 
 
 class TableReview(unittest.TestCase):
+    def test_skewed_scanned_cells_and_free_overlay_are_separated(self):
+        # A slight scan skew breaks straight horizontal and vertical runs.
+        import cv2
+        import numpy as np
+        with fitz.open() as bg:
+            form(paper(bg, blank=True), "boxes")
+            scale = fitz.Matrix(1.6, 1.6)
+            pix = bg[0].get_pixmap(matrix=scale, colorspace=fitz.csGRAY)
+        gray = np.frombuffer(pix.samples_mv, np.uint8).reshape(pix.height, pix.width)
+        size = (pix.width, pix.height)
+        positions = [(x, y) for y in (92, 372, 652) for x in (72, 383)]
+        for skew, turn in ((.4, 0), (1.25, 90), (-2.5, 180), (-1.1, 270)):
+            rotation = cv2.getRotationMatrix2D((size[0] / 2, size[1] / 2), skew, 1)
+            image = cv2.warpAffine(gray, rotation, size, borderValue=255)
+            muted = cv2.GaussianBlur(image, (3, 3), .6)
+            data = cv2.imencode(".jpg", muted, [cv2.IMWRITE_JPEG_QUALITY, 75])[1].tobytes()
+            for overlay in (False, True):
+                with self.subTest(skew=skew, turn=turn, overlay=overlay), fitz.open() as d:
+                    p = paper(d, blank=True)
+                    p.insert_image(p.rect, stream=data)
+                    p.set_rotation(turn)
+                    overprint(p, "信息已登记", size=22, alpha=.21, tone=.4)
+                    proof = edit.fingerprint(p)
+                    if overlay:
+                        overprint(p, OFFICE, points=positions, alpha=.22, size=26, angle=40)
+                    with patch.object(fitz.Page, "get_pixmap", side_effect=AssertionError):
+                        wm.inspect_page(p, quick=True)
+                    for manual in (True, False):
+                        self.assertEqual(wm.inspect_page(p, manual=manual).count, 6 if overlay else 0)
+                    self.assertEqual(wm.remove_watermark_from_stream(d, p), 6 if overlay else 0)
+                    self.assertEqual(edit.fingerprint(p), proof)
+                    self.assertFalse(wm.inspect_page(p, manual=True).count)
+
     def test_status_and_caption_in_repeated_cells(self):
         for drawing, turn, (text, alpha, tone) in product(
                 ("boxes", "grid", "bitmap"), (0, 90, 180, 270),

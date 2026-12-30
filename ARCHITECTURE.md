@@ -6,7 +6,7 @@
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
 正式基线为 v40.4.6。以下数量含 2026-12-30 的[本地试用改动](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。
-`main.py` 6,593 行，`privacyguard/` 158 个 Python 文件，共 36,571 行。
+`main.py` 6,593 行，`privacyguard/` 158 个 Python 文件，共 36,633 行。
 
 ---
 
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（158 文件 / 36,571 行）             │
+│  privacyguard/ — 共享模块包（158 文件 / 36,633 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -129,10 +129,10 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 |---|---|
 | `ocr/ink_candidates`、`ocr/mark_review` | 有限尺寸的淡红章检测与局部签字栏检查。优先复用已有 OCR 行，输出页面坐标及复核类型 |
 | `ocr/enhanced_read` | 仅增强待补读行，防止极淡独立文字的整行遮罩收窄 |
-| `utils/pdf_vector_guard` | 矢量相交检查、单页重建、继承资源处理与成品复验 |
+| `utils/pdf_vector_guard` | 矢量相交检查、显示方向单页重建、继承资源处理与成品方向及像素复验 |
 | `utils/pdf_source_covers` | 检查已有覆盖与绘制顺序，按屏幕方向保留批注外观，统一裁剪和提取的安全渲染 |
 | `utils/pdf_exposure` | 字形之外的可填写表单与替代文字。导出前提示需要纯图的情况，在副本上再次独立核验 |
-| `utils/pdf_paint`、`utils/watermark_overlay`、`utils/watermark_table` | 只读采集显示方向上的绘制顺序，区分单元格字段、分隔线和独立水印。首屏抽查不渲染扫描图 |
+| `utils/pdf_paint`、`utils/watermark_overlay`、`utils/watermark_table` | 只读采集显示方向上的绘制顺序，区分单元格字段、歪斜格框、分隔线和独立水印。首屏抽查不渲染扫描图 |
 | `ink_diagnostics` | 便携包自检，包括原图确认、撤销、重做、导出和线条残留检查 |
 
 ### 3.1 `privacyguard/utils/` — 纯函数与基础设施
@@ -344,7 +344,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 118 个 test_*.py，1,397 项（as of v40.4.6），参与 discover
+├── unit/          # 118 个 test_*.py，1,403 项（as of v40.4.6），参与 discover
 ├── integration/   # 导航 34 项，水印 18 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```

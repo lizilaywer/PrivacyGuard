@@ -27,6 +27,30 @@ def visible_annotations(page):
             yield annot
 
 
+def _thin_ink_rim(path):
+    """A thin coloured oval on a printed page is an outline, not a solid patch."""
+    items = path["items"]
+    rgb = path.get("color") or ()
+    box = fitz.Rect(path["rect"])
+    if (path["type"] != "s" or len(items) != 4 or len(rgb) != 3 or max(rgb) - min(rgb) < .35
+            or path["width"] > min(6, box.width / 20, box.height / 20)):
+        return False
+    # Require four connected quarter arcs, each tangential to the ellipse.
+    # A scribble, straight stroke, filled disk or rectangular cover stays protected.
+    for i, item in enumerate(items):
+        if item[0] != "c" or item[1] != items[i - 1][-1]:
+            return False
+        for axis, length in enumerate((box.width, box.height)):
+            a, b, c, d = (point[axis] for point in item[1:])
+            if abs(abs(d - a) * 2 - length) > .1:
+                return False
+            offsets = sorted((abs(b - a), abs(c - d)))
+            # A cubic quarter-circle handle is about 0.55228 radii long.
+            if offsets[0] > .1 or abs(offsets[1] / length - .27614) > .01:
+                return False
+    return len({tuple(item[1]) for item in items}) == 4
+
+
 def _opaque_path(path):
     # Grids, thin underlines and translucent highlighters are not blackouts.
     if "f" in path["type"] and path.get("fill_opacity", 1) >= 0.95:
@@ -34,6 +58,8 @@ def _opaque_path(path):
         if min(rect.width, rect.height) >= 2:
             return rect
     if "s" in path["type"] and path.get("stroke_opacity", 1) >= 0.95 and path.get("width", 0) >= 4:
+        if _thin_ink_rim(path):
+            return None
         r = path["width"] / 2
         return fitz.Rect(path["rect"]) + (-r, -r, r, r)
     return None
@@ -106,16 +132,13 @@ def remove_covered_links(page, areas):
                 page.delete_link(link)
 
 
-def render_visible(page, dpi, *, clip=None, unrotated=False):
+def render_visible(page, dpi, *, clip=None):
     """The screen appearance, excluding form values and /Redact previews."""
     scale = dpi / 72
-    rect = (page.rect * page.derotation_matrix if unrotated else page.rect) if clip is None else clip
-    device = (rect * fitz.Matrix(scale, scale)).irect
+    matrix = fitz.Matrix(scale, scale)
+    device = ((page.rect if clip is None else clip) * matrix).irect
     if not 72 <= dpi <= 240 or device.width * device.height > 24_000_000:
         raise ExportValidationError("页面超出纯图导出像素上限，请先拆分或裁剪页面。")
-    matrix = fitz.Matrix(scale, scale)
-    if unrotated:
-        matrix = page.derotation_matrix * matrix
     args = dict(matrix=matrix, colorspace=fitz.csRGB, alpha=False, clip=clip)
     if not page.annot_xrefs():
         return page.get_pixmap(annots=False, **args), scale
