@@ -12,6 +12,8 @@ This file is the primary development guide for Codex and other coding agents wor
 
 所有协作者共用此入口。先按下方 Read First 查现场，再执行[协作与存放规程](docs/AI_COLLABORATION.md)。开发前按下列记录核对本轮边界。
 
+首页本地变更见[薄荷绿首页与双码](docs/current/MINT_HOME_AUDIT_20261230.md)。
+
 Windows 本地试用基线先读[七阶段复验](docs/current/SAFETY_SLIM_AUDIT_20261230.md)和[后续安全复查](docs/current/RECHECK_AUDIT_20261230.md)。旧试用包存在共享资源残留和浅色状态误删的已知风险。正式发布状态以交接和发布记录为准。
 
 开发前先读[平铺水印与页外核对](docs/current/RELEASE_AUDIT_20261229_V4046.md)。

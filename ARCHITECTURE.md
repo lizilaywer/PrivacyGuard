@@ -13,7 +13,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（6,593 行，v40.4.6）      │
+│  main.py — MainWindow 协调器（本地试用，v40.4.6）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
@@ -70,7 +70,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 | 职责域 | 说明 |
 |---|---|
-| UI 构建 | 工具栏、密度布局、主题、响应式适配、首页 |
+| UI 构建 | 工具栏、密度布局、主题、响应式适配、首页信号接线 |
 | 流程协调 | 文件打开/关闭、PDF/Word 模式切换 |
 | Worker 编排 | 实例化 OCR/Word/Search 等 Worker，接线信号槽 |
 | 状态管理 | 撤销重做栈、会话草稿、配置读写、复核状态 |
@@ -195,6 +195,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `direction_review.py` / `dialogs/direction_review_dialog.py` | 只渲染当前预览。用户明确选定旋转后才通过 `PageEdit` 改动工作副本，批量操作只采用方向明确的整页建议 |
 | `dialogs/`（as of v40.4.6，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`、`WatermarkPrompt`（独立 QWidget，信号解耦） |
+| `panels/home_page.py`、`dialogs/home_qr.py` | 薄荷绿首页、原文件分流信号、双码本地校验和放大。详见[本地复验](docs/current/MINT_HOME_AUDIT_20261230.md) |
 | `workbench_layout.py`、`workbench_styles.py` | 工作台 DPI、控件布局和局部样式 |
 | `word_open.py` | 导入、解密与旧格式转换。打开失败保留原工作台，另存时同时核对原件与工作副本 |
 | `document_export.py` | 保存范围和权限确认，成功反馈与释放资源。PDF 交给 `utils/pdf_export.py` 的独立工作副本 |

@@ -19,3 +19,42 @@ def toolbar_width_budget(window, toolbar_width):
         return toolbar_width
     available = screen.availableGeometry().width() - reserved_dock_width(window) - 20
     return min(toolbar_width, max(0, available))
+
+
+def make_room_for_growth(window, width, height=0, screen=None):
+    """Keep a growing window on its original screen, including the native frame."""
+    if not window.isVisible() or window.isMaximized() or window.isFullScreen() or window.isMinimized():
+        return
+    extra_w = max(0, width - window.width())
+    extra_h = max(0, height - window.height())
+    if not (extra_w or extra_h):
+        return
+    display = screen or window.screen()
+    if display is None:
+        return
+    bounds = display.availableGeometry()
+    frame = window.frameGeometry().adjusted(0, 0, extra_w, extra_h)
+    if not bounds.isValid() or bounds.contains(frame):
+        return
+    left = max(bounds.left(), min(frame.left(), bounds.right() + 1 - frame.width()))
+    top = max(bounds.top(), min(frame.top(), bounds.bottom() + 1 - frame.height()))
+    window.move(left, top)
+
+
+def fit_window_minimum(window, *, idle, screen=None):
+    """Keep the native title bar reachable even on high-DPI laptop screens.
+
+    Use logical pixels. Restore the configured workbench floor on entry, then
+    let cp73 raise it for the visible toolbar. Never scale Qt geometry twice.
+    """
+    width, height = window._base_min_window_width, window._base_min_window_height
+    if idle:
+        width, height = min(550, width), min(360, height)
+    display = screen or window.screen()
+    if display:
+        area = display.availableGeometry()
+        if area.width() > 0 and area.height() > 0:
+            width = min(width, max(1, area.width() - 20))
+            height = min(height, max(1, area.height() - 56))
+    make_room_for_growth(window, width, height, display)
+    window.setMinimumSize(width, height)

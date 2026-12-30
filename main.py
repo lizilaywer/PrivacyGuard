@@ -47,6 +47,8 @@ from privacyguard.utils.config import DEFAULT_CONFIG  # v40.3.7: 配置回填的
 from privacyguard.ui.mixins.review_mixin import ReviewMixin
 from privacyguard.ui.mixins.pdf_history_mixin import PdfHistoryMixin
 from privacyguard.ui import workbench_layout, workbench_styles
+from privacyguard.ui.panels.home_page import HomePage
+from privacyguard.utils.toolbar_geometry import fit_window_minimum, make_room_for_growth, reserved_dock_width
 from privacyguard.ui import watermark_ocr, watermark_review, wrap_review
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
@@ -62,7 +64,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QTextBrowser, QLineEdit, QListWidget, QListWidgetItem,
                              QAbstractItemView, QTableWidget, QMenu,
                              QTableWidgetItem, QHeaderView)
-from PyQt6.QtGui import QPixmap, QColor, QCursor, QIcon, QDesktopServices, QFont, QShortcut, QKeySequence, QPainter
+from PyQt6.QtGui import QColor, QCursor, QIcon, QDesktopServices, QFont, QShortcut, QKeySequence
 from PyQt6.QtCore import (Qt, QRectF, QPoint, QMutex, QMutexLocker,
                           QTimer, QUrl, pyqtSignal, QThread, QEvent)
 from privacyguard.utils.pdf_owner import start_pdf_worker, retire_pdf_worker
@@ -538,7 +540,6 @@ from privacyguard.ui.dialogs import (
     WordReplaceRulesDialog,
     ImageListDialog,
     FeedbackDialog,
-    DonateDialog,
     ManualRegionRedactDialog,
     EncryptSettingsDialog,
     PasswordOpenDialog,
@@ -686,7 +687,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 窗口尺寸设置：最小尺寸 + 默认尺寸
         # cp73: 记录基础最小宽度作为地板，运行时按工具栏内容动态抬高
         self._base_min_window_width = min_width
-        self.setMinimumSize(min_width, min_height)
+        self._base_min_window_height = min_height
         self.resize(default_width, default_height)
 
         # cp61: 固定默认尺寸（屏幕收敛+居中），不再持久化/恢复窗口几何
@@ -880,6 +881,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         并居中显示；启动后用户仍可自由拉伸窗口。
         """
         screen = QApplication.primaryScreen()
+        fit_window_minimum(self, idle=True, screen=screen)
         if screen is None:
             return
         avail = screen.availableGeometry()
@@ -978,6 +980,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
     def _on_window_screen_changed(self, _screen):
         """窗口切换到不同屏幕时，重新计算工具栏密度。"""
+        fit_window_minimum(self, idle=self.current_ui_mode == "idle", screen=_screen)
         QTimer.singleShot(0, self._refresh_toolbar_responsiveness)
         self._queue_density_refresh()
 
@@ -1873,7 +1876,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         # cp77: scroll 样式必须带 QScrollArea 选择器——无选择器样式会传播到所有
-        # 后代裸 QWidget（如主页 idle_start_footer），把它们错涂成 scroll_area 色，
+        # 后代裸 QWidget，把它们错涂成 scroll_area 色，
         # 在 #F9FBFE 卡片内形成突兀的 #F6F8FB 方块；卡外底色由 mainContainer 规则承接
         self.scroll_style = (
             "QScrollArea {{ background-color: {0}; "
@@ -1952,395 +1955,21 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         for canvas in [self.canvas_left, self.canvas_right]:
             canvas.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
 
-        self.idle_workspace_container = QWidget()
-        idle_outer_layout = QVBoxLayout(self.idle_workspace_container)
-        idle_outer_layout.setContentsMargins(30, 20, 30, 30)
-        idle_outer_layout.setSpacing(0)
-        self.idle_outer_layout = idle_outer_layout
-
-        idle_card = QFrame()
-        idle_card.setObjectName("workspaceCard")
-        idle_card.setMaximumWidth(16777215)  # 跟随窗口填满，均衡边距由 idle_outer_layout 提供
-        idle_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.idle_card = idle_card
-        idle_card_layout = QVBoxLayout(idle_card)
-        idle_card_layout.setContentsMargins(28, 26, 28, 26)
-        idle_card_layout.setSpacing(16)
-        self.idle_card_layout = idle_card_layout
-
-        idle_hero_panel = QFrame()
-        idle_hero_panel.setObjectName("idleHeroPanel")
-        idle_hero_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        idle_hero_layout = QVBoxLayout(idle_hero_panel)
-        idle_hero_layout.setContentsMargins(0, 0, 0, 0)
-        idle_hero_layout.setSpacing(12)
-        self.idle_hero_panel = idle_hero_panel
-        self.idle_hero_layout = idle_hero_layout
-
-        idle_title_row_layout = QHBoxLayout()
-        idle_title_row_layout.setContentsMargins(0, 0, 0, 0)
-        idle_title_row_layout.setSpacing(18)
-        self.idle_title_row_layout = idle_title_row_layout
-
-        idle_headline_layout = QVBoxLayout()
-        idle_headline_layout.setContentsMargins(0, 0, 0, 0)
-        idle_headline_layout.setSpacing(6)
-        self.idle_headline_layout = idle_headline_layout
-
-        idle_title = QLabel("选择开始方式")
-        idle_title.setObjectName("workspaceTitle")
-        idle_subtitle = QLabel("打开或拖拽文件，系统会自动进入对应模式。所有处理本地完成，文档不出本机。")
-        idle_subtitle.setObjectName("workspaceSubtitle")
-        idle_subtitle.setWordWrap(True)
-        idle_headline_layout.addWidget(idle_title)
-        idle_headline_layout.addWidget(idle_subtitle)
-
-        # 徽章行（标题下方，纯文字避免 emoji 跨平台差异）
-        idle_badge_row_layout = QHBoxLayout()
-        idle_badge_row_layout.setContentsMargins(0, 4, 0, 0)
-        idle_badge_row_layout.setSpacing(8)
-        self.idle_badge_row_layout = idle_badge_row_layout
-        self.lbl_idle_offline_badge = QLabel("本地离线")
-        self.lbl_idle_offline_badge.setObjectName("idleHeroBadge")
-        self.lbl_idle_auto_badge = QLabel("自动分流")
-        self.lbl_idle_auto_badge.setObjectName("idleHeroBadge")
-        self.lbl_idle_safe_badge = QLabel("智能 + 手动")
-        self.lbl_idle_safe_badge.setObjectName("idleHeroBadge")
-        idle_badge_row_layout.addWidget(self.lbl_idle_offline_badge)
-        idle_badge_row_layout.addWidget(self.lbl_idle_auto_badge)
-        idle_badge_row_layout.addWidget(self.lbl_idle_safe_badge)
-        idle_badge_row_layout.addStretch()
-        idle_headline_layout.addLayout(idle_badge_row_layout)
-
-        # 右侧弹性留白（盾牌图标圈已按用户反馈移除）；tools_layout 保留供密度切换引用
-        idle_title_tools_layout = QVBoxLayout()
-        idle_title_tools_layout.setContentsMargins(0, 0, 0, 0)
-        idle_title_tools_layout.setSpacing(8)
-        self.idle_title_tools_layout = idle_title_tools_layout
-        idle_title_tools_layout.addStretch(1)
-
-        idle_title_row_layout.addLayout(idle_headline_layout, stretch=1)
-        idle_title_row_layout.addLayout(idle_title_tools_layout)
-        idle_hero_layout.addLayout(idle_title_row_layout)
-
-        idle_action_panel = QFrame()
-        idle_action_panel.setObjectName("idleActionPanel")
-        idle_action_panel_layout = QVBoxLayout(idle_action_panel)
-        idle_action_panel_layout.setContentsMargins(0, 0, 0, 0)
-        idle_action_panel_layout.setSpacing(8)
-        self.idle_action_panel = idle_action_panel
-        self.idle_action_panel_layout = idle_action_panel_layout
-
-        idle_action_buttons_layout = QGridLayout()
-        idle_action_buttons_layout.setContentsMargins(0, 0, 0, 0)
-        idle_action_buttons_layout.setHorizontalSpacing(16)
-        idle_action_buttons_layout.setVerticalSpacing(12)
-        idle_action_buttons_layout.setColumnStretch(0, 1)
-        idle_action_buttons_layout.setColumnStretch(1, 1)
-        self.idle_action_buttons_layout = idle_action_buttons_layout
-
-        self.idle_start_card = QFrame()
-        self.idle_start_card.setObjectName("idleStartCard")
-        idle_start_layout = QHBoxLayout(self.idle_start_card)
-        idle_start_layout.setContentsMargins(22, 20, 22, 20)
-        idle_start_layout.setSpacing(18)
-        self.idle_start_layout = idle_start_layout
-
-        # 左：导入图标圈（醒目视觉焦点）
-        self.lbl_idle_start_icon = QLabel("↑")
-        self.lbl_idle_start_icon.setObjectName("idleStartIcon")
-        self.lbl_idle_start_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        # 中：标题 + 说明
-        idle_start_text_box = QVBoxLayout()
-        idle_start_text_box.setContentsMargins(0, 0, 0, 0)
-        idle_start_text_box.setSpacing(5)
-        self.idle_start_text_box = idle_start_text_box
-        self.lbl_idle_start_title = QLabel("把文件拖到这里，或点击选择")
-        self.lbl_idle_start_title.setObjectName("idleStartTitle")
-        self.lbl_idle_start_text = QLabel("系统会按文件类型自动进入对应模式。")
-        self.lbl_idle_start_text.setObjectName("idleStartText")
-        self.lbl_idle_start_text.setWordWrap(True)
-        self.lbl_idle_drop_hint = QLabel("支持 PDF · Word（.docx/.doc）· 图片（jpg/png/…）　|　多选拖入可触发批量")
-        self.lbl_idle_drop_hint.setObjectName("idleDropHint")
-        self.lbl_idle_drop_hint.setWordWrap(True)
-        idle_start_text_box.addWidget(self.lbl_idle_start_title)
-        idle_start_text_box.addWidget(self.lbl_idle_start_text)
-        idle_start_text_box.addWidget(self.lbl_idle_drop_hint)
-        idle_start_text_box.addStretch(1)
-
-        # 右：主按钮（放大）
-        self.btn_idle_open = self.create_btn("选择文件", self.open_pdf)
-        self.btn_idle_open.setObjectName("idlePrimaryActionButton")
-        self.btn_idle_open.setProperty("btn_style", "idle_primary")
-        self.btn_idle_open.setStyleSheet(self._get_button_style("idle_primary"))
-        self.btn_idle_open.setMinimumHeight(46)
-        self.btn_idle_open.setMinimumWidth(170)
-
-        # 保留 footer 控件引用（外部兼容），新布局不再使用它
-        self.idle_start_footer = QWidget()
-        self.idle_start_footer_layout = QVBoxLayout(self.idle_start_footer)
-
-        idle_start_layout.addWidget(self.lbl_idle_start_icon)
-        idle_start_layout.addLayout(idle_start_text_box, stretch=1)
-        idle_start_layout.addWidget(self.btn_idle_open, alignment=Qt.AlignmentFlag.AlignVCenter)
-
-        self.idle_support_card = QFrame()
-        self.idle_support_card.setObjectName("idleSupportCard")
-        idle_support_layout = QHBoxLayout(self.idle_support_card)
-        idle_support_layout.setContentsMargins(18, 16, 18, 16)
-        idle_support_layout.setSpacing(14)
-        self.lbl_idle_support_title = QLabel("开发者与支持")
-        self.lbl_idle_support_title.setObjectName("idleSupportTitle")
-        self.lbl_idle_support_text = QLabel("汪立 · 安徽始信律师事务所执业律师")
-        self.lbl_idle_support_text.setObjectName("idleSupportText")
-        self.lbl_idle_support_text.setWordWrap(True)
-        self.lbl_idle_support_meta = QLabel("全栈律师｜前教师｜退伍军人")
-        self.lbl_idle_support_meta.setObjectName("idleSupportMeta")
-        self.lbl_idle_support_email = QLabel("<a href='mailto:491445490@qq.com'>491445490@qq.com</a>")
-        self.lbl_idle_support_email.setObjectName("idleSupportEmail")
-        self.lbl_idle_support_email.setTextFormat(Qt.TextFormat.RichText)
-        self.lbl_idle_support_email.setOpenExternalLinks(True)
-        self.lbl_idle_support_note = QLabel("遇到问题、想看手册或支持更新，都可以直接从这里进入。")
-        self.lbl_idle_support_note.setObjectName("idleSupportNote")
-        self.lbl_idle_support_note.setWordWrap(True)
-        # 许可署名：NOTICE 第 1 条要求保留的署名，改版首页时不要删
-        self.lbl_idle_license_link = QLabel(f"<a href='{NOTICE_URL}'>开源许可 GPL-3.0</a>")
-        self.lbl_idle_license_link.setObjectName("idleSupportLicenseLink")
-        self.lbl_idle_license_link.setTextFormat(Qt.TextFormat.RichText)
-        self.lbl_idle_license_link.setOpenExternalLinks(True)
-        self.lbl_idle_license = QLabel(f"© {COPYRIGHT_YEAR} {COPYRIGHT_HOLDER}")
-        self.lbl_idle_license.setObjectName("idleSupportLicense")
-        self.idle_license_layout = QHBoxLayout()
-        self.idle_license_layout.setContentsMargins(0, 0, 0, 0)
-        self.idle_license_layout.setSpacing(6)
-        self.idle_license_layout.addWidget(self.lbl_idle_license_link)
-        self.idle_license_layout.addWidget(self.lbl_idle_license)
-        self.idle_license_layout.addStretch(1)
-        idle_support_actions_layout = QGridLayout()
-        idle_support_actions_layout.setContentsMargins(0, 0, 0, 0)
-        idle_support_actions_layout.setHorizontalSpacing(8)
-        idle_support_actions_layout.setVerticalSpacing(10)
-        # 不设列 stretch：按钮按内容宽度排布，整体向左靠拢
-        self.idle_support_actions_layout = idle_support_actions_layout
-        self.btn_idle_feedback = self.create_btn("反馈建议", self._open_feedback, style="primary")
-        self.btn_idle_feedback.setObjectName("idleFeedbackActionButton")
-        self.btn_idle_feedback.setProperty("btn_style", "primary")
-        self.btn_idle_feedback.setStyleSheet(self._get_button_style("primary"))
-        self.btn_idle_manual = self.create_btn("使用手册", self._open_manual, style="secondary")
-        self.btn_idle_manual.setObjectName("idleManualActionButton")
-        self.btn_idle_manual.setProperty("btn_style", "secondary")
-        self.btn_idle_manual.setStyleSheet(self._get_button_style("secondary"))
-        self.btn_idle_donate = self.create_btn("打赏支持", self._show_donate, style="success")
-        self.btn_idle_donate.setObjectName("idleDonateActionButton")
-        self.btn_idle_donate.setProperty("btn_style", "success")
-        self.btn_idle_donate.setStyleSheet(self._get_button_style("success"))
-        # 左：文字信息 + 动作按钮（向左靠拢）
-        idle_support_left_layout = QVBoxLayout()
-        idle_support_left_layout.setContentsMargins(0, 0, 0, 0)
-        idle_support_left_layout.setSpacing(8)
-        idle_support_left_layout.addWidget(self.lbl_idle_support_title)
-        idle_support_left_layout.addWidget(self.lbl_idle_support_text)
-        idle_support_left_layout.addWidget(self.lbl_idle_support_meta)
-        idle_support_left_layout.addWidget(self.lbl_idle_support_email)
-        idle_support_left_layout.addWidget(self.lbl_idle_support_note)
-        idle_support_left_layout.addLayout(self.idle_license_layout)
-        idle_support_left_layout.addStretch(1)
-        idle_support_left_layout.addLayout(idle_support_actions_layout)
-
-        # 右：微信二维码 + 关注提示（垂直居中）
-        idle_support_qr_box = QVBoxLayout()
-        idle_support_qr_box.setContentsMargins(0, 0, 0, 0)
-        idle_support_qr_box.setSpacing(4)
-        self.lbl_idle_support_qr = QLabel()
-        self.lbl_idle_support_qr.setObjectName("idleSupportQr")
-        self.lbl_idle_support_qr.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        _qr_pixmap = QPixmap(resource_path(os.path.join("assets", "wx_qrcode.png")))
-        if not _qr_pixmap.isNull():
-            # 白底二维码合成到卡片底色上，消除白色背景圈（白色×底色=底色，码点不变）
-            _qr_canvas = QPixmap(_qr_pixmap.size())
-            _qr_canvas.fill(QColor("#F9FBFE"))
-            _qr_painter = QPainter(_qr_canvas)
-            _qr_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
-            _qr_painter.drawPixmap(0, 0, _qr_pixmap)
-            _qr_painter.end()
-            self.lbl_idle_support_qr.setPixmap(
-                _qr_canvas.scaled(
-                    128, 128,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-            )
-        else:
-            self.lbl_idle_support_qr.setText("二维码缺失")
-        self.lbl_idle_support_qr_caption = QLabel("扫一扫添加开发者微信公众号")
-        self.lbl_idle_support_qr_caption.setObjectName("idleSupportQrCaption")
-        self.lbl_idle_support_qr_caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        idle_support_qr_box.addStretch(1)
-        idle_support_qr_box.addWidget(self.lbl_idle_support_qr)
-        idle_support_qr_box.addWidget(self.lbl_idle_support_qr_caption)
-        idle_support_qr_box.addStretch(1)
-
-        idle_support_layout.addLayout(idle_support_left_layout, stretch=1)
-        idle_support_layout.addLayout(idle_support_qr_box)
-        # 主操作卡占满整行（突出第一焦点）；支持卡移至页面底部弱化
-        idle_action_buttons_layout.addWidget(self.idle_start_card, 0, 0, 1, 2)
-        idle_action_panel_layout.addLayout(idle_action_buttons_layout)
-        idle_hero_layout.addWidget(idle_action_panel)
-        idle_card_layout.addWidget(idle_hero_panel)
-
-        idle_flow_panel = QFrame()
-        idle_flow_panel.setObjectName("idleFlowPanel")
-        idle_flow_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        idle_flow_layout = QHBoxLayout(idle_flow_panel)
-        idle_flow_layout.setContentsMargins(0, 2, 0, 0)
-        idle_flow_layout.setSpacing(10)
-        self.idle_flow_panel = idle_flow_panel
-        self.idle_flow_layout = idle_flow_layout
-
-        self.lbl_idle_tip = QLabel("推荐流程")
-        self.lbl_idle_tip.setObjectName("idleFlowTitle")
-        idle_flow_layout.addWidget(self.lbl_idle_tip)
-
-        workflow_layout = QHBoxLayout()
-        workflow_layout.setSpacing(10)
-        self.workflow_layout = workflow_layout
-        self.workflow_step_labels = []
-        _FLOW_STEPS = [
-            ("1", "导入文件", "打开 / 拖拽，自动分流"),
-            ("2", "脱敏处理", "智能识别 / 手动框选 / 规则替换"),
-            ("3", "导出结果", "AES-256 加密 + 脱敏报告"),
-        ]
-        for _i, (_num, _title, _sub) in enumerate(_FLOW_STEPS):
-            _step_widget = QWidget()
-            _step_layout = QHBoxLayout(_step_widget)
-            _step_layout.setContentsMargins(0, 0, 0, 0)
-            _step_layout.setSpacing(9)
-            _num_label = QLabel(_num)
-            _num_label.setObjectName("workflowStepNum")
-            _num_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            if _i == 0:
-                _num_label.setProperty("flowActive", True)
-            _text_box = QVBoxLayout()
-            _text_box.setContentsMargins(0, 0, 0, 0)
-            _text_box.setSpacing(0)
-            _t = QLabel(_title)
-            _t.setObjectName("workflowStepTitle")
-            _s = QLabel(_sub)
-            _s.setObjectName("workflowStepSub")
-            _text_box.addWidget(_t)
-            _text_box.addWidget(_s)
-            _step_layout.addWidget(_num_label)
-            _step_layout.addLayout(_text_box)
-            self.workflow_step_labels.append(_step_widget)  # 保留 list（外部按长度引用）
-            workflow_layout.addWidget(_step_widget)
-            if _i < len(_FLOW_STEPS) - 1:
-                _arrow = QLabel("›")
-                _arrow.setObjectName("workflowArrow")
-                _arrow.setAlignment(Qt.AlignmentFlag.AlignCenter)
-                workflow_layout.addWidget(_arrow)
-        workflow_layout.addStretch()
-        idle_flow_layout.addLayout(workflow_layout, stretch=1)
-        # flow 面板延后到“四大功能”之后再加入 idle_card_layout（见下方），此处暂不 add
-
-        idle_section_panel = QFrame()
-        idle_section_panel.setObjectName("idleSectionPanel")
-        idle_section_panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        idle_section_layout = QVBoxLayout(idle_section_panel)
-        idle_section_layout.setContentsMargins(0, 0, 0, 0)
-        idle_section_layout.setSpacing(10)
-        self.idle_section_panel = idle_section_panel
-        self.idle_section_layout = idle_section_layout
-
-        idle_section_header_layout = QHBoxLayout()
-        idle_section_header_layout.setContentsMargins(0, 0, 0, 0)
-        idle_section_header_layout.setSpacing(8)
-        self.idle_section_header_layout = idle_section_header_layout
-
-        self.lbl_idle_section = QLabel("四大功能")
-        self.lbl_idle_section.setObjectName("idleSectionLabel")
-        self.lbl_idle_section_hint = QLabel("按文件类型自动进入")
-        self.lbl_idle_section_hint.setObjectName("idleSectionHint")
-        idle_section_header_layout.addWidget(self.lbl_idle_section)
-        idle_section_header_layout.addStretch()
-        idle_section_header_layout.addWidget(self.lbl_idle_section_hint)
-        idle_section_layout.addLayout(idle_section_header_layout)
-
-        route_specs = [
-            ("PDF 脱敏", "单文档", "打开 PDF，智能脱敏或手动画框。", "pdf"),
-            ("Word 替换", "单文档", "打开 Word，替换并对比预览。", "word"),
-            ("批量 Word", "批量处理", "导入多份 Word，确认规则后批量执行。", "batch"),
-            ("图片合并 PDF", "图片工具", "导入图片，排序后生成 PDF。", "image"),
-        ]
-
-        idle_routes_container = QWidget()
-        idle_routes_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
-        idle_routes_layout = QGridLayout(idle_routes_container)
-        idle_routes_layout.setContentsMargins(0, 0, 0, 0)
-        idle_routes_layout.setHorizontalSpacing(16)
-        idle_routes_layout.setVerticalSpacing(16)
-        idle_routes_layout.setColumnStretch(0, 1)
-        idle_routes_layout.setColumnStretch(1, 1)
-        self.idle_routes_container = idle_routes_container
-        self.idle_routes_layout = idle_routes_layout
-        self.idle_route_cards = []
-        for index, (title_text, meta_text, desc_text, accent_key) in enumerate(route_specs):
-            route_card = QFrame()
-            route_card.setObjectName("routeCard")
-            route_card.setProperty("routeTone", accent_key)
-            route_card.setMinimumHeight(84)
-            route_card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            self.idle_route_cards.append(route_card)
-            route_card_layout = QVBoxLayout(route_card)
-            route_card_layout.setContentsMargins(16, 14, 16, 14)
-            route_card_layout.setSpacing(8)
-            route_head_layout = QHBoxLayout()
-            route_head_layout.setContentsMargins(0, 0, 0, 0)
-            route_head_layout.setSpacing(10)
-            # 彩色图标容器（按类型着色，字母标识跨平台稳定）
-            _route_icon_text = {"pdf": "PDF", "word": "W", "batch": "批", "image": "图"}.get(accent_key, "·")
-            route_icon = QLabel(_route_icon_text)
-            route_icon.setObjectName("routeCardIcon")
-            route_icon.setProperty("routeTone", accent_key)
-            route_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            route_title = QLabel(title_text)
-            route_title.setObjectName("routeCardTitle")
-            route_title.setAlignment(Qt.AlignmentFlag.AlignLeft)
-            route_title.setContentsMargins(0, 6, 0, 0)
-            route_title.setIndent(-6)
-            route_meta = QLabel(meta_text)
-            route_meta.setObjectName("routeCardMeta")
-            route_meta.setProperty("routeTone", accent_key)
-            route_meta.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            route_desc = QLabel(desc_text)
-            route_desc.setObjectName("routeCardText")
-            route_desc.setWordWrap(True)
-            route_desc.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-            _title_box = QVBoxLayout()
-            _title_box.setContentsMargins(0, 0, 0, 0)
-            _title_box.setSpacing(0)
-            _title_box.addWidget(route_title)
-            _title_box.addStretch(1)
-            _title_box.addWidget(route_desc)
-            route_head_layout.addWidget(route_icon, alignment=Qt.AlignmentFlag.AlignVCenter)
-            route_head_layout.addLayout(_title_box, stretch=1)
-            route_head_layout.addWidget(route_meta, alignment=Qt.AlignmentFlag.AlignVCenter)
-            route_card_layout.addStretch(1)
-            route_card_layout.addLayout(route_head_layout)
-            route_card_layout.addStretch(1)
-            idle_routes_layout.addWidget(route_card, index // 2, index % 2)
-        idle_section_layout.addWidget(idle_routes_container, 0)
-        idle_card_layout.addWidget(idle_flow_panel)
-        # 四大功能置于推荐流程之后（按用户反馈调换：四大功能下移到最下方功能区）
-        idle_card_layout.addWidget(idle_section_panel)
-        idle_card_layout.addWidget(self.idle_support_card)
-
-        idle_card_row_layout = QHBoxLayout()
-        idle_card_row_layout.setContentsMargins(0, 0, 0, 0)
-        idle_card_row_layout.setSpacing(0)
-        idle_card_row_layout.addWidget(idle_card)
-        self.idle_card_row_layout = idle_card_row_layout
-        idle_outer_layout.addLayout(idle_card_row_layout, 1)
+        # 许可和署名仍由入口提供，首页只发出用户操作意图。
+        link = QLabel(f"<a href='{NOTICE_URL}' style='color:#52677e;text-decoration:none'>开源许可 GPL-3.0</a>")
+        link.setObjectName("idleSupportLicenseLink")
+        link.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        link.setOpenExternalLinks(True)
+        attribution = QLabel(f"© {COPYRIGHT_YEAR} {COPYRIGHT_HOLDER}")
+        attribution.setObjectName("idleSupportLicense")
+        home = HomePage(self.scroll.viewport(), link, attribution)
+        self.idle_workspace_container = home
+        self.btn_idle_open = home.open_button
+        home.open_button.clicked.connect(self.open_pdf)
+        home.filesChosen.connect(self._handle_dropped_files)
+        home.batchRequested.connect(self.start_batch_replace)
+        home.manualRequested.connect(self._open_manual)
+        home.feedbackRequested.connect(self._open_feedback)
 
         self.batch_workspace_container = QWidget()
         batch_outer_layout = QVBoxLayout(self.batch_workspace_container)
@@ -3265,12 +2894,13 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         宽度恢复后自动展开。另外设 min 后若当前窗口仍窄于目标，主动 resize 拉宽。
         """
         try:
+            if getattr(self, "current_ui_mode", None) == "idle":
+                return  # The hidden workbench toolbar must not widen the start page.
             layout = getattr(self, "toolbar_layout", None)
             if layout is None:
                 return
 
             # 屏幕可用宽度
-            from privacyguard.utils.toolbar_geometry import reserved_dock_width
             dock_width = reserved_dock_width(self)
             avail = 0
             try:
@@ -3311,6 +2941,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             if avail > 0:
                 target = min(target, avail - 20)
             if int(target) != self.minimumWidth():
+                make_room_for_growth(self, int(target))
                 self.setMinimumWidth(int(target))
             # cp85: setMinimumWidth 对已最大化/异常状态窗口可能不触发放大，主动拉宽兜底
             if not self.isMaximized() and self.width() < int(target):
@@ -3324,27 +2955,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             return
         for label in self.workbench_guidance_labels:
             label.hide()
-
-    def _refresh_workflow_steps(self, active_index):
-        """刷新主页 3 步流程的高亮。
-
-        v40.1.4 修复：v40.1.3 主页重设计后步骤控件为 workflowStepNum/Title/Sub，
-        旧实现按 QLabel#workflowStep 设样式匹配不到任何控件（高亮静默失效）。
-        现改为对数字圆圈设 flowActive 属性并 repolish，让 QSS 的
-        workflowStepNum[flowActive="true"] 真正生效。
-        """
-        steps = getattr(self, "workflow_step_labels", None) or []
-        for index, step_widget in enumerate(steps):
-            if step_widget is None:
-                continue
-            num_label = step_widget.findChild(QLabel, "workflowStepNum")
-            if num_label is None:
-                continue
-            is_active = index == active_index
-            if bool(num_label.property("flowActive")) != is_active:
-                num_label.setProperty("flowActive", "true" if is_active else "false")
-                num_label.style().unpolish(num_label)
-                num_label.style().polish(num_label)
 
     def _create_batch_metric_card(self, title):
         """创建批量 Word 工作台指标卡。"""
@@ -3939,7 +3549,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             return
 
         mode = self.current_ui_mode
-        active_step = 0
         focus_text = "第 1 步"
         focus_fg = Theme.LIGHT["primary"]
         focus_bg = "#E9F1FB"
@@ -3951,7 +3560,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             total_pages = len(self.doc)
             current_page = (self.current_page + 1) if self.current_page is not None else 0
             has_results = self._has_pdf_redactions()
-            active_step = 3 if has_results else 2
             focus_text = "PDF 脱敏"
             show_focus_badge = False
             self.lbl_workbench_title.setText("PDF 脱敏工作台")
@@ -3963,7 +3571,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             paragraph_count = len(self.word_doc.paragraphs)
             table_count = len(self.word_doc.tables)
             has_results = self._has_word_redactions() or self._count_enabled_word_rules() > 0
-            active_step = 3 if has_results else 2
             focus_text = "Word 替换"
             focus_fg = Theme.LIGHT["success"]
             focus_bg = "#EAF8F1"
@@ -3976,7 +3583,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             guidance_items = build_workbench_guidance("word", has_results=has_results, compare_mode=self.word_compare_mode)
         elif mode == "batch":
             if self.batch_stage == "running":
-                active_step = 2
                 focus_text = "批量执行中"
                 focus_fg = Theme.LIGHT["primary"]
                 focus_bg = "#E9F1FB"
@@ -3985,7 +3591,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     f"成功 {self.batch_success_count} · 失败 {self.batch_failed_count}"
                 )
             elif self.batch_stage in ("finished", "stopped"):
-                active_step = 4
                 focus_text = "批量结果"
                 focus_fg = Theme.LIGHT["success"] if self.batch_stage == "finished" else Theme.LIGHT["danger"]
                 focus_bg = "#EAF8F1" if self.batch_stage == "finished" else "#FDECEC"
@@ -3994,7 +3599,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                     f"成功 {self.batch_success_count} · 失败 {self.batch_failed_count}"
                 )
             else:
-                active_step = 1
                 focus_text = "规则确认"
                 focus_fg = Theme.LIGHT["warning"]
                 focus_bg = "#FFF3E6"
@@ -4007,7 +3611,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             self.lbl_workbench_subtitle.setText(summary_text)
             guidance_items = build_workbench_guidance("batch", batch_stage=self.batch_stage)
         elif mode == "image_merge":
-            active_step = 2
             focus_text = "图片合并"
             self.lbl_workbench_title.setText("图片合并为 PDF")
             self.lbl_workbench_subtitle.setText(f"当前待合并图片：{self.image_merge_total_images} 张 · 完成后自动进入 PDF 脱敏模式")
@@ -4021,7 +3624,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.lbl_workbench_focus.setVisible(show_focus_badge)
         self.lbl_workbench_subtitle.setVisible(show_workbench_subtitle)
         self._refresh_workbench_guidance(guidance_items)
-        self._refresh_workflow_steps(active_step)
         self._refresh_batch_workspace()
         self._refresh_merge_workspace()
 
@@ -4146,6 +3748,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         self._refresh_mode_badge()
         self._refresh_word_compare_toggle()
+        fit_window_minimum(self, idle=is_idle)
         self._refresh_toolbar_responsiveness()
         self._refresh_workbench_context()
         self._refresh_info_bar_visibility()
@@ -4606,11 +4209,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         """从主窗口直接打开使用手册链接。"""
         import webbrowser
         webbrowser.open("https://fcnwakmkeuz7.feishu.cn/docx/M9ojdaGUAoRVv7x3NCAcxkxenUe?from=from_copylink")
-
-    def _show_donate(self):
-        """从主窗口直接打开打赏支持对话框。"""
-        dialog = DonateDialog(self)
-        dialog.exec()
 
     def open_encrypt_dialog(self):
         """cp72: 打开加密设置弹框，设定打开/编辑密码（导出时生效）。"""

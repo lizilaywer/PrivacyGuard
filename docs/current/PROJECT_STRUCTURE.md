@@ -66,6 +66,7 @@ privacyguard/                    # 运行时模块，详细计数按复验提交
 │   └── __init__.py
 ├── ui/
 │   ├── word_open.py             # 导入、解密、旧格式转换与工作副本管理
+│   ├── panels/home_page.py / dialogs/home_qr.py  # 试用首页、公众号与赞赏码
 │   ├── workbench_layout.py / workbench_styles.py / document_export.py
 │   ├── widgets.py               # SinglePageCanvas / PdfPreviewScrollArea / 取色
 │   ├── pdf_preview.py / review_preview.py / word_bridge.py

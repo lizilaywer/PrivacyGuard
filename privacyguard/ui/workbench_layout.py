@@ -32,85 +32,6 @@ def layout_cards(layout, cards, density_mode, *, wide_columns):
         layout.addWidget(frame, *divmod(index, columns))
 
 
-def rebuild_idle_action_layout(window, density_mode):
-    """让首页主动作与支持入口在桌面端双列，窄窗口再收成单列。"""
-    if not hasattr(window, "idle_action_buttons_layout"):
-        return
-
-    layout = window.idle_action_buttons_layout
-    while layout.count():
-        layout.takeAt(0)
-
-    if density_mode == "narrow":
-        layout.setColumnStretch(0, 1)
-        layout.setColumnStretch(1, 0)
-        layout.addWidget(window.idle_start_card, 0, 0)
-        layout.addWidget(window.idle_support_card, 1, 0)
-    else:
-        layout.setColumnStretch(0, 1)
-        layout.setColumnStretch(1, 1)
-        layout.addWidget(window.idle_start_card, 0, 0)
-        layout.addWidget(window.idle_support_card, 0, 1)
-
-
-def rebuild_idle_support_actions_layout(window, density_mode):
-    """重排首页支持区动作按钮，横排左对齐，窄窗口改为 2+1。"""
-    if not hasattr(window, "idle_support_actions_layout"):
-        return
-
-    layout = window.idle_support_actions_layout
-    while layout.count():
-        layout.takeAt(0)
-
-    buttons = [
-        getattr(window, "btn_idle_feedback", None),
-        getattr(window, "btn_idle_manual", None),
-        getattr(window, "btn_idle_donate", None),
-    ]
-    buttons = [button for button in buttons if button]
-    if not buttons:
-        return
-
-    for column in range(3):
-        layout.setColumnStretch(column, 0)
-
-    if density_mode == "narrow":
-        # 窄窗口 2+1 换行，仍保持左对齐
-        layout.addWidget(buttons[0], 0, 0)
-        if len(buttons) > 1:
-            layout.addWidget(buttons[1], 0, 1)
-        if len(buttons) > 2:
-            layout.addWidget(buttons[2], 1, 0)
-    else:
-        for index, button in enumerate(buttons):
-            layout.addWidget(button, 0, index)
-
-
-def rebuild_idle_route_layout(window, density_mode):
-    """重排首页入口卡，保证桌面端严格 2x2 对齐。"""
-    if not hasattr(window, "idle_routes_layout"):
-        return
-
-    layout = window.idle_routes_layout
-    while layout.count():
-        layout.takeAt(0)
-
-    if density_mode == "narrow":
-        layout.setColumnStretch(0, 1)
-        layout.setColumnStretch(1, 0)
-        for row in range(max(1, len(getattr(window, "idle_route_cards", [])) + 1)):
-            layout.setRowStretch(row, 0)
-        for index, route_card in enumerate(getattr(window, "idle_route_cards", [])):
-            layout.addWidget(route_card, index, 0)
-    else:
-        layout.setColumnStretch(0, 1)
-        layout.setColumnStretch(1, 1)
-        layout.setRowStretch(0, 0)
-        layout.setRowStretch(1, 0)
-        for index, route_card in enumerate(getattr(window, "idle_route_cards", [])):
-            layout.addWidget(route_card, index // 2, index % 2)
-
-
 def rebuild_batch_action_layout(window, density_mode):
     """重排批量页动作区，宽窗口横排，中窗口两列，窄窗口单列。"""
     if not hasattr(window, "batch_actions_layout"):
@@ -211,7 +132,6 @@ class _Metrics:
     subtitle_font_size: int
     chip_font_size: int
     meta_font_size: int
-    workflow_font_size: int
     compare_header_height: int
     compare_header_font_size: int
     progress_height: int
@@ -241,7 +161,6 @@ def _measure(scale, density_mode, width, height, current_mode):
     subtitle_font_size = (11, 12, 12)[tier]
     chip_font_size = (11, 12, 12)[tier]
     meta_font_size = 12
-    workflow_font_size = (11, 11, 12)[tier]
     compare_header_height = (30, 32, 34)[tier]
     compare_header_font_size = 12
     progress_height = (24, 26, 30)[tier]
@@ -300,7 +219,6 @@ def _measure(scale, density_mode, width, height, current_mode):
         subtitle_font_size=subtitle_font_size,
         chip_font_size=chip_font_size,
         meta_font_size=meta_font_size,
-        workflow_font_size=workflow_font_size,
         compare_header_height=compare_header_height,
         compare_header_font_size=compare_header_font_size,
         progress_height=progress_height,
@@ -324,7 +242,6 @@ def apply_density(window, density_mode):
         return
     scale = window._get_display_scale_factor()
     m = _measure(scale, density_mode, window.width(), window.height(), getattr(window, "current_ui_mode", "idle"))
-    window._workflow_step_font_size = m.workflow_font_size
     window._status_badge_font_size = m.chip_font_size
     window._toolbar_meta_font_size = m.meta_font_size
     window._button_density_metrics = {
@@ -347,7 +264,6 @@ def apply_density(window, density_mode):
     _typography(window, m)
     window._refresh_batch_result_filter_buttons()
     window._refresh_button_density_styles()
-    rebuild_idle_support_actions_layout(window, density_mode)
 
 
 def _toolbar(window, m):
@@ -421,12 +337,6 @@ def _workspace(window, m):
         batch_card_padding_h = max(16, batch_card_padding_h - 2)
         batch_detail_padding_h = max(12, batch_detail_padding_h - 1)
         batch_section_gap = max(9, batch_section_gap - 1)
-    if m.is_workspace_mode and m.is_very_wide_workspace_window:
-        m.workbench_h_margin = max(14, m.workbench_h_margin - 2)
-    if m.is_workspace_mode and m.is_ultra_wide_workspace_window:
-        m.workbench_h_margin = max(12, m.workbench_h_margin - 2)
-    if m.is_workspace_mode and m.is_cinema_wide_workspace_window:
-        m.workbench_h_margin = max(10, m.workbench_h_margin - 2)
     if getattr(window, "current_ui_mode", "idle") in {"pdf", "word"}:
         workspace_stage_top_margin = max(4, workspace_stage_top_margin - 2)
         preview_shell_padding = max(4, preview_shell_padding - 1)
@@ -613,59 +523,12 @@ def _workspace(window, m):
         window.merge_card_row_layout.setStretch(0, side_stretch)
         window.merge_card_row_layout.setStretch(1, center_stretch)
         window.merge_card_row_layout.setStretch(2, side_stretch)
-    if hasattr(window, "idle_outer_layout"):
-        idle_side_margin = max(14, m.side_margin + (6 if m.is_very_wide_workspace_window else 8))
-        if m.is_ultra_wide_workspace_window:
-            idle_side_margin = max(12, idle_side_margin - 2)
-        window.idle_outer_layout.setContentsMargins(idle_side_margin, 14, idle_side_margin, 26)
-    if hasattr(window, "idle_card_layout"):
-        idle_card_margin = 28 if density_mode == "wide" else (24 if density_mode == "compact" else 20)
-        window.idle_card_layout.setContentsMargins(idle_card_margin, idle_card_margin - 4, idle_card_margin, idle_card_margin - 6)
-        window.idle_card_layout.setSpacing(14 if density_mode == "wide" else 11)
-    if hasattr(window, "idle_card"):
-        window.idle_card.setMaximumWidth(16777215)  # 跟随窗口填满，均衡边距由 idle_outer_layout 控制
-    if hasattr(window, "idle_hero_panel"):
-        window.idle_hero_panel.setMaximumWidth(16777215)
-    if hasattr(window, "idle_hero_layout"):
-        window.idle_hero_layout.setSpacing(12 if density_mode == "wide" else 10)
-    if hasattr(window, "idle_flow_panel"):
-        window.idle_flow_panel.setMaximumWidth(16777215)
-    if hasattr(window, "idle_section_panel"):
-        window.idle_section_panel.setMaximumWidth(16777215)
-    if hasattr(window, "idle_section_layout"):
-        window.idle_section_layout.setSpacing(10 if density_mode == "wide" else 8)
-    if hasattr(window, "idle_action_panel_layout"):
-        window.idle_action_panel_layout.setContentsMargins(0, 2, 0, 2)
-        window.idle_action_panel_layout.setSpacing(10 if density_mode == "wide" else 8)
-    if hasattr(window, "idle_title_row_layout"):
-        window.idle_title_row_layout.setSpacing(18 if density_mode == "wide" else 12)
-    if hasattr(window, "idle_title_tools_layout"):
-        window.idle_title_tools_layout.setSpacing(8 if density_mode == "wide" else 6)
-    if hasattr(window, "idle_badge_row_layout"):
-        window.idle_badge_row_layout.setSpacing(8 if density_mode == "wide" else 6)
-    if hasattr(window, "idle_utility_row_layout"):
-        window.idle_utility_row_layout.setSpacing(8 if density_mode == "wide" else 6)
-    if hasattr(window, "idle_action_buttons_layout"):
-        window.idle_action_buttons_layout.setHorizontalSpacing(16 if density_mode == "wide" else 12)
-        window.idle_action_buttons_layout.setVerticalSpacing(10 if density_mode == "narrow" else 0)
-    if hasattr(window, "idle_flow_layout"):
-        window.idle_flow_layout.setContentsMargins(0, 2, 0, 0)
-        window.idle_flow_layout.setSpacing(12 if density_mode == "wide" else 9)
-    if hasattr(window, "idle_routes_layout"):
-        window.idle_routes_layout.setHorizontalSpacing(16 if density_mode == "wide" else 12)
-        window.idle_routes_layout.setVerticalSpacing(12 if density_mode == "wide" else 10)
-    rebuild_idle_action_layout(window, density_mode)
-    rebuild_idle_route_layout(window, density_mode)
     layout_cards(getattr(window, "batch_stage_layout", None), (card[0] for card in getattr(window, "batch_stage_cards", ())), density_mode, wide_columns=3)
     layout_cards(getattr(window, "batch_metrics_layout", None), getattr(window, "batch_metric_cards", ()), density_mode, wide_columns=4)
     rebuild_batch_action_layout(window, density_mode)
     rebuild_batch_detail_layout(window, density_mode)
     layout_cards(getattr(window, "merge_stage_layout", None), (card[0] for card in getattr(window, "merge_stage_cards", ())), density_mode, wide_columns=3)
     layout_cards(getattr(window, "merge_metrics_layout", None), getattr(window, "merge_metric_cards", ()), density_mode, wide_columns=3)
-    for route_card in getattr(window, "idle_route_cards", []):
-        route_card_height = 126 if density_mode == "wide" else (114 if density_mode == "compact" else 102)
-        route_card.setMinimumHeight(route_card_height)
-        route_card.setMaximumHeight(route_card_height + 18)
     if hasattr(window, "canvas_layout"):
         window.canvas_layout.setContentsMargins(
             preview_content_padding,
@@ -823,10 +686,6 @@ def _controls(window, m):
         getattr(window, "btn_open", None),
         getattr(window, "btn_remove_watermark", None),  # v40.1.4（用户反馈）：去水印与其他同高
         getattr(window, "btn_scan", None),
-        getattr(window, "btn_idle_open", None),
-        getattr(window, "btn_idle_feedback", None),
-        getattr(window, "btn_idle_manual", None),
-        getattr(window, "btn_idle_donate", None),
         getattr(window, "btn_compare_toggle", None),
         getattr(window, "rb_black", None),
         getattr(window, "rb_white", None),
@@ -856,39 +715,6 @@ def _controls(window, m):
         if group:
             group.setMinimumHeight(group_height)
             group.setMaximumHeight(group_height)
-
-    idle_action_width = 220 if density_mode == "wide" else (190 if density_mode == "compact" else 160)
-    if hasattr(window, "btn_idle_open"):
-        idle_primary_height = control_height + 4
-        window.btn_idle_open.setMinimumWidth(idle_action_width)
-        window.btn_idle_open.setMaximumWidth(16777215 if density_mode != "narrow" else idle_action_width)
-        window.btn_idle_open.setMinimumHeight(idle_primary_height)
-        window.btn_idle_open.setMaximumHeight(idle_primary_height)
-    if hasattr(window, "idle_start_card"):
-        start_min_height = idle_primary_height + (78 if density_mode == "wide" else (72 if density_mode == "compact" else 84))
-        window.idle_start_card.setMinimumHeight(start_min_height)
-        window.idle_start_card.setMaximumHeight(16777215)
-    if hasattr(window, "idle_start_footer_layout"):
-        window.idle_start_footer_layout.setSpacing(8 if density_mode == "wide" else 6)
-    if hasattr(window, "btn_idle_feedback"):
-        idle_secondary_height = control_height + 4
-        idle_support_action_width = 120 if density_mode == "wide" else (108 if density_mode == "compact" else 100)
-        window.btn_idle_feedback.setMinimumWidth(idle_support_action_width)
-        window.btn_idle_feedback.setMaximumWidth(16777215 if density_mode != "narrow" else idle_action_width)
-        window.btn_idle_feedback.setMinimumHeight(idle_secondary_height)
-        window.btn_idle_feedback.setMaximumHeight(idle_secondary_height)
-    for button in [getattr(window, "btn_idle_manual", None), getattr(window, "btn_idle_donate", None)]:
-        if button:
-            idle_secondary_height = control_height + 4
-            idle_support_action_width = 120 if density_mode == "wide" else (108 if density_mode == "compact" else 100)
-            button.setMinimumWidth(idle_support_action_width)
-            button.setMaximumWidth(16777215 if density_mode != "narrow" else idle_action_width)
-            button.setMinimumHeight(idle_secondary_height)
-            button.setMaximumHeight(idle_secondary_height)
-    if hasattr(window, "idle_support_card"):
-        support_min_height = idle_primary_height + (92 if density_mode == "wide" else (88 if density_mode == "compact" else 108))
-        window.idle_support_card.setMinimumHeight(support_min_height)
-        window.idle_support_card.setMaximumHeight(16777215)
 
     for label in [getattr(window, "lbl_zoom", None), getattr(window, "lbl_page", None)]:
         if label:
@@ -958,75 +784,11 @@ def _typography(window, m):
         getattr(window, "lbl_batch_meta", None),
         getattr(window, "lbl_batch_current_file", None),
         getattr(window, "lbl_merge_meta", None),
-        getattr(window, "lbl_idle_tip", None),
-        getattr(window, "lbl_idle_drop_hint", None),
     ]:
         if label:
             label.setStyleSheet(
-                f"color: {theme['text_secondary'] if label in (getattr(window, 'lbl_idle_tip', None), getattr(window, 'lbl_idle_drop_hint', None)) else theme['text']}; font-size: {m.subtitle_font_size}px; line-height: 1.7; background-color: transparent;"
+                f"color: {theme['text']}; font-size: {m.subtitle_font_size}px; line-height: 1.7; background-color: transparent;"
             )
-    if hasattr(window, "lbl_idle_section"):
-        window.lbl_idle_section.setStyleSheet(
-            f"color: {theme['text']}; font-size: {max(12, m.title_font_size - 1)}px; font-weight: 700; background-color: transparent;"
-        )
-    if hasattr(window, "lbl_idle_section_hint"):
-        window.lbl_idle_section_hint.setStyleSheet(
-            f"color: {theme['text_secondary']}; font-size: {max(10, m.subtitle_font_size - 1)}px; font-weight: 600; background-color: transparent;"
-        )
-    for label in [getattr(window, "lbl_idle_offline_badge", None), getattr(window, "lbl_idle_auto_badge", None)]:
-        if label:
-            label.setStyleSheet(
-                f"color: {theme['primary']}; background-color: #E9F1FB; border: 1px solid {theme['border']}; border-radius: 9px; padding: 4px 9px; font-size: {max(10, m.subtitle_font_size - 1)}px; font-weight: 700;"
-            )
-    if hasattr(window, "lbl_idle_section_hint"):
-        window.lbl_idle_section_hint.setVisible(density_mode != "narrow")
-    if hasattr(window, "lbl_idle_auto_badge"):
-        window.lbl_idle_auto_badge.setVisible(density_mode == "wide")
-    if hasattr(window, "lbl_idle_drop_hint"):
-        window.lbl_idle_drop_hint.setText(
-            "支持直接拖拽到窗口，系统会自动分流" if density_mode == "wide"
-            else ("支持直接拖拽到窗口" if density_mode == "compact" else "支持拖拽到窗口")
-        )
-    if hasattr(window, "lbl_idle_start_title"):
-        window.lbl_idle_start_title.setStyleSheet(
-            f"color: {theme['text']}; font-size: {max(12, m.title_font_size - 1)}px; font-weight: 700; background-color: transparent;"
-        )
-    if hasattr(window, "lbl_idle_start_text"):
-        window.lbl_idle_start_text.setStyleSheet(
-            f"color: {theme['text_secondary']}; font-size: {max(10, m.subtitle_font_size - 1)}px; line-height: 1.6; background-color: transparent;"
-        )
-    if hasattr(window, "lbl_idle_support_text"):
-        window.lbl_idle_support_text.setStyleSheet(
-            f"color: {theme['text']}; font-size: {max(11, m.subtitle_font_size)}px; font-weight: 600; line-height: 1.5; background-color: transparent;"
-        )
-    if hasattr(window, "lbl_idle_support_meta"):
-        window.lbl_idle_support_meta.setStyleSheet(
-            f"color: {theme['text_secondary']}; font-size: {max(10, m.subtitle_font_size - 1)}px; font-weight: 600; line-height: 1.5; background-color: transparent;"
-        )
-    if hasattr(window, "lbl_idle_support_email"):
-        window.lbl_idle_support_email.setStyleSheet(
-            f"color: {theme['primary']}; font-size: {max(10, m.subtitle_font_size - 1)}px; font-weight: 600; background-color: transparent;"
-        )
-    if hasattr(window, "lbl_idle_support_note"):
-        window.lbl_idle_support_note.setStyleSheet(
-            f"color: {theme['text_secondary']}; font-size: {max(10, m.subtitle_font_size - 1)}px; line-height: 1.6; background-color: transparent;"
-        )
-    if hasattr(window, "btn_idle_settings"):
-        window.btn_idle_settings.setMinimumHeight(control_height)
-        window.btn_idle_settings.setMaximumHeight(control_height)
-        window.btn_idle_settings.setMinimumWidth(112 if density_mode == "wide" else 96)
-    if hasattr(window, "btn_idle_feedback"):
-        window.btn_idle_feedback.setMinimumHeight(control_height)
-        window.btn_idle_feedback.setMaximumHeight(control_height)
-        window.btn_idle_feedback.setMinimumWidth(112 if density_mode == "wide" else 96)
-    if hasattr(window, "btn_idle_manual"):
-        window.btn_idle_manual.setMinimumHeight(control_height)
-        window.btn_idle_manual.setMaximumHeight(control_height)
-        window.btn_idle_manual.setMinimumWidth(112 if density_mode == "wide" else 96)
-    if hasattr(window, "btn_idle_donate"):
-        window.btn_idle_donate.setMinimumHeight(control_height)
-        window.btn_idle_donate.setMaximumHeight(control_height)
-        window.btn_idle_donate.setMinimumWidth(112 if density_mode == "wide" else 96)
     if hasattr(window, "btn_workbench_feedback"):
         window.btn_workbench_feedback.setMinimumHeight(control_height)
         window.btn_workbench_feedback.setMaximumHeight(control_height)

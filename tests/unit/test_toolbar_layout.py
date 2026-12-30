@@ -158,6 +158,27 @@ class TestToolbarStructure(unittest.TestCase):
                     self.assertIs(layout.itemAtPosition(*divmod(i, cols)).widget(), card)
                     self.assertEqual(layout.columnStretch(i), int(i < cols))
 
+    def test_wide_workspace_resize_preserves_toolbar_and_adjusts_stage(self):
+        from privacyguard.ui import workbench_layout
+
+        # The context bar consumes the measured DPI margin before the workspace
+        # is arranged. Wide screens adjust the document area independently.
+        for mode, outer in (("pdf", "pdf_workspace_outer_layout"), ("word", "word_compare_outer_layout"),
+                            ("batch", "batch_outer_layout"), ("image_merge", "merge_outer_layout")):
+            stage = QHBoxLayout()
+            window = SimpleNamespace(current_ui_mode=mode, toolbar=QWidget(), toolbar_layout=QHBoxLayout(),
+                                     workbench_layout=QHBoxLayout(), **{outer: stage})
+            for dpi, bar in ((1, 18), (1.25, 17), (1.5, 16), (2, 16)):
+                for width, margin in ((1759, 8), (1760, 6), (2140, 4), (2460, 3), (1759, 8)):
+                    with self.subTest(mode=mode, width=width, dpi=dpi):
+                        metrics = workbench_layout._measure(dpi, "wide", width, 1080, mode)
+                        workbench_layout._toolbar(window, metrics)
+                        workbench_layout._workspace(window, metrics)
+                        self.assertEqual(metrics.workbench_h_margin, bar)
+                        for layout, side in ((window.workbench_layout, bar), (stage, margin)):
+                            margins = layout.contentsMargins()
+                            self.assertEqual((margins.left(), margins.right()), (side, side))
+
 
 if __name__ == "__main__":
     unittest.main()
