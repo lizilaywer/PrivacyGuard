@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 
 import fitz
 
-from privacyguard.utils.literal_keywords import KEYWORD_RULE, keyword_components
+from privacyguard.utils.literal_keywords import KEYWORD_RULE, keyword_components, keyword_choice
 
 if TYPE_CHECKING:
     from .skew_rows import SkewBand
@@ -64,13 +64,15 @@ class Candidate:
         from privacyguard.utils.pdf_hits import grouped_parts, token
         literal = self.rule == KEYWORD_RULE
         boxes = [QRectF(r.x0, r.y0, r.width, r.height) for r in self.parts]
+        terms = self.terms or (self.term,)
+        replacement, conflict = keyword_choice(terms, labels) if literal else ("", False)
         return grouped_parts(
-            boxes, (labels.get(self.term) or "") if literal else "",
-            rule=label if literal else self.rule, rule_id=token(self.terms or (self.term,)),
+            boxes, replacement,
+            rule=label if literal else self.rule, rule_id=token(terms),
             origin=self.source, action="targeted" if label == "全文查找" else "scan",
             status="suggested", review_hint=self.hint,
             **({"reading_turn": self.reading_turn} if self.reading_turn else {}),
-            conflict=literal and len({labels.get(t) or "" for t in self.terms}) > 1)
+            conflict=conflict)
 
 
 def text_rows(raw):

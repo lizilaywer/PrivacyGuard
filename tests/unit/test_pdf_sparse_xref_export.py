@@ -52,8 +52,8 @@ class PdfSparseXrefExportTests(unittest.TestCase):
 
     def test_bad_temp_pdf_never_replaces_existing_output(self):
         class IncompleteWriter:
-            def save(self, path, **_options):
-                Path(path).write_bytes(synthetic_sparse_pdf(reference_missing=True))
+            def save(self, stream, **_options):
+                stream.write(synthetic_sparse_pdf(reference_missing=True))
 
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "output.pdf"

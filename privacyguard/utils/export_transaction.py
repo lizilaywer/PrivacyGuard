@@ -11,8 +11,10 @@ There is deliberately no delete-first or non-atomic copy fallback.
 """
 
 import os
+import stat
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -28,6 +30,37 @@ def _file_identity(path):
         return None
 
 
+class _PdfStream:
+    """只提供流接口。PyMuPDF 遇到 .name 会重新按路径创建文件。"""
+
+    def __init__(self, handle):
+        self.seek = handle.seek
+        self.tell = handle.tell
+        self.truncate = handle.truncate
+        self.write = handle.write
+
+
+@contextmanager
+def _reserved_file(path, reservation):
+    """PDF 和 Word 共用已核对的文件句柄。图片合并也可独占新建。"""
+    mode = "x+b" if reservation is None else "r+b"
+    with open(path, mode) as handle:
+        info = os.fstat(handle.fileno())
+        key = info.st_dev, info.st_ino
+        if (not stat.S_ISREG(info.st_mode) or info.st_size or info.st_nlink > 1
+                or (reservation is not None and key != reservation)
+                or (_file_identity(path) or ())[:2] != key):
+            raise ExportValidationError("临时文件已改变，请重新导出。")
+        yield handle
+    if (_file_identity(path) or ())[:2] != key:
+        raise ExportValidationError("临时文件已改变，请重新导出。")
+
+
+def write_pdf_file(document, path, reservation, **options):
+    with _reserved_file(path, reservation) as handle:
+        document.save(_PdfStream(handle), **options)
+
+
 class AtomicExport:
     """An output transaction; commit is explicit and must follow validation."""
 
@@ -37,6 +70,7 @@ class AtomicExport:
         self.path = None
         self._original_identity = None
         self._parent_identity = None
+        self.reservation = None
 
     def _check_source(self):
         if not self.source_path:
@@ -62,12 +96,18 @@ class AtomicExport:
         self._original_identity = _file_identity(self.destination)
         fd, name = tempfile.mkstemp(prefix=".pg-export-", suffix=self.destination.suffix,
                                     dir=self.destination.parent)
-        os.close(fd)
+        try:
+            info = os.fstat(fd)
+            self.reservation = info.st_dev, info.st_ino
+        finally:
+            os.close(fd)
         self.path = Path(name)
         return self
 
     def _verify_target(self):
         self._check_source()
+        if (_file_identity(self.path) or ())[:2] != self.reservation:
+            raise ExportValidationError("临时文件已改变，请重新导出。")
         info = self.destination.parent.stat()
         if (info.st_dev, info.st_ino) != self._parent_identity:
             raise ExportValidationError("导出文件夹已改变，请重新选择保存位置。")
@@ -101,7 +141,8 @@ class AtomicExport:
     def __exit__(self, *_args):
         if self.path is not None:
             try:
-                self.path.unlink(missing_ok=True)
+                if (_file_identity(self.path) or ())[:2] == self.reservation:
+                    self.path.unlink(missing_ok=True)
             except OSError:
                 pass  # retain restrictive mode on an occupied temporary file
 
@@ -135,7 +176,7 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
             progress("正在写入临时文件…")
         if redaction is not None:
             save_kwargs = dict(save_kwargs, clean=True, garbage=max(2, save_kwargs.get("garbage", 0)))
-        document.save(str(output.path), **save_kwargs)
+        write_pdf_file(document, output.path, output.reservation, **save_kwargs)
         verified_identity = _file_identity(output.path)
         warning_pages = [] if confirm_text_warnings is not None else None
         checked = verify_pdf_export(output.path, document, page_data, save_kwargs,
@@ -175,7 +216,8 @@ def save_verified_docx(document, destination, source_path=None, *, source_revisi
     with AtomicExport(destination, source_path) as output:
         if new_file and output.destination.exists():
             raise ExportValidationError("输出文件已存在，未覆盖。请重新执行。")
-        document.save(str(output.path))
+        with _reserved_file(output.path, output.reservation) as handle:
+            document.save(handle)
         verified_identity = _file_identity(output.path)
         checked = verify_docx_export(output.path, document)
         if _file_identity(output.path) != verified_identity:

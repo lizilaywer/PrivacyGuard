@@ -168,28 +168,44 @@ def resolve_word_ocr_replacements(ocr_matches, custom_keyword_rules, default_rep
     if not ocr_matches:
         return []
 
-    keyword_map = {}
-    if isinstance(custom_keyword_rules, list):
-        for rule in custom_keyword_rules:
-            if not isinstance(rule, dict) or not rule.get("enabled", True):
-                continue
-            find_text = str(rule.get("find", "") or "").strip()
-            replace_text = str(rule.get("replace", "") or "").strip()
-            if find_text and replace_text:
-                keyword_map[find_text] = replace_text
-                # 关键词匹配为 IGNORECASE，英文命中大小写可能与 find 不同
-                keyword_map[find_text.casefold()] = replace_text
+    return _ocr_replacements(custom_keyword_rules, default_replacement_text)(ocr_matches)
 
-    fallback_text = default_replacement_text if isinstance(default_replacement_text, str) and default_replacement_text else None
 
-    resolved = []
-    for item in ocr_matches:
-        if isinstance(item, dict):
-            hit_text = str(item.get("keyword") or item.get("text") or "")
-            inline_replace = keyword_map.get(hit_text) or keyword_map.get(hit_text.casefold())
-            if inline_replace:
-                item = dict(item, replacement=inline_replace)
-            elif fallback_text is not None:
-                item = dict(item, replacement=fallback_text)
-        resolved.append(item)
-    return resolved
+def _ocr_replacements(rows, default):
+    """cp63: 同一次预览或写出只准备一次映射，不把关键词存入全局缓存。"""
+    from .literal_keywords import configured_keywords
+
+    exact = configured_keywords("", rows)
+    folded = {}
+    for term, replacement in exact.items():
+        folded.setdefault(term.casefold(), replacement)
+    fallback = default if isinstance(default, str) and default else None
+
+    def resolve(matches):
+        output = []
+        for item in matches or ():
+            if isinstance(item, dict):
+                key = str(item.get("keyword") or item.get("text") or "")
+                replacement = exact.get(key, folded.get(key.casefold())) or fallback
+                if replacement is not None:
+                    item = dict(item, replacement=replacement)
+            output.append(item)
+        return output
+
+    return resolve
+
+
+def word_match_resolver(rules, replacement, custom_keyword_rules):
+    """Word 预览与导出共用。段内手选、跨行和重叠的处理顺序保持一致。"""
+    from .helpers_word_rules import merge_word_matches_with_priority
+
+    resolve = _ocr_replacements(custom_keyword_rules, replacement)
+
+    def matches(entry):
+        return merge_word_matches_with_priority(
+            entry.get("text", ""), rules, replacement,
+            soft_breaks=entry.get("_soft_breaks"),
+            manual_matches=entry.get("manual", ()), ocr_matches=resolve(entry.get("ocr")),
+        )
+
+    return matches

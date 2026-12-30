@@ -20,6 +20,7 @@
 v37.8.11 P0-3: 引入统一日志框架，替代 main.py / ocr_worker.py 的 print 调试输出。
 """
 
+import copy
 import logging
 import logging.handlers
 import os
@@ -34,6 +35,43 @@ _LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 _initialized = False
+_loggers = set()
+
+
+def _application_record(record):
+    # 依赖库可能记录整个文件路径、URL 或文档的内部数据。
+    return record.name in _loggers or record.name.startswith("privacyguard.")
+
+
+class _AppFormatter(logging.Formatter):
+    """即使调用者误传异常，文件、控制台和轮转长度计算也不格式化异常原文。"""
+
+    def format(self, record):
+        args = record.args.values() if isinstance(record.args, dict) else record.args
+        error = next((arg for arg in (args or ()) if isinstance(arg, BaseException)), None)
+        if isinstance(record.msg, BaseException):
+            error = record.msg
+        if error is None and not (record.exc_info or record.exc_text or record.stack_info):
+            return super().format(record)
+        safe = copy.copy(record)
+        kind = record.exc_info[0] if record.exc_info and record.exc_info[0] else type(error)
+        safe.exc_info = safe.exc_text = safe.stack_info = None
+        safe.msg, safe.args = "操作异常（%s，第 %s 行）", (kind.__name__, record.lineno)
+        return super().format(safe)
+
+
+def log_unhandled(logger, label, error_type, traceback):
+    """调试模式也只记项目模块与行号，不收集路径、源码、参数和异常消息。"""
+    logger.error("%s: %s", label, error_type.__name__)
+    if logger.isEnabledFor(logging.DEBUG):
+        locations = []
+        while traceback is not None:
+            name = traceback.tb_frame.f_globals.get("__name__", "")
+            if name in {"__main__", "main"} or name.startswith("privacyguard."):
+                locations.append(f"{name}:{traceback.tb_lineno}")
+            traceback = traceback.tb_next
+        if locations:
+            logger.debug("调用位置 %s", " -> ".join(locations[-8:]))
 
 
 def log_paths(log_dir):
@@ -53,11 +91,7 @@ def _resolve_log_dir(base_dir=None):
     if getattr(sys, "frozen", False):
         from privacyguard.utils.app_paths import default_config_path
         return Path(default_config_path()).parent / _LOG_DIR_NAME
-    here = Path(__file__).resolve().parent  # privacyguard/utils/
-    root = here.parent.parent  # 项目根
-    if (root / "version.txt").exists():
-        return root / _LOG_DIR_NAME
-    return root / _LOG_DIR_NAME
+    return Path(__file__).resolve().parents[2] / _LOG_DIR_NAME
 
 
 def init_logging(level=None, log_dir=None, console=True):
@@ -88,7 +122,7 @@ def init_logging(level=None, log_dir=None, console=True):
     for handler in list(root.handlers):
         root.removeHandler(handler)
 
-    formatter = logging.Formatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
+    formatter = _AppFormatter(_LOG_FORMAT, datefmt=_DATE_FORMAT)
 
     # 文件 handler（按大小滚动）
     try:
@@ -102,6 +136,7 @@ def init_logging(level=None, log_dir=None, console=True):
             encoding="utf-8",
         )
         file_handler.setFormatter(formatter)
+        file_handler.addFilter(_application_record)
         file_handler.setLevel(level)
         root.addHandler(file_handler)
         # 安全审计 v40.1.4：日志文件收紧为 0600（含路径/文档片段掩码等信息）
@@ -117,6 +152,7 @@ def init_logging(level=None, log_dir=None, console=True):
     if console:
         console_handler = logging.StreamHandler(sys.stdout)
         console_handler.setFormatter(formatter)
+        console_handler.addFilter(_application_record)
         console_handler.setLevel(level)
         root.addHandler(console_handler)
 
@@ -129,6 +165,7 @@ def get_logger(name="privacyguard"):
 
     未初始化时不自动配置，回退到 logging 默认行为，保证 import 阶段无副作用。
     """
+    _loggers.add(name)
     return logging.getLogger(name)
 
 

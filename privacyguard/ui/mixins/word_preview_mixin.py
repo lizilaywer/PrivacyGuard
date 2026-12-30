@@ -32,11 +32,11 @@ from privacyguard.utils.helpers_word_preview import (
     build_highlight_source_filter_script,
     build_word_panel_update_script,
     resolve_enabled_highlight_sources,
-    resolve_word_ocr_replacements,
+    word_match_resolver,
     should_reload_word_panel,
 )
 from privacyguard.utils.helpers_word_rules import (
-    build_highlight_preview_segments,
+    build_replaced_preview_segments,
     merge_word_matches_with_priority,
 )
 
@@ -62,6 +62,11 @@ _INTERACTIVE_JS_CODE = _load_js_asset('word_preview_interactive.js')
 _CSP_META = ('<meta http-equiv="Content-Security-Policy" '
              'content="default-src \'none\'; img-src \'self\' data:; '
              'style-src \'unsafe-inline\'; script-src \'unsafe-inline\' qrc:">')
+
+
+def _replacement_resolver(window):
+    return word_match_resolver(window.word_replace_rules, window.replacement_text,
+                               getattr(window, "custom_keyword_rules", None))
 
 
 class WordPreviewMixin:
@@ -428,11 +433,18 @@ class WordPreviewMixin:
             updates[key] = panel_marks(merged_matches)
         return updates
 
-    def _build_word_original_preview_fragment(self, key, source_text, merged_matches):
+    def _build_replaced_preview_fragment(self, source_text, merged_matches):
+        """根据合并后的匹配区间构建右侧预览片段（统一高亮样式）。"""
         from html import escape as html_escape
 
-        segments = build_highlight_preview_segments(source_text, merged_matches)
-        parts = []
+        source_label_map = {
+            "rule": "规则替换",
+            "manual": "手动脱敏",
+            "ocr": "智能脱敏"
+        }
+        segments = build_replaced_preview_segments(source_text, merged_matches, self.replacement_text)
+        fragment_parts = []
+
         for segment in segments:
             value = segment.get("value", "")
             if value is None:
@@ -441,45 +453,85 @@ class WordPreviewMixin:
                 value = str(value)
             escaped_value = html_escape(value).replace("\n", "<br/>")
 
-            if segment.get("type") != "highlight":
-                parts.append(escaped_value)
+            if segment.get("type") != "replacement":
+                fragment_parts.append(escaped_value)
                 continue
 
-            source = str(segment.get("source", "manual"))
-            css_class = "manual-highlight" if source == "manual" else "ocr-highlight"
-            attrs = [
-                f'class="{css_class}"',
-                f'data-source="{html_escape(source)}"',
-                f'data-key="{html_escape(str(key))}"',
-                f'data-start="{int(segment.get("start", 0))}"',
-                f'data-end="{int(segment.get("end", 0))}"',
-            ]
-            title = "手动脱敏" if source == "manual" else str(segment.get("rule_name", "")).strip() or "智能脱敏"
-            if title:
-                attrs.append(f'title="{html_escape(title)}"')
-            parts.append(f"<mark {' '.join(attrs)}>{escaped_value}</mark>")
+            source = str(segment.get("source", "rule"))
+            title = source_label_map.get(source, "文本替换")
+            rule_name = str(segment.get("rule_name", "")).strip()
+            if rule_name:
+                title = f"{title} ({rule_name})"
 
-        return "".join(parts)
+            title_attr = html_escape(title)
+            source_attr = html_escape(source)
+            fragment_parts.append(
+                f'<mark class="replace-preview-highlight" data-source="{source_attr}" title="{title_attr}">{escaped_value}</mark>'
+            )
+
+        return "".join(fragment_parts)
+
+    def _build_word_replaced_preview_html(self, base_html):
+        """构建替换后 HTML（右侧只读预览）。"""
+        from bs4 import BeautifulSoup
+        if not base_html:
+            return ""
+
+        text_blocks = {key: {"text": data["text"]} for key, data in self.word_data.items() if data.get("text")}
+        resolve = _replacement_resolver(self)
+        try:
+            html = self._add_data_key_attributes(base_html, text_blocks)
+            soup = BeautifulSoup(html, "html.parser")
+            for element in soup.find_all(attrs={"data-key": True}):
+                key = element.get("data-key")
+                if not key or key not in self.word_data:
+                    continue
+
+                source_text = self.word_data[key].get("text", "")
+                merged_matches = resolve(self.word_data[key])
+                if not merged_matches:
+                    continue
+
+                replaced_fragment = self._build_replaced_preview_fragment(source_text, merged_matches)
+                element.clear()
+                fragment_soup = BeautifulSoup(replaced_fragment, "html.parser")
+                children = list(fragment_soup.contents)
+                if children:
+                    for child in children:
+                        element.append(child)
+                else:
+                    element.append(source_text)
+
+            replaced_html = self._wrap_html_document(str(soup))
+            style = f"""
+            <style>
+                body {{ font-family: {PREVIEW_FONT_STACK}; padding: 20px; line-height: 1.6; }}
+                p:empty {{ display: none; margin: 0; }}
+                table {{ border-collapse: collapse; width: 100%; margin: 10px 0; }}
+                td, th {{ border: 1px solid #ddd; padding: 8px; }}
+                mark.replace-preview-highlight {{
+                    background-color: #ffd666;
+                    color: #2b1f00;
+                    border-radius: 3px;
+                    padding: 0 2px;
+                    box-decoration-break: clone;
+                    -webkit-box-decoration-break: clone;
+                    box-shadow: inset 0 -1px 0 rgba(43, 31, 0, 0.20);
+                }}
+            </style>
+            """
+            if "<head>" in replaced_html:
+                replaced_html = replaced_html.replace("<head>", "<head>" + style, 1)
+            else:
+                replaced_html = style + replaced_html
+            return replaced_html
+        except (TypeError, ValueError, AttributeError, RuntimeError) as e:
+            logger.error("[WordReplacePreview] 构建替换预览失败: %s", type(e).__name__)
+            return self._wrap_html_document(base_html)
 
     def _build_word_replaced_panel_updates(self):
-        updates = {}
-        for key, data in self.word_data.items():
-            source_text = data.get("text", "")
-            merged_matches = merge_word_matches_with_priority(
-                source_text,
-                self.word_replace_rules,
-                self.replacement_text,
-                soft_breaks=data.get("_soft_breaks"),
-                manual_matches=data.get("manual", []),
-                # cp63: 关键词行内替换（find|replace）优先于统一替换文本
-                ocr_matches=resolve_word_ocr_replacements(
-                    data.get("ocr", []),
-                    getattr(self, "custom_keyword_rules", None),
-                    self.replacement_text
-                )
-            )
-            updates[key] = panel_marks(merged_matches, replaced=True)
-        return updates
+        resolve = _replacement_resolver(self)
+        return {key: panel_marks(resolve(data), replaced=True) for key, data in self.word_data.items()}
 
     def _apply_word_panel_updates(self, web_view, block_updates):
         if web_view is None or not block_updates:

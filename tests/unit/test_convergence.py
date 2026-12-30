@@ -89,11 +89,16 @@ class TestDocConverterConvergence(unittest.TestCase):
         self.assertTrue(callable(convert_with_antiword))
         self.assertTrue(callable(resolve_soffice_cmd))
 
-    def test_main_py_imports_shared_doc_converter(self):
-        """main.py 应导入共享 DOC 转换模块。"""
+    def test_desktop_and_batch_use_the_same_doc_converter(self):
+        """核对工作台的实际入口和批处理共用的 DOC 转换实现。"""
+        from privacyguard.ui import word_open
+        from privacyguard.workers import batch_replace_worker
+        from privacyguard.utils import doc_converter
         source = MAIN_PY.read_text(encoding="utf-8")
-        self.assertIn("from privacyguard.utils.doc_converter import",
-                       source, "main.py 应导入共享 DOC 转换模块")
+        self.assertIn("from privacyguard.ui.word_open import open_legacy_word", source)
+        self.assertIs(word_open.convert_doc_to_docx, doc_converter.convert_doc_to_docx)
+        self.assertIs(batch_replace_worker._shared_convert_doc_to_docx, doc_converter.convert_doc_to_docx)
+        self.assertIs(word_open.resolve_soffice_cmd, doc_converter.resolve_soffice_cmd)
 
     def test_main_py_has_no_inline_resolve_soffice_cmd(self):
         """WordBatchReplaceWorker 不应再保留内联的 _resolve_soffice_cmd。"""

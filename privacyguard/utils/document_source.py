@@ -30,3 +30,14 @@ class SourceRevision:
         except OSError:
             pass
         raise ExportValidationError("原件在打开后已更新或无法访问。请重新打开文件并检查遮罩。")
+
+
+@dataclass(frozen=True, repr=False)
+class WorkingRevision:
+    """转换或解密后的 Word 必须同时匹配用户选择的原件与预览副本。"""
+    original: SourceRevision
+    copy: SourceRevision
+
+    def verify(self):
+        self.original.verify()
+        self.copy.verify()

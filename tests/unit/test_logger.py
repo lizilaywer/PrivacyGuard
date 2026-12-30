@@ -162,6 +162,25 @@ class FileOutputTest(unittest.TestCase):
             self.assertIn("test_marker_line_42", content)
             self.assertIn("INFO", content)
 
+    def test_debug_log_omits_raw_exceptions_and_dependency_records(self):
+        with _HandlerSnapshot():
+            root = logger_mod.init_logging("DEBUG", log_dir=self.tmp_dir, console=False)
+            logger = logger_mod.get_logger("export_test")
+            logging.getLogger("sample_dependency").warning("external-private")
+            try:
+                raise OSError("example-private")
+            except OSError as error:
+                logger.error("sample %s", error)
+                logger.exception("detail-private")
+                logger_mod.log_unhandled(logger, "测试", type(error), error.__traceback__)
+            for handler in root.handlers:
+                handler.flush()
+            with open(os.path.join(self.tmp_dir, "app.log"), encoding="utf-8") as stream:
+                content = stream.read()
+            self.assertIn("OSError", content)
+            self.assertNotIn("private", content)
+            self.assertNotIn("Traceback", content)
+
 
 if __name__ == "__main__":
     unittest.main()

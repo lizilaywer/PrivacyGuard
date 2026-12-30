@@ -11,7 +11,7 @@ import math
 
 from PyQt6.QtCore import QRectF
 
-from privacyguard.utils.literal_keywords import KEYWORD_RULE
+from privacyguard.utils.literal_keywords import KEYWORD_RULE, keyword_choice
 from privacyguard.utils.pdf_hits import grouped_parts, token
 from privacyguard.utils.watermark_proposals import novel_groups
 from .line_wrap import WrapMatcher, image_dividers
@@ -135,7 +135,7 @@ def _matches(worker, owner, view, frame, page_bounds, deep, *, verify=None, orig
     def emit(boxes, rule, terms, literal):
         if not boxes or any(rect is None or not rect.isValid() for rect in boxes):
             return
-        label = worker.keyword_replace_map.get(terms[0], "") if literal else ""
+        label, conflict = keyword_choice(terms, worker.keyword_replace_map) if literal else ("", False)
         rule_id = token(tuple(terms))
         prefix = "enh-" if origin == "enhance" else "wm-"
         group = prefix + token([tuple(round(x, 4) for x in r.getRect()) for r in boxes],
@@ -144,7 +144,7 @@ def _matches(worker, owner, view, frame, page_bounds, deep, *, verify=None, orig
             boxes, label, group, origin=origin, kind="deep" if deep else "quick",
             rule=rule, rule_id=rule_id, action="targeted" if targeted else "scan",
             status="suggested", review_hint="图像增强补读" if origin == "enhance" else "补读位置，请对照原图",
-            conflict=literal and len({worker.keyword_replace_map.get(t, "") for t in terms}) > 1,
+            conflict=conflict,
             **({"reading_turn": frame.turn} if frame.turn else {})))
 
     if verify and singles:

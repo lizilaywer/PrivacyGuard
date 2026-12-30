@@ -11,6 +11,7 @@ v37.7.6: 从 main.py 提取为共享模块，消除 WordBatchReplaceWorker 和 M
 """
 
 import os
+from contextlib import contextmanager
 import platform
 import shutil
 import subprocess
@@ -43,6 +44,27 @@ def resolve_soffice_cmd():
     return shutil.which("soffice") or "soffice"
 
 
+@contextmanager
+def _workspace(supplied, prefix="pgud_doc_convert_"):
+    """P1-1: 成功时目录随结果转交，失败时立即回收自建目录。"""
+    if supplied is not None:
+        yield os.fspath(supplied)
+        return
+    from .temp_manager import _identity, _release_owned
+    from .logger import get_logger
+    directory = tempfile.mkdtemp(prefix=prefix)
+    identity = _identity(os.lstat(directory))
+    try:
+        yield directory
+    except BaseException:
+        try:
+            if not _release_owned(directory, identity, directory=True):
+                get_logger(__name__).warning("转换目录已变化，未清理")
+        except OSError as error:
+            get_logger(__name__).warning("转换副本未清理 %s", type(error).__name__)
+        raise
+
+
 def convert_with_libreoffice(doc_path, temp_dir=None, max_retries=1, timeout=90):
     """使用 LibreOffice 将 .doc 转换为 .docx。
 
@@ -58,12 +80,8 @@ def convert_with_libreoffice(doc_path, temp_dir=None, max_retries=1, timeout=90)
     Raises:
         ConversionError: 转换失败时抛出
     """
-    own_temp = temp_dir is None
-    if own_temp:
-        # P1-1: 前缀对齐 pgud_，使 trace_cleaner 能回收崩溃残留的孤儿目录
-        temp_dir = tempfile.mkdtemp(prefix="pgud_doc_convert_")
-
-    try:
+    doc_path = os.fspath(doc_path)
+    with _workspace(temp_dir) as temp_dir:
         # 将源文件复制到临时目录，确保路径为纯英文
         temp_doc_path = os.path.join(temp_dir, "source.doc")
         shutil.copy2(doc_path, temp_doc_path)
@@ -111,13 +129,6 @@ def convert_with_libreoffice(doc_path, temp_dir=None, max_retries=1, timeout=90)
             except (OSError, IOError, RuntimeError, ValueError) as e:
                 raise ConversionError(f"LibreOffice 转换出错: {e}", "请尝试在 Word 中手动另存为 .docx 格式")
 
-    finally:
-        if own_temp:
-            # 安全修复: 不在此处删除 temp_dir——返回值 docx_path 位于其中，
-            # 立即删除会导致调用方拿到悬空路径。由 TempFileManager 或
-            # 痕迹清理在后续阶段回收。
-            pass
-
 
 def convert_with_antiword(doc_path, temp_dir=None):
     """使用 antiword 提取文本并创建 .docx。
@@ -134,11 +145,8 @@ def convert_with_antiword(doc_path, temp_dir=None):
     """
     from docx import Document as DocxDocument
 
-    own_temp = temp_dir is None
-    if own_temp:
-        temp_dir = tempfile.mkdtemp(prefix="pgud_doc_anti_")
-
-    try:
+    doc_path = os.fspath(doc_path)
+    with _workspace(temp_dir, "pgud_doc_anti_") as temp_dir:
         # 安全验证
         is_safe, error_msg = validate_safe_path(doc_path, allowed_extensions=['.doc'])
         if not is_safe:
@@ -166,11 +174,6 @@ def convert_with_antiword(doc_path, temp_dir=None):
         doc.save(output_path)
         return output_path
 
-    finally:
-        if own_temp:
-            # 安全修复: 同 convert_with_libreoffice，不删除返回值所在目录
-            pass
-
 
 def convert_doc_to_docx(doc_path, temp_dir=None):
     """将 .doc 转换为 .docx（自动尝试 LibreOffice -> antiword）。
@@ -185,18 +188,14 @@ def convert_doc_to_docx(doc_path, temp_dir=None):
     Raises:
         ConversionError: 所有转换方式均失败时抛出
     """
-    # 如果调用方未提供临时目录，创建一个共享的
-    if temp_dir is None:
-        # P1-1: 前缀对齐 pgud_，使 trace_cleaner 能回收崩溃残留的孤儿目录
-        temp_dir = tempfile.mkdtemp(prefix="pgud_doc_convert_")
-
-    try:
-        return convert_with_libreoffice(doc_path, temp_dir=temp_dir), temp_dir
-    except (OSError, IOError, RuntimeError, ValueError, ConversionError) as libreoffice_error:
+    with _workspace(temp_dir) as directory:
         try:
-            return convert_with_antiword(doc_path, temp_dir=temp_dir), temp_dir
-        except (OSError, IOError, RuntimeError, ValueError, ConversionError) as antiword_error:
-            raise ConversionError(
-                "DOC 转换失败",
-                f"LibreOffice: {libreoffice_error}\nantiword: {antiword_error}"
-            )
+            return convert_with_libreoffice(doc_path, temp_dir=directory), directory
+        except (OSError, RuntimeError, ValueError, ConversionError, subprocess.SubprocessError) as first:
+            try:
+                return convert_with_antiword(doc_path, temp_dir=directory), directory
+            except (OSError, RuntimeError, ValueError, ConversionError, subprocess.SubprocessError) as second:
+                raise ConversionError(
+                    "DOC 转换失败",
+                    f"LibreOffice: {type(first).__name__}，antiword: {type(second).__name__}"
+                ) from None

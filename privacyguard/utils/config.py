@@ -389,7 +389,7 @@ class ConfigManager:
                 self._notify_change(path, old_value, value)
                 return True
             except Exception as e:
-                logger.warning("[ConfigManager] 设置配置失败: %s", e)
+                logger.warning("[ConfigManager] 设置配置失败: %s", type(e).__name__)
                 return False
 
     def _save_config(self) -> bool:
@@ -421,7 +421,7 @@ class ConfigManager:
                 self._notify_reload(old_config, self._config)
                 return True
             except Exception as e:
-                logger.warning("[ConfigManager] 重载配置失败: %s", e)
+                logger.warning("[ConfigManager] 重载配置失败: %s", type(e).__name__)
                 return False
 
     def on_change(self, callback: Callable[[str, Any, Any], None]) -> Callable:
@@ -450,7 +450,7 @@ class ConfigManager:
             try:
                 callback(path, old_value, new_value)
             except Exception as e:
-                logger.warning("[ConfigManager] 回调执行错误: %s", e)
+                logger.warning("[ConfigManager] 回调执行错误: %s", type(e).__name__)
 
     def _notify_reload(self, old_config: Dict, new_config: Dict) -> None:
         """通知所有配置重载"""
@@ -459,7 +459,7 @@ class ConfigManager:
             try:
                 callback("", old_config, new_config)
             except Exception as e:
-                logger.warning("[ConfigManager] 重载回调执行错误: %s", e)
+                logger.warning("[ConfigManager] 重载回调执行错误: %s", type(e).__name__)
 
     def validate(self) -> List[str]:
         """
@@ -609,7 +609,7 @@ class ConfigManager:
                 json.dump(DEFAULT_CONFIG, f, ensure_ascii=False, indent=2)
             return True
         except Exception as e:
-            logger.warning("[ConfigManager] 导出模板失败: %s", e)
+            logger.warning("[ConfigManager] 导出模板失败: %s", type(e).__name__)
             return False
 
 

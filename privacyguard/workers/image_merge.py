@@ -14,6 +14,7 @@ import os
 from PyQt6.QtCore import QThread, pyqtSignal
 import fitz
 from privacyguard.utils.image_import import image_page
+from privacyguard.utils.export_transaction import write_pdf_file
 
 
 class ImageMergeWorker(QThread):
@@ -26,6 +27,10 @@ class ImageMergeWorker(QThread):
         super().__init__(parent)
         self.image_paths = image_paths
         self.output_path = output_path
+        self._reservation = None
+        if os.path.exists(output_path):
+            info = os.lstat(output_path)
+            self._reservation = info.st_dev, info.st_ino
 
     def run(self):
         """执行图片合并"""
@@ -59,7 +64,7 @@ class ImageMergeWorker(QThread):
                     return
 
             # 6. 保存PDF
-            doc.read(lambda pdf: pdf.save(self.output_path))
+            doc.read(lambda pdf: write_pdf_file(pdf, self.output_path, self._reservation))
             doc.close()
             doc = None
             self.finished_signal.emit(self.output_path)

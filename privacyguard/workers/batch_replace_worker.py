@@ -11,12 +11,13 @@
 
 import os
 import time
-import shutil
 import threading
 
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from privacyguard.utils.security import validate_safe_path
+from privacyguard.utils.temp_manager import TempFileManager
+from privacyguard.utils.export_transaction import ExportValidationError, save_verified_docx
 from privacyguard.utils.exceptions import ConversionError
 from privacyguard.utils.doc_converter import convert_doc_to_docx as _shared_convert_doc_to_docx
 from privacyguard.utils.helpers_word_rules import (
@@ -43,7 +44,7 @@ class WordBatchReplaceWorker(QThread):
         self._error_decision = None
         self._decision_event = threading.Event()
         self._decision_lock = threading.Lock()
-        self._temp_dirs = []
+        self._temps = TempFileManager()
         from privacyguard.utils.rule_templates import validate_file_plan
         self.file_plan = validate_file_plan(self.file_paths, file_plan, self.rules) if file_plan is not None else None
         self.private_rule_mapping = private_rule_mapping or file_plan is not None
@@ -117,7 +118,7 @@ class WordBatchReplaceWorker(QThread):
                 except Exception as e:
                     # W6: 兜底捕获全部异常（含 PackageNotFoundError 等未显式列出的类型），
                     # 否则单文件异常会逃出 run()，finished_signal 永不发射，批量 UI 永久卡死
-                    error_msg = str(e)
+                    error_msg = str(e) if isinstance(e, (ExportValidationError, ConversionError)) else type(e).__name__
                     summary["failed"].append({
                         "input": file_path,
                         "error": error_msg
@@ -135,7 +136,7 @@ class WordBatchReplaceWorker(QThread):
             summary["not_started"] = self.file_paths[summary["processed"]:]
             self.finished_signal.emit(summary)
         finally:
-            self._cleanup_temp_dirs()
+            self._temps.cleanup()
 
     def _process_single_file(self, file_path, file_rules=None):
         from docx import Document
@@ -149,23 +150,27 @@ class WordBatchReplaceWorker(QThread):
         ext = os.path.splitext(file_path)[1].lower()
         if ext == ".docx":
             source_docx = file_path
+            doc = Document(source_docx)
         elif ext == ".doc":
-            source_docx = self._convert_doc_to_docx(file_path)
+            # P1-1: Document 已将各部件读入内存，立即释放原文和转换副本。
+            directory = self._temps.create_temp_dir()
+            try:
+                source_docx, _ = _shared_convert_doc_to_docx(file_path, temp_dir=directory)
+                doc = Document(source_docx)
+            finally:
+                self._temps.release_dir(directory)
         else:
-            raise ConversionError("不支持的文件格式", f"{file_path}")
+            raise ConversionError("不支持的文件格式")
 
-        doc = Document(source_docx)
         revision.verify()
         replace_stats = self._apply_rules_to_document(doc, file_rules=file_rules)
         output_path = self._build_output_path(file_path, needs_review=bool(replace_stats.get("images")),
                                               conflicts=bool(replace_stats.get("conflicts")))
-        from privacyguard.utils.export_transaction import save_verified_docx
         save_verified_docx(doc, output_path, [file_path, source_docx], source_revision=revision, new_file=True)
         return output_path, replace_stats
 
     def _apply_rules_to_document(self, doc, file_rules=None):
         from privacyguard.utils.word_parts import apply_word_rules, map_word_content
-        from privacyguard.utils.export_transaction import ExportValidationError
         content = map_word_content(doc)
         images = sum(count for key, count in content.risks.items() if key.startswith("图片"))
         unsupported = [key for key in content.risks if not key.startswith(("修订", "图片"))]
@@ -194,18 +199,3 @@ class WordBatchReplaceWorker(QThread):
             suffix += 1
         # P2 防御：超过 9999 个同名文件（异常/恶意目录）时避免无界循环，直接返回带大后缀
         return f"{base_path}__{label}_{timestamp}_{suffix}.docx"
-
-    def _convert_doc_to_docx(self, doc_path):
-        """v37.7.6: 委托给共享转换模块。"""
-        docx_path, temp_dir = _shared_convert_doc_to_docx(doc_path)
-        self._temp_dirs.append(temp_dir)
-        return docx_path
-
-    def _cleanup_temp_dirs(self):
-        for temp_dir in list(self._temp_dirs):
-            try:
-                if os.path.isdir(temp_dir):
-                    shutil.rmtree(temp_dir, ignore_errors=True)
-            except (OSError, IOError):
-                pass
-        self._temp_dirs.clear()

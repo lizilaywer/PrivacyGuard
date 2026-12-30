@@ -46,13 +46,34 @@ class TestImageImportIntegrity(unittest.TestCase):
         ImageMergeWorker([str(self.img)], tmp).run()
         model = SimpleNamespace(_merge_generation=7, _set_info_bar_message=Mock(), temp_manager=manager,
                                 _open_pdf_file=Mock())
+        model._open_pdf_file.side_effect = lambda fname, **kw: setattr(model, "_image_source", fname) or True
         MainWindow._on_merge_finished(model, tmp, str(final), 7)
-        model._open_pdf_file.assert_called_once_with(tmp)
+        model._open_pdf_file.assert_called_once_with(tmp, image_suggestion=str(final))
+        self.assertTrue(Path(tmp).exists())
         self.assertEqual(final.read_bytes(), b"existing")
         self.assertEqual(list(self.root.glob("*.pdf")), [final])
         self.assertNotIn(tmp, list_stale_temp_entries())
         manager.cleanup()
         self.assertFalse(Path(tmp).exists())
+
+    def test_cancel_stale_failure_and_failed_reopen_release_only_the_request(self):
+        manager = TempFileManager()
+        self.addCleanup(manager.cleanup)
+        old = manager.create_temp_file(suffix=".pdf", content=b"KEEP")
+        model = SimpleNamespace(_merge_generation=4, _set_info_bar_message=Mock(), temp_manager=manager,
+                                _image_source=old, _open_pdf_file=Mock(return_value=None), _sync_ui_mode=Mock())
+        for stage in ("cancel", "superseded", "failed", "invalid", "stale-error"):
+            with self.subTest(stage=stage), patch("main.QMessageBox"):
+                tmp = manager.create_temp_file(suffix=".pdf")
+                if stage in ("failed", "stale-error"):
+                    MainWindow._on_merge_error(model, "error", tmp, 4 if stage == "failed" else 3)
+                else:
+                    MainWindow._on_merge_finished(model, "" if stage == "cancel" else tmp, "export.pdf",
+                                                  3 if stage == "superseded" else 4, reserved=tmp)
+                self.assertFalse(Path(tmp).exists())
+                self.assertEqual(Path(old).read_bytes(), b"KEEP")
+                self.assertEqual(model._image_source, old)
+        model._open_pdf_file.assert_called_once()
 
     def test_cleaner_inventory_skips_open_files_and_lists_rotations(self):
         manager = TempFileManager()

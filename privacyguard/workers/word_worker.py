@@ -16,7 +16,7 @@ import re
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from privacyguard.utils.logger import get_logger
-from privacyguard.utils.literal_keywords import compile_keyword_patterns, configured_keywords, keyword_components
+from privacyguard.utils.literal_keywords import compile_keyword_patterns, configured_keywords, keyword_components, keyword_choice
 
 logger = get_logger("word_worker")
 
@@ -151,9 +151,9 @@ class WordWorker(QThread):
         all_patterns = self.rules
 
         # cp57: 延迟导入，避免循环依赖
-        from privacyguard.ocr.text_pdf import _is_valid_luhn, _looks_like_idcard, _is_bank_card_pattern, verify_hit_by_pattern, _mask
+        from privacyguard.ocr.text_pdf import iter_rule_matches
 
-        def _append_match(pattern, rule_name, start, end, matched_text, keyword=None):
+        def _append_match(pattern, rule_name, start, end, matched_text, terms=()):
             span_key = (start, end)
             if span_key in seen_spans:
                 return
@@ -166,16 +166,15 @@ class WordWorker(QThread):
                 'text': matched_text,
                 'replacement': self.replacement_text
             }
-            if keyword is not None:
-                entry["keyword"] = keyword
-                entry["replacement"] = self.keyword_replacements[keyword] or self.replacement_text
+            if terms:
+                entry["keyword"] = terms[0]
+                entry["replacement"], conflict = keyword_choice(terms, self.keyword_replacements, self.replacement_text)
+                if conflict:
+                    entry["conflict"] = True
             matches.append(entry)
 
         for start, end, terms in keyword_components(text, self.keyword_patterns):
-            term = terms[0]
-            _append_match(re.escape(term), "自定义", start, end, text[start:end], keyword=term)
-            if len({self.keyword_replacements[t] or self.replacement_text for t in terms}) > 1:
-                matches[-1]["conflict"] = True
+            _append_match(re.escape(terms[0]), "自定义", start, end, text[start:end], terms=terms)
         for pattern in all_patterns:
             # cp_person_name: 称谓人名 pattern 分流——取人名子串，跳过 Luhn/校验位
             if "(?P<lead>" in pattern:
@@ -185,29 +184,9 @@ class WordWorker(QThread):
                 for _name, s, e in find_person_names_by_pattern(text, pattern):
                     _append_match(pattern, PERSON_NAME_RULE_NAME, s, e, text[s:e])
                 continue
-            try:
-                # cp57: 仅对银行卡号 pattern 执行 Luhn 校验
-                is_bank_card_pattern = _is_bank_card_pattern(pattern)
-                for match in re.finditer(pattern, text, re.IGNORECASE):
-                    matched_text = match.group()
-                    # cp57: 13-19 位纯数字串增加 Luhn 校验（仅银行卡号 pattern，排除身份证号）
-                    if is_bank_card_pattern and len(matched_text) >= 13 and len(matched_text) <= 19 and matched_text.isdigit():
-                        if _looks_like_idcard(matched_text):
-                            pass  # 身份证号，跳过 Luhn 校验
-                        elif not _is_valid_luhn(matched_text):
-                            logger.warning("[cp57 WARN] Word 数字串(len=%d %s) 不满足 Luhn 校验，跳过",
-                                           len(matched_text), _mask(matched_text))
-                            continue
-                    # cp70: 统一社会信用代码/VIN 等带校验位 pattern 命中后二次校验
-                    if not verify_hit_by_pattern(pattern, matched_text):
-                        logger.warning("[cp70 WARN] Word 命中串(len=%d %s) 未通过校验位校验，跳过",
-                                       len(matched_text), _mask(matched_text))
-                        continue
-                    _append_match(pattern, self._get_rule_name(pattern),
-                                  match.start(), match.end(), matched_text)
-            except re.error:
-                # 忽略无效的正则表达式
-                pass
+            for match in iter_rule_matches(pattern, text):
+                _append_match(pattern, self._get_rule_name(pattern),
+                              match.start(), match.end(), match.group())
 
         # cp_person_name: 收集 pass 发现的人名 → 本条文本内全部出现处精确遮
         if person_names:

@@ -12,7 +12,7 @@ import logging
 import fitz
 import numpy as np
 
-from .text_pdf import _is_valid_luhn, _looks_like_idcard, _is_bank_card_pattern, verify_hit_by_pattern, _mask
+from .text_pdf import iter_rule_matches
 from privacyguard.utils.exceptions import OCRInspectionError
 from privacyguard.utils.literal_keywords import KEYWORD_RULE, keyword_components
 
@@ -202,7 +202,7 @@ def collect_image_block_ocr_hits(
     hit_rects = []
 
     def _cover_failed_block(clip_rect, reason):
-        logger.warning("[OCR] 图片区域无法检视，按规则处理（%s）: %s", reason, clip_rect)
+        logger.warning("[OCR] 图片区域无法检视，按规则处理（%s）", reason)
         if on_block_failure_fn is None:
             return
         fallback_rect = on_block_failure_fn(clip_rect)
@@ -289,26 +289,9 @@ def collect_image_block_ocr_hits(
                     on_position_failure()
         for box, text, chars in lines:
             for pattern, rule_override in scan_patterns:
-                # cp57: 仅对银行卡号 pattern 执行 Luhn 校验
-                pattern_str = pattern.pattern if hasattr(pattern, 'pattern') else str(pattern)
-                is_bank_card_pattern = _is_bank_card_pattern(pattern_str)
-                for match in pattern.finditer(text):
-                    matched_text = match.group(0)
-                    # v37.7.18 cp55: 图片 OCR 路径同样增加银行卡号 Luhn 校验
-                    # v37.7.18 cp56: 先排除身份证号，避免误伤
-                    # v37.7.19 cp57: 仅对银行卡号 pattern 生效，避免过滤自定义正则
-                    if is_bank_card_pattern and len(matched_text) >= 13 and len(matched_text) <= 19 and matched_text.isdigit():
-                        if _looks_like_idcard(matched_text):
-                            pass  # 身份证号，跳过 Luhn 校验
-                        elif not _is_valid_luhn(matched_text):
-                            logger.info("[cp55] OCR 数字串(len=%d %s) 不满足 Luhn 校验，跳过",
-                                        len(matched_text), _mask(matched_text))
-                            continue
-                    # cp70: 统一社会信用代码/VIN 等带校验位 pattern 命中后二次校验
-                    if not verify_hit_by_pattern(pattern_str, matched_text):
-                        logger.info("[cp70] OCR 命中串(len=%d %s) 未通过校验位校验，跳过",
-                                    len(matched_text), _mask(matched_text))
-                        continue
+                # cp55/56/57/70: 与文字层、Word 共用校验。
+                for match in iter_rule_matches(pattern, text):
+                    matched_text = match.group()
                     local_rect = (calculate_char_rect_fn(box, text, match.span(), scan_img, chars)
                                   if calculate_char_rect_fn is not None else None)
                     if local_rect is None:
@@ -333,7 +316,7 @@ def collect_image_block_ocr_hits(
         try:
             clip_img = render_clip(page, clip_rect, scan_scale)
         except Exception as exc:
-            _cover_failed_block(clip_rect, f"裁剪失败 {type(exc).__name__}: {exc}")
+            _cover_failed_block(clip_rect, f"裁剪失败 {type(exc).__name__}")
             continue
 
         if isinstance(clip_img, tuple) and len(clip_img) == 2:
@@ -362,7 +345,7 @@ def collect_image_block_ocr_hits(
         try:
             scan_img = preprocess_fn(clip_img) if preprocess_fn else clip_img
         except Exception as exc:
-            _cover_failed_block(clip_rect, f"预处理失败 {type(exc).__name__}: {exc}")
+            _cover_failed_block(clip_rect, f"预处理失败 {type(exc).__name__}")
             continue
 
         try:
@@ -370,7 +353,7 @@ def collect_image_block_ocr_hits(
         except OCRInspectionError:
             raise
         except Exception as exc:
-            _cover_failed_block(clip_rect, f"OCR 失败 {type(exc).__name__}: {exc}")
+            _cover_failed_block(clip_rect, f"OCR 失败 {type(exc).__name__}")
             continue
 
         if process_views is not None:

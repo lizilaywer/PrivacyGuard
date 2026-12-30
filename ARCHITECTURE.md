@@ -6,7 +6,7 @@
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
 正式基线为 v40.4.6。以下数量含 2026-12-30 的[本地试用改动](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。
-`main.py` 7,069 行，`privacyguard/` 157 个 Python 文件，共 36,173 行。
+`main.py` 6,625 行，`privacyguard/` 158 个 Python 文件，共 36,509 行。
 
 ---
 
@@ -16,7 +16,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（7,069 行，v40.4.6）      │
+│  main.py — MainWindow 协调器（6,625 行，v40.4.6）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
@@ -29,7 +29,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（157 文件 / 36,173 行）             │
+│  privacyguard/ — 共享模块包（158 文件 / 36,509 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -92,7 +92,7 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 |---|---|---|---|
 | `PdfHistoryMixin` | 455 | MainWindow | 历史版本、撤销重做、重置与草稿 |
 | `PageViewMixin` | 762 | MainWindow | PDF 页面视图、网格、旋转/插页/删页、缩放 |
-| `WordPreviewMixin` | 835 | MainWindow | Word 双栏预览、高亮、增量刷新 |
+| `WordPreviewMixin` | 887 | MainWindow | Word 双栏预览、高亮、增量刷新 |
 | `ReviewMixin` | 426 | MainWindow | 复核栏、按位置复核、草稿、页内补查 |
 | `ExtractMixin` | 547 | MainWindow | 纵向区域提取、侧栏、回炉打开 |
 | `BookmarkMixin` | 341 | MainWindow | 书签面板、书签脱敏、导出写回 |
@@ -199,6 +199,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `dialogs/`（as of v40.4.6，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`、`WatermarkPrompt`（独立 QWidget，信号解耦） |
 | `workbench_layout.py`、`workbench_styles.py` | 工作台 DPI、控件布局和局部样式 |
+| `word_open.py` | 导入、解密与旧格式转换。打开失败保留原工作台，另存时同时核对原件与工作副本 |
 | `document_export.py` | 保存范围和权限确认，成功反馈与释放资源。PDF 交给 `utils/pdf_export.py` 的独立工作副本 |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |
@@ -343,7 +344,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 117 个 test_*.py，1,380 项（as of v40.4.6），参与 discover
+├── unit/          # 118 个 test_*.py，1,392 项（as of v40.4.6），参与 discover
 ├── integration/   # 3 文件，桌面集成 33 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```

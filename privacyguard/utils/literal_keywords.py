@@ -31,6 +31,15 @@ def configured_keywords(legacy_text, rules):
     return result
 
 
+def keyword_choice(terms, replacements, fallback=""):
+    """按原文命中顺序选择一次替换，并标记有不同替换词的重叠范围。"""
+    if not terms:
+        return fallback, False
+    choice = replacements.get(terms[0]) or fallback
+    conflict = any((replacements.get(term) or fallback) != choice for term in terms[1:])
+    return choice, conflict
+
+
 def compile_keyword_patterns(terms):
     patterns = []
     for term in terms:

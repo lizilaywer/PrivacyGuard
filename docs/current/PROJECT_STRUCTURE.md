@@ -35,7 +35,7 @@ PrivacyGuard/
 ## 代码目录
 
 ```text
-privacyguard/                    # 157 个 .py / 36,173 行（as of v40.4.6）
+privacyguard/                    # 158 个 .py / 36,509 行（as of v40.4.6）
 ├── ink_diagnostics.py           # 签字和印章的桌面自检
 ├── __init__.py                  # 懒加载导出
 ├── report.py                    # 脱敏报告纯函数
@@ -63,6 +63,7 @@ privacyguard/                    # 157 个 .py / 36,173 行（as of v40.4.6）
 │   ├── char_alignment.py / pdf_keyword_hits.py / search_content.py
 │   └── __init__.py
 ├── ui/
+│   ├── word_open.py             # 导入、解密、旧格式转换与工作副本管理
 │   ├── workbench_layout.py / workbench_styles.py / document_export.py
 │   ├── widgets.py               # SinglePageCanvas / PdfPreviewScrollArea / 取色
 │   ├── pdf_preview.py / review_preview.py / word_bridge.py
@@ -206,6 +207,6 @@ releases/windows/
 
 - **版本**：v40.4.6（`version.txt` 为唯一来源）
 - **运行时**：Python 3.11（Windows `venv_win` / macOS `venv_macos_release`）
-- **`main.py`**：7,069 行
-- **`privacyguard/`**：157 个 Python 文件 / 36,173 行
-- **测试**：`tests/unit` 1,380 项（117 个 `test_*.py`），导航 33 项和水印 16 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。
+- **`main.py`**：6,625 行
+- **`privacyguard/`**：158 个 Python 文件 / 36,509 行
+- **测试**：`tests/unit` 1,392 项（118 个 `test_*.py`），导航 33 项和水印 16 项分别在子进程执行，各按一项计入。`tests/legacy` 不参与 discover。

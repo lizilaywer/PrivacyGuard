@@ -17,7 +17,7 @@ cp_bookmark: 为新增"书签栏"功能提供无 UI 依赖的核心逻辑：
 [[level, title, page], ...]（simple 模式），level>=1，page 从 1 起。
 """
 from privacyguard.utils.helpers_word_rules import normalize_custom_keyword_rules
-from privacyguard.utils.literal_keywords import compile_keyword_patterns, iter_keyword_matches
+from privacyguard.utils.literal_keywords import compile_keyword_patterns, configured_keywords, iter_keyword_matches
 
 __all__ = [
     "redact_toc_titles",
@@ -46,11 +46,12 @@ def redact_toc_titles(toc, rules):
     if not toc:
         return []
     normalized = normalize_custom_keyword_rules(rules)
-    enabled = [r for r in normalized if r.get("enabled", True) and r.get("find")]
-    if not enabled:
+    replacements = configured_keywords("", normalized)
+    if not replacements:
         # 无可应用规则 → 原样返回副本
         return [list(entry) for entry in toc]
 
+    patterns = compile_keyword_patterns(replacements)
     new_toc = []
     for entry in toc:
         if not entry or len(entry) < 3:
@@ -58,17 +59,21 @@ def redact_toc_titles(toc, rules):
             new_toc.append(list(entry) if isinstance(entry, list) else entry)
             continue
         level, title, page = entry[0], entry[1], entry[2]
-        new_title = _apply_rules_to_title(title if isinstance(title, str) else str(title), enabled)
+        new_title = _replace_title(str(title), replacements, patterns)
         new_toc.append([level, new_title, page])
     return new_toc
 
 
 def _apply_rules_to_title(title, enabled_rules):
     """Apply whole keywords to the original title in one pass."""
-    replacements = {rule["find"]: rule.get("replace") for rule in enabled_rules if rule.get("find")}
+    replacements = configured_keywords("", enabled_rules)
+    return _replace_title(title, replacements, compile_keyword_patterns(replacements))
+
+
+def _replace_title(title, replacements, patterns):
     parts = []
     cursor = 0
-    for start, end, term in iter_keyword_matches(title, compile_keyword_patterns(replacements)):
+    for start, end, term in iter_keyword_matches(title, patterns):
         value = replacements[term]
         parts.extend((title[cursor:start], value if isinstance(value, str) else ""))
         cursor = end

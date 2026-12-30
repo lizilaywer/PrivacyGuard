@@ -128,11 +128,11 @@ Then route by task type, on demand:
 ### Main architecture
 
 v37.8.11 重构后（2026-08-01），main.py 从 16,702 行降至 9,271 行（-44%）；
-本地调整布局、历史与导出职责后为 7,069 行（as of v40.4.6，仍为 UI 构建/协调逻辑）。
+本地调整布局、历史与导出职责后为 6,625 行（as of v40.4.6，仍为 UI 构建/协调逻辑）。
 当前架构分层：
 
 ```
-main.py (7,069 行；as of v40.4.6)
+main.py (6,625 行；as of v40.4.6)
 ├── SimpleConfig — 运行时配置（模块级，含 _CONFIG_BACKFILL_KEYS）
 ├── MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMixin,
 │              CropMixin, ExtractMixin, BookmarkMixin, PdfNavigationMixin, PdfHistoryMixin, QMainWindow)
@@ -141,13 +141,14 @@ main.py (7,069 行；as of v40.4.6)
 │   └── OCR 编排 / 撤销重做 / 会话草稿 / 复核 / 提取截去 / 书签 — 运行时状态管理
 └── OCRWorker / WordWorker / _RegionOCRWorker — Worker 薄包装
 
-privacyguard/（157 个 Python 文件 / 36,173 行，as of v40.4.6）
+privacyguard/（158 个 Python 文件 / 36,509 行，as of v40.4.6）
 ├── utils/helpers_{pdf,word_rules,word_doc,word_preview,ui,bookmark}.py — 纯函数按域拆 6 模块
 ├── utils/pdf_{hits,workspace,owner,page_edit}.py — 复核组、快照、PyMuPDF 访问、编辑副本
 ├── utils/pdf_{bounds,redaction,text_integrity}.py — 裁边、遮罩写出、原文及邻字校验
 ├── ocr/{line_wrap,wrapped_search,ink_alignment,scan_lines}.py — 换行匹配、定位与扫描件字形对齐
 ├── ocr/{scan_orientation,direction_retry}.py — 按识别方向处理扫描图，复读有每页预算
 ├── ocr/print_reference.py — 行尾不齐的印刷体关键词按需回看未增强图，复用页级预算
+├── ui/word_open.py — 原件与解密或转换副本均通过检查后切换，失败保留原会话
 ├── ui/{document_export,workbench_layout,workbench_styles}.py — 保存对话、响应式布局与样式
 ├── ui/mixins/pdf_history_mixin.py / utils/pdf_export.py — 版本历史与核验后写出
 ├── ui/{pdf_preview,review_preview,word_bridge}.py — 像素预算、放大复核、JS 桥
@@ -281,7 +282,7 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 
 - `privacyguard/ocr/{ink_candidates,mark_review,enhanced_read}.py` 提供签字与淡章候选和原图优先补读。`privacyguard/utils/pdf_vector_guard.py` 处理相交图形及保存后复查。`privacyguard/ink_diagnostics.py` 负责打包时的虚构样例复测。
 
-- `main.py` - active application runtime (7,069 lines as of v40.4.6, MainWindow + thin wrappers)
+- `main.py` - active application runtime (6,625 lines as of v40.4.6, MainWindow + thin wrappers)
 - `theme.py` - UI theme definitions
 - `version.txt` - single version source
 - `config.json.template` - repo config template (runtime `config.json` is git-ignored)
@@ -314,11 +315,11 @@ All commands run from the repository root with the platform-matching virtualenv
 interpreter: Windows `.\venv_win\Scripts\python.exe`, macOS `./venvmac/bin/python3`.
 
 本轮独立 macOS 发布环境为 `./venv_macos_release/bin/python3`（原 venvmac 缺解释器，保留未删除）；
-Windows `venv_win` 复测（2026-12-30 本地试用，as of v40.4.6）共 1,380 项，1,377 通过，3 跳过
+Windows `venv_win` 复测（2026-12-30 本地试用，as of v40.4.6）共 1,392 项，1,389 通过，3 跳过
 （2 项真实样本缺失、1 项 Windows 符号链接权限）。**CI 全绿不代表本机全绿**：CI 是干净检出、
 没有本地 `config.json`，测不到老配置的升级路径，交付前须在开发机实跑。
 `tests/unit/test_pdf_navigation.py` 和 `tests/unit/test_watermark.py` 分别通过子进程运行 33 项导航和 16 项水印桌面集成测试，
-在上述 1,380 项中各按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
+在上述 1,392 项中各按 1 项计入，不另行累加。下方旧版本数字仅作历史记录。
 **反过来，本机全绿也不代表 CI 全绿**：CI 的 Windows 是英文系统（标准输出编码 cp1252，写不出中文），
 检出时换行符会转成 CRLF。往终端打印中文的脚本、按字节比对文件的测试，推送前先设
 `PYTHONIOENCODING=cp1252` 跑一遍相关测试；要完整模拟，用 `git clone file://<仓库路径> <临时目录>`
@@ -341,7 +342,7 @@ Windows `venv_win` 复测（2026-12-30 本地试用，as of v40.4.6）共 1,380 
 ### Main regression suite
 
 cp87(D3) 起推荐直接用脚本（unittest discover 自动发现 tests/unit 全部用例，
-新测试文件自动纳入，清单永不漂移）；当前回归基线 1,380（as of v40.4.6，2026-12-30 本地试用实测；
+新测试文件自动纳入，清单永不漂移）；当前回归基线 1,392（as of v40.4.6，2026-12-30 本地试用实测；
 含路径安全、迁移纯函数、star-import 守卫、许可声明守卫等）：
 
 ```bash

@@ -26,16 +26,6 @@ _IDCARD_PATTERN = re.compile(
 )
 
 
-def _mask(s, head=1, tail=1):
-    """安全审计 v40.1: 脱敏命中串的日志掩码（不记录原文）。
-
-    返回 head 位 + *** + tail 位；过短则全掩。
-    """
-    if not isinstance(s, str) or len(s) <= head + tail:
-        return "***"
-    return f"{s[:head]}***{s[-tail:]}"
-
-
 def _is_valid_luhn(card_number):
     """v37.7.18 cp55: Luhn 算法校验银行卡号。
 
@@ -232,6 +222,27 @@ def verify_hit_by_pattern(pattern, matched_text):
     return True
 
 
+def iter_rule_matches(pattern, text):
+    """cp55/56/57/70: 原生文字、混合图片和 Word 按相同规则校验。"""
+    if isinstance(pattern, str):
+        try:
+            pattern = re.compile(pattern, re.IGNORECASE)
+        except re.error:
+            return
+    source = pattern.pattern
+    bank = _is_bank_card_pattern(source)
+    for match in pattern.finditer(text):
+        value = match.group()
+        if not value:
+            continue
+        # cp56: 身份证号可能也是 15/18 位纯数字。仅对银行卡规则执行 Luhn。
+        if (bank and 13 <= len(value) <= 19 and value.isdigit()
+                and not _looks_like_idcard(value) and not _is_valid_luhn(value)):
+            continue
+        if verify_hit_by_pattern(source, value):
+            yield match
+
+
 def iter_unique_text_matches(page_text, patterns):
     """按页面文本提取唯一匹配字符串，避免重复 search_for。
 
@@ -245,42 +256,11 @@ def iter_unique_text_matches(page_text, patterns):
     for pattern in patterns or []:
         if not pattern or pattern in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__"):
             continue
-        try:
-            iterator = re.finditer(pattern, page_text, re.IGNORECASE)
-        except re.error:
-            continue
-
-        # cp57: 仅对银行卡号 pattern 执行 Luhn 校验
-        is_bank_card_pattern = _is_bank_card_pattern(pattern)
-
-        for match in iterator:
-            found = match.group(0)
-            if not found or found in seen:
-                continue
-
-            # cp55: 银行卡号正则匹配后增加 Luhn 校验
-            # cp56 关键修复：先排除身份证号，避免误伤
-            #   身份证号 15 位/18 位（纯数字）也在 13-19 位范围，但用 MOD 11-2 校验，
-            #   不满足 Luhn 校验会被错误跳过
-            # cp57: 仅对银行卡号 pattern 生效，避免过滤自定义正则
-            if is_bank_card_pattern and len(found) >= 13 and len(found) <= 19 and found.isdigit():
-                if _looks_like_idcard(found):
-                    # 身份证号，跳过 Luhn 校验
-                    pass
-                elif not _is_valid_luhn(found):
-                    # 安全审计 v40.1: 不记录命中原文，改打长度+首尾掩码
-                    logger.info("[cp55] 数字串(len=%d %s) 不满足 Luhn 校验，跳过（非银行卡号）",
-                                len(found), _mask(found))
-                    continue
-
-            # cp70: 统一社会信用代码/VIN 等带校验位 pattern 命中后二次校验
-            if not verify_hit_by_pattern(pattern, found):
-                logger.info("[cp70] 命中串(len=%d %s) 未通过校验位校验，跳过",
-                            len(found), _mask(found))
-                continue
-
-            seen.add(found)
-            yield found
+        for match in iter_rule_matches(pattern, page_text):
+            found = match.group()
+            if found not in seen:
+                seen.add(found)
+                yield found
 
 
 def _merge_adjacent_same_line_rects(hits, y_tolerance=2.0, gap_ratio=0.5):
@@ -426,7 +406,7 @@ def collect_text_pdf_hit_boxes(page, patterns, page_text=None, shared_person_nam
         try:
             hits = page.search_for(found_str)
         except RuntimeError as exc:
-            logger.warning("[cp118] 搜索文本错误: %s", exc)
+            logger.warning("[cp118] 搜索文本错误: %s", type(exc).__name__)
             return
         if not hits:
             return

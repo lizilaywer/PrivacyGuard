@@ -32,7 +32,7 @@ from privacyguard.ocr.mixed_pdf import (
 )
 from privacyguard.ocr.text_pdf import collect_text_pdf_hit_boxes, apply_box_adjust_to_hit
 from privacyguard.ocr.pdf_keyword_hits import collect_pdf_keyword_hits
-from privacyguard.utils.literal_keywords import KEYWORD_RULE, compile_keyword_patterns, configured_keywords
+from privacyguard.utils.literal_keywords import KEYWORD_RULE, compile_keyword_patterns, configured_keywords, keyword_choice
 from privacyguard.ocr.char_alignment import character_sub_rect
 # v37.8.11 P1-2: 印章/签名检测算法外提到 ocr/ 模块
 from privacyguard.ocr.seal_detection import (
@@ -339,7 +339,7 @@ class OCRWorker(QThread):
             return actual_left, actual_right
 
         except Exception as e:
-            logger.debug("[DEBUG] _detect_text_boundaries 错误: %s", e)
+            logger.debug("[DEBUG] _detect_text_boundaries 错误: %s", type(e).__name__)
             x_coords = [p[0] for p in box]
             return int(min(x_coords)), int(max(x_coords))
 
@@ -404,7 +404,7 @@ class OCRWorker(QThread):
 
             return y_min + text_rows[0], y_min + text_rows[-1] + 1
         except Exception as e:
-            logger.debug("[DEBUG] _detect_vertical_boundaries 错误: %s", e)
+            logger.debug("[DEBUG] _detect_vertical_boundaries 错误: %s", type(e).__name__)
             y_coords = [p[1] for p in box]
             return int(min(y_coords)), int(max(y_coords))
 
@@ -509,7 +509,7 @@ class OCRWorker(QThread):
 
             return segments
         except Exception as e:
-            logger.debug("[DEBUG] _segment_text_columns 错误: %s", e)
+            logger.debug("[DEBUG] _segment_text_columns 错误: %s", type(e).__name__)
             return []
 
     def _segment_with_tolerance(self, col_sum, col_threshold, gap_tolerance,
@@ -624,7 +624,7 @@ class OCRWorker(QThread):
                 return []
             return sub_segs
         except Exception as e:
-            logger.debug("[DEBUG] _split_wide_segment 错误: %s", e)
+            logger.debug("[DEBUG] _split_wide_segment 错误: %s", type(e).__name__)
             return []
 
     def _extract_roi_2x(self, img_region, box):
@@ -669,7 +669,7 @@ class OCRWorker(QThread):
             # v37.7.9 cp38 F20-redesign: 不放大,直接返回 ROI
             return roi, 1.0, x_min, y_min
         except Exception as e:
-            logger.debug("[DEBUG] _extract_roi_2x 错误: %s", e)
+            logger.debug("[DEBUG] _extract_roi_2x 错误: %s", type(e).__name__)
             return None, 1.0, 0, 0
 
     def calculate_sub_rect(self, box, text, match_span, img_region=None, chars=None):
@@ -740,7 +740,7 @@ class OCRWorker(QThread):
             start_idx, end_idx = match_span
             return finish(self._calculate_from_line(box, text, start_idx, end_idx, img_region=img_region))
         except (ValueError, ZeroDivisionError, TypeError) as e:
-            logger.warning("[WARN] calculate_sub_rect 错误: %s", e)
+            logger.warning("[WARN] calculate_sub_rect 错误: %s", type(e).__name__)
             return None
 
     def _calculate_from_line(self, box, text, start_idx, end_idx, img_region=None):
@@ -959,7 +959,7 @@ class OCRWorker(QThread):
 
             return QRectF(final_x, pdf_y, final_w, pdf_h)
         except (ValueError, ZeroDivisionError, TypeError) as e:
-            logger.warning("[WARN] _calculate_from_line 错误: %s", e)
+            logger.warning("[WARN] _calculate_from_line 错误: %s", type(e).__name__)
             return None
 
     def _verify_sub_rect_width(self, sub_x, sub_w, line_x_min, line_x_max,
@@ -1048,7 +1048,7 @@ class OCRWorker(QThread):
 
             return sub_x, sub_w
         except Exception as e:
-            logger.warning("[F24 WARN] _verify_sub_rect_width 错误: %s", e)
+            logger.warning("[F24 WARN] _verify_sub_rect_width 错误: %s", type(e).__name__)
             return sub_x, sub_w
 
 
@@ -1138,11 +1138,11 @@ class OCRWorker(QThread):
         candidates = []
 
         def literal(rect, terms, **meta):
-            replacements = [self._lookup_replace(term) for term in terms]
-            literal_hits.append({'rect': rect, 'replace_text': replacements[0],
+            replacement, conflict = keyword_choice(terms, self.keyword_replace_map)
+            literal_hits.append({'rect': rect, 'replace_text': replacement,
                                  'rule': self.keyword_label, 'rule_id': token(terms),
                                  **meta,
-                                 'conflict': len(set(replacements)) > 1})
+                                 'conflict': conflict})
 
         needs_text = self.keyword_patterns or any(
             p not in ("__SEAL_DETECTION__", "__SIGNATURE_DETECTION__") for p in self.rules)
@@ -1590,16 +1590,15 @@ class OCRWorker(QThread):
             if self.deep_page is None and not stopped and not self.isInterruptionRequested():
                 try:
                     self._pn_backfill(doc)
-                except Exception:
+                except Exception as error:
                     for pno in self._pn_first_rects:
                         self._progress.issue(pno, "称谓人名回查未完成")
-                    logger.debug("[cp_person_name] 回填失败", exc_info=True)
+                    logger.debug("[cp_person_name] 回填失败: %s", type(error).__name__)
         except InterruptedError:
             stopped = True
         except Exception as e:
             error_msg = error_msg or f"OCR 处理错误: {type(e).__name__}"
             logger.error("[OCR ERROR] %s", type(e).__name__)
-            logger.debug("[OCR ERROR] 详情", exc_info=True)
         finally:
             if doc is not None:
                 try:

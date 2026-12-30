@@ -301,8 +301,8 @@ WORD_CONFLICT = "替换文字不一致的重叠位置"
 
 
 def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
-    from .helpers_word_rules import merge_word_matches_with_priority
-    from .helpers_word_preview import resolve_word_ocr_replacements
+    from .helpers_word_preview import word_match_resolver
+    resolve = word_match_resolver(rules, replacement, custom_keyword_rules)
     content = map_word_content(doc)
     known = {block.key: block for block in content.blocks}
     for key, entry in data.items():
@@ -316,9 +316,7 @@ def apply_word_data(doc, data, rules, replacement, custom_keyword_rules=None):
         from .text_ranges import merge_ranges
         # A stale or out-of-range selection must not disappear while filtering for preview.
         merge_ranges(block.text, entry.get("manual", []) + entry.get("ocr", []))
-        matches = merge_word_matches_with_priority(block.text, rules, replacement,
-                    soft_breaks=block.soft_breaks, manual_matches=entry.get("manual", []),
-                    ocr_matches=resolve_word_ocr_replacements(entry.get("ocr", []), custom_keyword_rules, replacement))
+        matches = resolve(entry)
         conflicts = sum(bool(m.get("conflict")) for m in matches)
         if conflicts:
             content.risks[WORD_CONFLICT] += conflicts

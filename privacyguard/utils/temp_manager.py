@@ -15,6 +15,8 @@ v36.5: 模块化拆分，从 main.py 提取
 """
 
 import os
+import shutil
+import stat
 import threading
 import atexit
 import tempfile
@@ -23,6 +25,26 @@ from weakref import WeakSet
 # cp90: 应用专属临时文件前缀（PrivacyGuard User Data），用于安全识别崩溃残留，
 # 避免“清理使用痕迹”误伤其他程序的 temp 文件
 TEMP_PREFIX = "pgud_"
+
+
+def _identity(info):
+    return info.st_dev, info.st_ino
+
+
+def _release_owned(path, expected, *, directory):
+    """同名替换、链接或 Windows 重解析点不属于正在清理的工作副本。"""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return True
+    if (expected != _identity(info) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))):
+        return False
+    if directory:
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)
+    return True
 
 
 class TempFileManager:
@@ -49,6 +71,7 @@ class TempFileManager:
     def __init__(self):
         self.temp_files = []
         self.temp_dirs = []
+        self._identities = {}
         self._instance_lock = threading.Lock()  # v36.5: 实例级别锁
         # 注册到类级别列表
         with TempFileManager._global_lock:
@@ -80,6 +103,7 @@ class TempFileManager:
         temp_name = temp.name
         with self._instance_lock:
             self.temp_files.append(temp_name)
+            self._identities[temp_name] = _identity(os.fstat(temp.fileno()))
         try:
             with temp:
                 if content:
@@ -96,59 +120,36 @@ class TempFileManager:
         # v36.5: 线程安全地添加到列表
         with self._instance_lock:
             self.temp_dirs.append(temp_dir)
+            self._identities[temp_dir] = _identity(os.lstat(temp_dir))
 
         return temp_dir
 
-    def release_file(self, path):
-        """Only release paths allocated by this manager. Never touch user files."""
+    def _release(self, path, *, directory):
+        paths = self.temp_dirs if directory else self.temp_files
         with self._instance_lock:
-            if not path or path not in self.temp_files:
+            if not path or path not in paths:
                 return False
             try:
-                os.unlink(path)
-            except FileNotFoundError:
-                pass
+                if not _release_owned(path, self._identities.get(path), directory=directory):
+                    return False
             except OSError:
-                return False
-            self.temp_files.remove(path)
+                return False  # 保留登记，退出时可以重试
+            paths.remove(path)
+            self._identities.pop(path, None)
             return True
 
+    def release_file(self, path):
+        return self._release(path, directory=False)
+
+    def release_dir(self, path):
+        return self._release(path, directory=True)
+
     def cleanup(self):
-        """清理所有临时文件和目录（v36.5: 线程安全）
-
-        Returns:
-            list: 清理过程中的错误列表
-        """
-        errors = []
-
-        # v36.5: 线程安全地复制列表
+        """v36.5: 只回收已登记的对象，错误信息不含用户路径。"""
         with self._instance_lock:
-            files_to_clean = self.temp_files[:]
-            dirs_to_clean = self.temp_dirs[:]
-
-        # 清理文件
-        for f in files_to_clean:
-            try:
-                if os.path.exists(f):
-                    os.remove(f)
-                    with self._instance_lock:
-                        if f in self.temp_files:
-                            self.temp_files.remove(f)
-            except (OSError, IOError) as e:
-                errors.append(f"清理文件失败（{type(e).__name__}）")
-
-        # 清理目录
-        for d in dirs_to_clean:
-            try:
-                if os.path.exists(d):
-                    import shutil
-                    shutil.rmtree(d)
-                    with self._instance_lock:
-                        if d in self.temp_dirs:
-                            self.temp_dirs.remove(d)
-            except (OSError, IOError) as e:
-                errors.append(f"清理目录失败（{type(e).__name__}）")
-
+            files, dirs = self.temp_files[:], self.temp_dirs[:]
+        errors = ["清理文件失败" for path in files if not self.release_file(path)]
+        errors.extend("清理目录失败" for path in dirs if not self.release_dir(path))
         return errors
 
     def __del__(self):

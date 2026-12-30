@@ -16,6 +16,17 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 
 
+def request_output_passwords(dialog):
+    """cp72: 一个窗口只处理一次密码设置。"""
+    try:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            return dialog.open_password, dialog.edit_password
+    finally:
+        dialog.input_open.setText("")
+        dialog.input_edit.setText("")
+        dialog.deleteLater()
+
+
 class EncryptSettingsDialog(QDialog):
     """cp72: 文档加密设置弹框（单弹框双密码）。
 

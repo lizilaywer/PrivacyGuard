@@ -25,6 +25,16 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 
 
+def request_credentials(dialog):
+    """cp113: 读取结果后清空输入框，包括取消和密码重试。"""
+    try:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            return dialog.password, dialog.action
+    finally:
+        dialog.input_password.setText("")
+        dialog.deleteLater()
+
+
 class PasswordOpenDialog(QDialog):
     """cp113: 打开加密文档时输入密码 + 选择动作。
 

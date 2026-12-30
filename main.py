@@ -20,19 +20,18 @@ import copy  # v40.3.7: 配置回填时深拷贝默认值
 import shutil
 import threading  # v36.5: 线程锁支持
 import atexit  # v36.2: 用于确保临时文件清理
-import tempfile  # v36.2: 临时文件管理
-import traceback  # v37.0.5: 异常追踪
 from pathlib import Path
-from bs4 import BeautifulSoup
 from privacyguard.utils.security import validate_safe_path, resource_path
 from privacyguard.utils.exceptions import (
     ConversionError,
 )
 # v37.8.11 P0-3: 统一日志框架，替代散落的 print 调试输出
-from privacyguard.utils.logger import init_logging, get_logger, _resolve_log_dir
+from privacyguard.utils.logger import init_logging, get_logger, log_unhandled, _resolve_log_dir
 
 logger = get_logger("main")
 from privacyguard.utils.temp_manager import TempFileManager
+from privacyguard.ui.dialogs.encrypt_dialog import request_output_passwords
+from privacyguard.ui.dialogs.password_open_dialog import request_credentials
 from privacyguard.utils.app_paths import default_config_path, resource_root
 from privacyguard.utils.license_notice import COPYRIGHT_HOLDER, COPYRIGHT_YEAR, NOTICE_URL
 from privacyguard.utils.document_source import SourceRevision
@@ -52,11 +51,8 @@ from privacyguard.ui import watermark_ocr, watermark_review, wrap_review
 from privacyguard.workers.image_merge import ImageMergeWorker
 from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
 from privacyguard.workers.ocr_worker import OCRWorker as _ModularOCRWorker
-from privacyguard.utils.doc_converter import convert_doc_to_docx as _shared_convert_doc_to_docx
 from privacyguard.session_store import flush_pending_draft  # cp88: 会话草稿存储
 
-from docx.opc.exceptions import PackageNotFoundError
-from zipfile import BadZipFile  # cp113: 加密 docx（OLE2 容器）被 python-docx 当 ZIP 解析时抛此
 
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
                              QGridLayout,
@@ -180,7 +176,7 @@ class SimpleConfig:
                 self.save()
                 logger.info("[配置系统] 已从 config.json.template 初始化本地配置")
         except (OSError, IOError, json.JSONDecodeError, TypeError) as e:
-            logger.error("[配置系统] 从模板初始化配置失败: %s", e)
+            logger.error("[配置系统] 从模板初始化配置失败: %s", type(e).__name__)
 
     def save(self):
         """将当前配置写回磁盘（原子写 + 0600 权限）。
@@ -281,7 +277,7 @@ def _migrate_legacy_idcard_pattern(cfg):
             logger.info("[配置迁移] 身份证号正则已升级为 V2 严格版本（cp49）")
             return True
     except Exception as e:
-        logger.error("[配置迁移] 身份证号正则升级失败: %s", e)
+        logger.error("[配置迁移] 身份证号正则升级失败: %s", type(e).__name__)
     return False
 
 
@@ -374,7 +370,7 @@ def _ensure_preset_rule(cfg, rule_name, pattern, description, enabled=True):
         logger.info("[配置迁移] 已注入新预设规则「%s」（cp135）", rule_name)
         return True
     except Exception as e:
-        logger.error("[配置迁移] 注入预设规则「%s」失败: %s", rule_name, e)
+        logger.error("[配置迁移] 注入预设规则「%s」失败: %s", rule_name, type(e).__name__)
         return False
 
 
@@ -407,7 +403,7 @@ def _upgrade_legacy_birthdate_rule(cfg):
         logger.info("[配置迁移] 已升级预设规则「出生年月」正则（cp135：新增 日期+生 模式）")
         return True
     except Exception as e:
-        logger.error("[配置迁移] 升级出生年月规则失败: %s", e)
+        logger.error("[配置迁移] 升级出生年月规则失败: %s", type(e).__name__)
         return False
 
 
@@ -466,7 +462,6 @@ APP_VERSION = read_app_version()
 # VERSION 直接等于纯版本号，不再附加描述性后缀
 # 版本号唯一来源是 version.txt，所有界面显示引用此变量
 VERSION = APP_VERSION
-PREVIEW_FONT_STACK = '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif'
 from privacyguard.utils.helpers_pdf import *  # noqa: F401, F403 — v37.8.11 P0-3: helpers 按域拆分，5 模块 star import 等价原 helpers.*
 from privacyguard.utils.helpers_word_rules import *  # noqa: F401, F403
 from privacyguard.utils.helpers_word_doc import *  # noqa: F401, F403
@@ -625,7 +620,7 @@ class _RegionOCRWorker(QThread):
             text, self.reading_turn = read_selection(self._img, results, engine)
             self.finished_ok.emit(text)
         except Exception as e:
-            logger.error("[cp65] 区域 OCR 后台识别失败: %s: %s", type(e).__name__, e)
+            logger.error("[cp65] 区域 OCR 后台识别失败: %s", type(e).__name__)
             self.failed.emit()
 
 
@@ -752,8 +747,8 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         # 用户在 PasswordOpenDialog 选择"解除"时 pdf_open_password 清空（导出不加密），
         # 但原文件仍加密，OCR/save_pdf 从磁盘重读仍需此密码认证。
         self._pdf_auth_password = ""
-        # cp113: Word 打开密码（仅解密用，python-docx 不支持重新加密保存）
-        self.word_open_password = ""
+        # cp113: Word 密码仅在解密时使用，主窗口只管理工作副本。
+        self.converted_temp_dir = None
         # cp81: 全文搜索状态（扫描页 OCR 文本会话级缓存 + worker 句柄）
         self._search_ocr_cache = {}
         self._search_worker = None
@@ -876,7 +871,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
 
         except (OSError, IOError, KeyError, ValueError, ImportError) as e:
             # 检测失败（注册表读取错误、环境变量异常等），默认浅色
-            logger.warning("[MainWindow] 主题检测失败: %s", e)
+            logger.warning("[MainWindow] 主题检测失败: %s", type(e).__name__)
             return 'light'
 
     def _restore_window_state(self):
@@ -1016,32 +1011,14 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         if not asset_dir:
             return
 
-        try:
-            if os.path.isdir(asset_dir):
-                shutil.rmtree(asset_dir, ignore_errors=True)
-        except Exception as e:
-            logger.warning("[清理] 删除 Word 预览图片目录失败: %s", e)
-
-        temp_manager = getattr(self, "temp_manager", None)
-        instance_lock = getattr(temp_manager, "_instance_lock", None)
-        temp_dirs = getattr(temp_manager, "temp_dirs", None)
-        if temp_manager is not None and instance_lock is not None and isinstance(temp_dirs, list):
-            try:
-                with instance_lock:
-                    if asset_dir in temp_dirs:
-                        temp_dirs.remove(asset_dir)
-            except Exception:
-                pass
-
+        if not self.temp_manager.release_dir(asset_dir):
+            logger.warning("[清理] Word 预览目录未清理，退出时重试")
         self._word_preview_assets_dir = None
 
     def _create_word_preview_asset_dir(self):
         """创建当前 Word 预览使用的图片资源目录。"""
         self._cleanup_word_preview_assets_dir()
-        if hasattr(self, "temp_manager") and self.temp_manager is not None:
-            asset_dir = self.temp_manager.create_temp_dir()
-        else:
-            asset_dir = tempfile.mkdtemp(prefix="pg_word_preview_")
+        asset_dir = self.temp_manager.create_temp_dir()
         self._word_preview_assets_dir = asset_dir
         self._word_preview_resources.begin(asset_dir)
         return asset_dir
@@ -1299,8 +1276,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.pdf_edit_password = ""
         # cp114: 重置磁盘重读认证密码
         self._pdf_auth_password = ""
-        # cp113: 重置 Word 打开密码
-        self.word_open_password = ""
+        # cp113: Word 打开密码由解密窗口用后释放。
         if hasattr(self, "btn_encrypt"):
             self._refresh_encrypt_button_state()
         # cp81: 搜索状态重置：停 worker、清 OCR 缓存、收面板清结果
@@ -1330,13 +1306,13 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 # 隐藏
                 self.word_preview.hide()
             except Exception as e:
-                logger.warning("[清理] 清理 word_preview 时出错: %s", e)
+                logger.warning("[清理] 清理 word_preview 时出错: %s", type(e).__name__)
         if hasattr(self, 'word_preview_replaced') and self.word_preview_replaced:
             try:
                 clear_word_view(self.word_preview_replaced)
                 self.word_preview_replaced.hide()
             except Exception as e:
-                logger.warning("[清理] 清理 word_preview_replaced 时出错: %s", e)
+                logger.warning("[清理] 清理 word_preview_replaced 时出错: %s", type(e).__name__)
 
         # 3. 关闭 PDF 文档
         if self.doc:
@@ -1356,7 +1332,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             try:
                 self.doc.close()
             except Exception as e:
-                logger.warning("[清理] 关闭 PDF 文档时出错: %s", e)
+                logger.warning("[清理] 关闭 PDF 文档时出错: %s", type(e).__name__)
             self.doc = None
 
         self.temp_manager.release_file(getattr(self, "_image_source", None))
@@ -1372,6 +1348,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         self.doc_type = None
         self.file_path = None
         self._source_revision = None
+        self._word_input_source_path = None
         self.word_compare_mode = False
         self.word_compare_user_hidden = False
         self.image_merge_in_progress = False
@@ -1455,7 +1432,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             canvas.update_content(pixmap, scale, ocr_rects, manual_rects)
             return True
         except RuntimeError as e:
-            logger.error("[错误] 更新 canvas 时出错: %s", e)
+            logger.error("[错误] 更新 canvas 时出错: %s", type(e).__name__)
             return False
 
     def _safe_canvas_set_mask_color(self, canvas, color):
@@ -1466,7 +1443,7 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             canvas.set_mask_color(color)
             return True
         except RuntimeError as e:
-            logger.error("[错误] 设置 canvas 颜色时出错: %s", e)
+            logger.error("[错误] 设置 canvas 颜色时出错: %s", type(e).__name__)
             return False
 
     def _is_word_web_view_valid(self, web_view):
@@ -1560,12 +1537,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 logger.debug("[清理] 关闭 doc 出错（可忽略）: %s", type(e).__name__)
         from privacyguard.ui.word_preview_resources import stop_word_preview
         stop_word_preview(self)
-        # 清理临时文件
-        if hasattr(self, 'temp_manager'):
+        # 先释放当前工作副本，余下占用项由管理器统一重试。
+        if hasattr(self, "temp_manager"):
+            self._cleanup_temp_file()
             self.temp_manager.cleanup()
-
-        # 清理旧版临时文件
-        self._cleanup_temp_file()
 
     # v22.4: 移除 eventFilter，直接在 SinglePageCanvas.mousePressEvent 中处理
 
@@ -4674,10 +4649,10 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             return
         dlg = EncryptSettingsDialog(self, open_pw=self.pdf_open_password,
                                     edit_pw=self.pdf_edit_password)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        passwords = request_output_passwords(dlg)
+        if passwords is None:
             return
-        self.pdf_open_password = dlg.open_password
-        self.pdf_edit_password = dlg.edit_password
+        self.pdf_open_password, self.pdf_edit_password = passwords
         self._refresh_encrypt_button_state()
         if self.pdf_open_password or self.pdf_edit_password:
             self._set_info_bar_message("🔒 已配置加密，将在点击“导出”保存时生效")
@@ -4846,118 +4821,6 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                 self.word_compare_layout.setStretch(1, 0)
 
         self._configure_word_scroll_sync_panels()
-
-    def _build_replaced_preview_fragment(self, source_text, merged_matches):
-        """根据合并后的匹配区间构建右侧预览片段（统一高亮样式）。"""
-        from html import escape as html_escape
-
-        source_label_map = {
-            "rule": "规则替换",
-            "manual": "手动脱敏",
-            "ocr": "智能脱敏"
-        }
-        segments = build_replaced_preview_segments(source_text, merged_matches, self.replacement_text)
-        fragment_parts = []
-
-        for segment in segments:
-            value = segment.get("value", "")
-            if value is None:
-                value = ""
-            if not isinstance(value, str):
-                value = str(value)
-            escaped_value = html_escape(value).replace("\n", "<br/>")
-
-            if segment.get("type") != "replacement":
-                fragment_parts.append(escaped_value)
-                continue
-
-            source = str(segment.get("source", "rule"))
-            title = source_label_map.get(source, "文本替换")
-            rule_name = str(segment.get("rule_name", "")).strip()
-            if rule_name:
-                title = f"{title} ({rule_name})"
-
-            title_attr = html_escape(title)
-            source_attr = html_escape(source)
-            fragment_parts.append(
-                f'<mark class="replace-preview-highlight" data-source="{source_attr}" title="{title_attr}">{escaped_value}</mark>'
-            )
-
-        return "".join(fragment_parts)
-
-    def _build_word_replaced_preview_html(self, base_html):
-        """构建替换后 HTML（右侧只读预览）。"""
-        if not base_html:
-            return ""
-
-        text_blocks = {}
-        for key, data in self.word_data.items():
-            text = data.get("text", "")
-            if text:
-                # P2: 移除误导性的 "escaped" 字段（原值为未转义原文且从不被读取）
-                text_blocks[key] = {"text": text}
-
-        try:
-            html = self._add_data_key_attributes(base_html, text_blocks)
-            soup = BeautifulSoup(html, "html.parser")
-            for element in soup.find_all(attrs={"data-key": True}):
-                key = element.get("data-key")
-                if not key or key not in self.word_data:
-                    continue
-
-                source_text = self.word_data[key].get("text", "")
-                merged_matches = merge_word_matches_with_priority(
-                    source_text,
-                    self.word_replace_rules,
-                    self.replacement_text,
-                    soft_breaks=self.word_data[key].get("_soft_breaks"),
-                    manual_matches=self.word_data[key].get("manual", []),
-                    # cp63: 关键词行内替换（find|replace）优先于统一替换文本
-                    ocr_matches=resolve_word_ocr_replacements(
-                        self.word_data[key].get("ocr", []),
-                        getattr(self, "custom_keyword_rules", None),
-                        self.replacement_text
-                    )
-                )
-                if not merged_matches:
-                    continue
-
-                replaced_fragment = self._build_replaced_preview_fragment(source_text, merged_matches)
-                element.clear()
-                fragment_soup = BeautifulSoup(replaced_fragment, "html.parser")
-                children = list(fragment_soup.contents)
-                if children:
-                    for child in children:
-                        element.append(child)
-                else:
-                    element.append(source_text)
-
-            replaced_html = self._wrap_html_document(str(soup))
-            style = f"""
-            <style>
-                body {{ font-family: {PREVIEW_FONT_STACK}; padding: 20px; line-height: 1.6; }}
-                p:empty {{ display: none; margin: 0; }}
-                table {{ border-collapse: collapse; width: 100%; margin: 10px 0; }}
-                td, th {{ border: 1px solid #ddd; padding: 8px; }}
-                mark.replace-preview-highlight {{
-                    background-color: #ffd666;
-                    color: #2b1f00;
-                    border-radius: 3px;
-                    padding: 0 2px;
-                    box-decoration-break: clone;
-                    -webkit-box-decoration-break: clone;
-                    box-shadow: inset 0 -1px 0 rgba(43, 31, 0, 0.20);
-                }}
-            </style>
-            """
-            if "<head>" in replaced_html:
-                replaced_html = replaced_html.replace("<head>", "<head>" + style, 1)
-            else:
-                replaced_html = style + replaced_html
-            return replaced_html
-        except (TypeError, ValueError, AttributeError, RuntimeError) as e:
-            logger.error("[WordReplacePreview] 构建替换预览失败: %s", e)
-            return self._wrap_html_document(base_html)
 
     def start_batch_replace(self, file_paths=None):
         """启动 Word 批量替换（支持 .docx + .doc）。"""
@@ -5215,27 +5078,28 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
         file_name = os.path.basename(fname)
         while True:
             dlg = PasswordOpenDialog(self, file_name=file_name, file_type="pdf")
-            if dlg.exec() != QDialog.DialogCode.Accepted:
+            credentials = request_credentials(dlg)
+            if credentials is None:
                 return None if needs_user_pw else ("", "", "")
-            pw = dlg.password
+            pw, action = credentials
             # fitz.authenticate 返回权限位（>0 成功，0 失败）
             from privacyguard.utils.pdf_page_edit import confirm_access
             if confirm_access(candidate, pw) != "ok":
                 QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
                 continue
             # 验证成功，按 action 设置导出加密状态
-            action = dlg.action
             # cp114: 无论何种动作，pw 已通过 authenticate 验证，
             # 原文件仍加密，后续 OCR/save_pdf 从磁盘重读需此密码认证
             if action == "remove":
                 return pw, "", ""
             if action == "change":
                 new_dlg = EncryptSettingsDialog(self)
-                if new_dlg.exec() == QDialog.DialogCode.Accepted:
-                    return pw, new_dlg.open_password, new_dlg.edit_password
+                passwords = request_output_passwords(new_dlg)
+                if passwords is not None:
+                    return pw, *passwords
             return pw, pw, ""
 
-    def _open_pdf_file(self, fname):
+    def _open_pdf_file(self, fname, *, image_suggestion=None):
         """cp113/114: 打开、认证和验证候选文档后再释放原工作台。"""
         safe, reason = validate_safe_path(fname, allowed_extensions=['.pdf'])
         if not safe:
@@ -5265,9 +5129,11 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
                                  f"PDF 文件无法打开：{os.path.basename(fname)}\n"
                                  f"{type(error).__name__}，请检查文件后重试。")
             return
-        if fname != getattr(self, "_image_source", None):
-            self._cleanup_before_open()
-            self._cleanup_temp_file()
+        self._cleanup_before_open()
+        self._cleanup_temp_file()
+        if image_suggestion is not None:
+            self._image_source = fname
+            self._image_export_suggestion = image_suggestion
         self.reset_review()
         self._pdf_modified = False
         self.image_merge_in_progress = False
@@ -5315,295 +5181,25 @@ class MainWindow(ReviewMixin, PageViewMixin, WordPreviewMixin, SettingsActionsMi
             wrap_review.offer(self)
         else:
             watermark_review.schedule(self)
-
-    def _decrypt_word_for_open(self, fname):
-        """cp113: 弹密码框解密加密 docx，返回 (load_path, password, action)。
-
-        解密临时文件写入 temp_manager 追踪的临时目录，保留原 basename
-        （使预览/保存读取一致、标题显示原文件名），并复用 converted_temp_file
-        清理机制（_cleanup_temp_file 会在下次打开/退出时清理）。
-
-        Args:
-            fname: 加密 docx 原始路径
-
-        Returns:
-            (load_path, password, action):
-              load_path=None 表示用户取消；否则为解密后的临时 docx 路径。
-              action 为 PasswordOpenDialog 返回的动作（"open"/"remove"）。
-        """
-        from privacyguard.utils.word_crypto import decrypt_docx_to_temp
-
-        # cp113: 新文件验证通过后才能释放原工作台的解密副本。
-        temp_dir = self.temp_manager.create_temp_dir()
-        base_name = os.path.basename(fname)
-        output_path = os.path.join(temp_dir, base_name)
-
-        while True:
-            dlg = PasswordOpenDialog(self, file_name=base_name, file_type="word")
-            if dlg.exec() != QDialog.DialogCode.Accepted:
-                return None, "", ""  # 用户取消
-            pw = dlg.password
-            try:
-                decrypt_docx_to_temp(fname, pw, output_path)
-            except ValueError:
-                QMessageBox.warning(self, "密码错误", "密码不正确，请重试。")
-                continue
-            except (OSError, TypeError) as e:
-                QMessageBox.critical(self, "解密失败", f"Word 文档解密失败：{e}")
-                return None, "", ""
-            # 完整加载成功后才登记为当前工作副本。
-            return output_path, pw, dlg.action
+        return True
 
     def _open_word_docx(self, fname):
-        """打开 DOCX 文件"""
-        try:
-            from docx import Document
-            from privacyguard.utils.word_crypto import is_encrypted_docx
-
-            # cp113: 加密 docx 先弹密码框解密到临时文件（保留原 basename，供预览/保存读取）
-            word_pw = ""
-            word_action = ""
-            load_path = fname
-            if is_encrypted_docx(fname):
-                load_path, word_pw, word_action = self._decrypt_word_for_open(fname)
-                if load_path is None:
-                    return  # 用户取消
-
-            revision = SourceRevision.capture(load_path)
-            word_doc = Document(load_path)
-            from privacyguard.utils.word_parts import build_word_data
-            notes = {}
-            word_data = build_word_data(word_doc, risks=notes)
-            revision.verify()
-            self._cleanup_before_open()
-            if load_path != getattr(self, "converted_temp_file", None):
-                self._cleanup_temp_file()
-            if load_path != fname:
-                self.converted_temp_file = load_path
-                self.converted_temp_dir = os.path.dirname(load_path)
-
-            # 打开新文件时失效缓存，避免复用旧 HTML
-            self._reset_word_preview_cache()
-            self.image_merge_in_progress = False
-            self.image_merge_total_images = 0
-            self._reset_batch_session_state()
-            self.word_compare_mode = False
-            self.word_compare_user_hidden = False
-            self.word_doc = word_doc
-            self._source_revision = revision
-            self.file_path = load_path  # cp113: 加密文档指向解密临时文件，预览/保存读取一致
-            self._word_input_source_path = fname
-            self.word_open_password = word_pw
-            self.doc_type = 'docx'
-            self.doc = None  # 清空 PDF 文档对象
-            self.page_data = {}
-            self._word_scan_meta = None  # W8: 新文档重置扫描状态，避免沿用旧文档的完成标记
-
-            self.word_data = word_data
-            self._word_picture_count = sum(n for label, n in notes.items() if label.startswith("图片"))
-            self.load_word_review()
-
-            # 启用按钮
-            self.btn_scan.setEnabled(True)
-            self.btn_save.setEnabled(True)
-
-            # 根据规则与现有脱敏结果决定是否默认显示双栏预览
-            self.word_compare_mode = self._has_word_replacement_candidates()
-            self._sync_ui_mode()
-
-            # 显示 HTML 预览
-            self.render_word_preview()
-
-            self._clear_info_bar_message()
-            # cp113: 加密 Word 打开提示（python-docx 不支持加密保存）
-            tips = []
-            if word_action == "remove":
-                tips.append("🔓 Word 已解除密码，导出时不带密码")
-            elif word_action == "open":
-                tips.append("ℹ️ Word 已打开。导出时不带密码（python-docx 不支持加密保存）")
-            images = self._word_picture_count
-            if images:
-                tips.append(f"含 {images} 处图片，图中文字不会自动替换，请另行核对。")
-            if tips:
-                self._set_info_bar_message("  ".join(tips))
-
-        except (OSError, ValueError, KeyError, PackageNotFoundError, BadZipFile, ExportValidationError) as e:
-            # W7: 损坏/伪装 docx 抛 PackageNotFoundError；加密 docx 已在上方提前处理
-            QMessageBox.critical(self, "错误", f"打开 Word 文档失败: {str(e)}")
+        from privacyguard.ui.word_open import open_word
+        return open_word(self, fname)
 
     def _open_word_doc(self, fname):
-        """打开 .doc 文件（通过转换为 .docx）"""
-
-        # 检查系统支持（v35.1: 使用增强的跨平台检测）
-        support_info = self._check_doc_support()
-        method = support_info['recommended']
-
-        if not method:
-            # 无可用工具，显示安装指南
-            self._show_doc_install_guide()
-            return
-
-        # 显示格式限制提示
-        tool_name = "LibreOffice" if method == 'libreoffice' else "antiword"
-        reply = QMessageBox.question(
-            self,
-            "格式提示",
-            f".doc 是旧版 Word 格式，将使用 {tool_name} 转换。\n\n"
-            f"{'（antiword 只保留纯文本，会丢失格式）' if method == 'antiword' else '转换后可能丢失部分格式。'}\n\n"
-            "建议先在 Word 中另存为 .docx 格式以获得最佳效果。\n\n"
-            "是否继续转换？",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-
-        if reply == QMessageBox.StandardButton.No:
-            return
-
-        # 转换并打开
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            self._cleanup_before_open()
-            self._cleanup_temp_file()
-            docx_path = self._convert_doc_to_docx(fname, method)
-            if docx_path:
-                # 使用转换后的文件打开
-                self.converted_temp_file = docx_path  # 保存临时文件路径以便后续清理
-                self._open_word_docx(docx_path)
-                if self.file_path == docx_path and self.word_doc is not None:
-                    self._word_input_source_path = fname
-                    self.load_word_review()
-                self._set_info_bar_message("📝 已完成 .doc 转换，现已进入 Word 替换工作台。")
-        except (IOError, OSError, ValueError, RuntimeError) as e:
-            QMessageBox.critical(self, "转换失败", f"无法转换 .doc 文件:\n{str(e)}")
-        finally:
-            QApplication.restoreOverrideCursor()
-
-    def _check_doc_support(self):
-        """检查系统是否支持 .doc 格式（v35.1: 增强跨平台检测）"""
-        import shutil
-
-        result = {
-            'libreoffice': False,
-            'antiword': False,
-            'recommended': None
-        }
-
-        # W10: LibreOffice 探测统一委托 doc_converter.resolve_soffice_cmd，
-        # 消除 main.py 与 doc_converter.py 双份探测逻辑口径不一致（Linux 别名、
-        # macOS PATH 兜底）导致的"UI 判定与转换器实际能力分叉"问题。
-        try:
-            from privacyguard.utils.doc_converter import resolve_soffice_cmd
-            resolved = resolve_soffice_cmd()
-            if os.path.isabs(resolved):
-                result['libreoffice'] = os.path.exists(resolved)
-            else:
-                result['libreoffice'] = shutil.which(resolved) is not None
-        except Exception:
-            result['libreoffice'] = False
-
-        # 检查 antiword
-        if shutil.which('antiword'):
-            result['antiword'] = True
-
-        # 确定推荐方案
-        if result['libreoffice']:
-            result['recommended'] = 'libreoffice'
-        elif result['antiword']:
-            result['recommended'] = 'antiword'
-
-        return result
-
-    def _show_doc_install_guide(self):
-        """显示 .doc 转换工具安装指南（v35.1 新增）"""
-        import platform
-        system = platform.system()
-
-        if system == 'Darwin':  # macOS
-            guide = """
-<h3>安装 LibreOffice（推荐）</h3>
-<p>在终端执行：</p>
-<code style="background:#f5f5f5;padding:8px;display:block;">brew install --cask libreoffice</code>
-
-<h4 style="margin-top:16px;">或使用轻量级方案 antiword</h4>
-<p>在终端执行：</p>
-<code style="background:#f5f5f5;padding:8px;display:block;">brew install antiword</code>
-<p style="color:#666;margin-top:8px;">注：antiword 只能提取纯文本，会丢失格式</p>
-"""
-        elif system == 'Windows':
-            guide = """
-<h3>安装 LibreOffice（推荐）</h3>
-<p>请从官网下载安装：</p>
-<a href="https://www.libreoffice.org/download/download/">https://www.libreoffice.org/download/</a>
-<p style="margin-top:8px;">选择 Windows 版本下载并安装</p>
-
-<h4 style="margin-top:16px;">安装后重启本软件即可</h4>
-"""
-        else:  # Linux
-            guide = """
-<h3>安装 LibreOffice（推荐）</h3>
-<p>根据您的发行版执行：</p>
-<code style="background:#f5f5f5;padding:8px;display:block;">
-# Debian/Ubuntu
-sudo apt install libreoffice
-
-# Fedora
-sudo dnf install libreoffice
-
-# Arch Linux
-sudo pacman -S libreoffice
-</code>
-
-<h4 style="margin-top:16px;">或使用轻量级方案 antiword</h4>
-<code style="background:#f5f5f5;padding:8px;display:block;">
-# Debian/Ubuntu
-sudo apt install antiword
-
-# Fedora
-sudo dnf install antiword
-</code>
-<p style="color:#666;margin-top:8px;">注：antiword 只能提取纯文本，会丢失格式</p>
-"""
-
-        msg = QMessageBox(self)
-        msg.setWindowTitle("缺少 .doc 转换工具")
-        msg.setTextFormat(Qt.TextFormat.RichText)
-        msg.setText(guide)
-        msg.setIcon(QMessageBox.Icon.Information)
-        msg.setStyleSheet("""
-            QMessageBox {
-                min-width: 450px;
-            }
-            QLabel {
-                min-width: 400px;
-            }
-        """)
-        msg.exec()
-
-    def _convert_doc_to_docx(self, doc_path, method='libreoffice'):
-        """v37.7.6: 委托给共享转换模块。"""
-        from privacyguard.utils.doc_converter import (
-            convert_with_antiword,
-        )
-        try:
-            if method == 'libreoffice':
-                docx_path, temp_dir = _shared_convert_doc_to_docx(doc_path)
-                self.converted_temp_file = docx_path
-                # P1-1: 跟踪转换目录（含原始 source.doc），供 _cleanup_temp_file 完整清理，
-                # 避免未脱敏原文永久滞留系统临时目录。
-                self.converted_temp_dir = temp_dir
-                return docx_path
-            elif method == 'antiword':
-                temp_dir = self.temp_manager.create_temp_dir()
-                return convert_with_antiword(doc_path, temp_dir=temp_dir)
-            else:
-                raise ValueError(f"不支持的转换方法: {method}")
-        except ConversionError:
-            raise
-        except (OSError, IOError, RuntimeError, ValueError) as e:
-            raise ConversionError(f"转换出错: {e}", "请尝试在 Word 中手动另存为 .docx 格式")
+        from privacyguard.ui.word_open import open_legacy_word
+        return open_legacy_word(self, fname)
 
     def _open_images_merge(self, image_paths):
         """处理图片合并为PDF"""
+        temp_pdf = None
         try:
+            # P1-6: 新的图片请求只替换旧的合并任务，不提前丢弃旧工作台。
+            if getattr(self, "merge_worker", None) is not None:
+                self._merge_generation += 1
+                previous, self.merge_worker = self.merge_worker, None
+                self._stop_worker_safely(previous, label="合并线程", retire=True)
             self.image_merge_in_progress = True
             self.image_merge_total_images = len(image_paths)
             self._set_ui_mode("image_merge")
@@ -5618,9 +5214,7 @@ sudo dnf install antiword
                 image_paths = dlg.get_ordered_paths()
                 self.image_merge_total_images = len(image_paths)
 
-            self._cleanup_before_open()
-            self._cleanup_temp_file()
-            self.image_merge_in_progress = True
+            # 先在独立副本中处理。合并成功并重开核对后再切换工作台。
             self.image_merge_total_images = len(image_paths)
             self._set_ui_mode("image_merge")
             # 2. 仅建议另存位置，绝不自动向原图目录写入合并副本。
@@ -5636,35 +5230,31 @@ sudo dnf install antiword
             self._merge_generation = getattr(self, "_merge_generation", 0) + 1
             _merge_gen = self._merge_generation
             self.merge_worker = ImageMergeWorker(image_paths, temp_pdf, parent=self)
-            self.merge_worker.progress_signal.connect(self.progress.setValue)
+            self.merge_worker.progress_signal.connect(
+                lambda n: self.progress.setValue(n) if self._merge_generation == _merge_gen else None)
             self.merge_worker.finished_signal.connect(
-                lambda p, g=_merge_gen: self._on_merge_finished(p, final_path, g))
+                lambda p: self._on_merge_finished(p, final_path, _merge_gen, reserved=temp_pdf))
             self.merge_worker.error_signal.connect(
-                lambda msg, g=_merge_gen: self._on_merge_error(msg)
-                if g == self._merge_generation and not getattr(self, "_closing", False) else None)
+                lambda msg: self._on_merge_error(msg, temp_pdf, _merge_gen))
             start_pdf_worker(self.merge_worker)
 
             self._set_info_bar_message(f"正在合并 {len(image_paths)} 张图片...")
             self._refresh_workbench_context()
 
         except (IOError, OSError, ValueError, RuntimeError) as e:
+            self.temp_manager.release_file(temp_pdf)
             self.image_merge_in_progress = False
             self.image_merge_total_images = 0
             self._sync_ui_mode()
             QMessageBox.critical(self, "错误", f"启动图片合并失败: {str(e)}")
 
-    def _on_merge_finished(self, temp_pdf, final_path, generation):
+    def _on_merge_finished(self, temp_pdf, final_path, generation, *, reserved=None):
         """合并完成回调（P1-6: generation 守卫防止陈旧合并覆盖用户新打开的文档）"""
         try:
             # P1-6: 若合并进行期间用户打开了别的文件或发起新合并（generation 已变），
             # 不自动覆盖当前文档，仅清理临时文件后返回。
             if getattr(self, "_closing", False) or generation != getattr(self, "_merge_generation", 0):
                 logger.info("[merge] 陈旧合并完成（generation 已变），仅清理临时文件不自动打开")
-                try:
-                    if temp_pdf and os.path.exists(temp_pdf):
-                        os.remove(temp_pdf)
-                except OSError:
-                    pass
                 return
             # P2: worker 取消时发空路径——仅重置 UI 状态，不移动/打开/报错
             if not temp_pdf:
@@ -5674,18 +5264,26 @@ sudo dnf install antiword
                 self._sync_ui_mode()
                 return
             self.image_merge_in_progress = False
-            self._image_source = temp_pdf
-            self._image_export_suggestion = final_path
-            self._open_pdf_file(temp_pdf)
-            self._set_info_bar_message("图片已在临时工作区打开。请用“保存”导出 PDF。")
+            if self._open_pdf_file(temp_pdf, image_suggestion=final_path):
+                self._set_info_bar_message("图片已在临时工作区打开。请用“保存”导出 PDF。")
+            else:
+                self.image_merge_total_images = 0
+                self._sync_ui_mode()
 
         except (IOError, OSError, ValueError) as e:
             self.image_merge_in_progress = False
             self.image_merge_total_images = 0
+            self._sync_ui_mode()
             QMessageBox.critical(self, "错误", f"保存合并文件失败: {str(e)}")
+        finally:
+            if (reserved or temp_pdf) != getattr(self, "_image_source", None):
+                self.temp_manager.release_file(reserved or temp_pdf)
 
-    def _on_merge_error(self, error_msg):
+    def _on_merge_error(self, error_msg, temp_pdf, generation):
         """合并错误回调"""
+        self.temp_manager.release_file(temp_pdf)
+        if generation != self._merge_generation or getattr(self, "_closing", False):
+            return
         self.image_merge_in_progress = False
         self.image_merge_total_images = 0
         self._set_info_bar_message("✗ 合并失败")
@@ -5693,42 +5291,11 @@ sudo dnf install antiword
         QMessageBox.critical(self, "合并失败", error_msg)
 
     def _cleanup_temp_file(self):
-        """清理转换产生的临时文件（v36.1 安全修复：跨平台安全清理）"""
-        import tempfile
-
-        if hasattr(self, 'converted_temp_file') and self.converted_temp_file:
-            try:
-                # P1-1: 优先清理已跟踪的转换目录（含原始 source.doc + 输出 source.docx）。
-                # 旧实现仅当目录为空才 rmdir，导致原始未脱敏 .doc 永久滞留系统临时目录，
-                # 对脱敏工具是核心保密失败。改为 rmtree 整个 own-temp 目录彻底清理。
-                temp_dir = getattr(self, 'converted_temp_dir', None) or os.path.dirname(self.converted_temp_file)
-
-                # 获取系统临时目录（跨平台：Windows 返回 C:\Users\...\AppData\Local\Temp，macOS/Linux 返回 /tmp 或 /var/tmp）
-                system_temp_dir = tempfile.gettempdir()
-
-                # 规范化路径进行比较（处理大小写敏感/不敏感、路径分隔符等）
-                norm_temp_dir = os.path.normcase(os.path.abspath(temp_dir))
-                norm_system_temp = os.path.normcase(os.path.abspath(system_temp_dir))
-
-                # 安全检查：只有当目录位于系统临时目录下，且不是系统临时目录本身时才删除
-                if (norm_temp_dir.startswith(norm_system_temp + os.sep) and
-                    norm_temp_dir != norm_system_temp):
-                    try:
-                        if os.path.isdir(temp_dir):
-                            # rmtree 整个目录：同时删除 source.doc 原件与 source.docx 输出，
-                            # 彻底消除未脱敏原文残留（脱敏工具的核心保密要求）
-                            shutil.rmtree(temp_dir, ignore_errors=True)
-                            logger.debug("[清理] 已删除转换临时目录: %s", temp_dir)
-                    except OSError as e:
-                        logger.warning("[清理] 删除转换临时目录出错: %s - %s", temp_dir, e)
-                else:
-                    logger.debug("[清理] 跳过非系统临时目录: %s", temp_dir)
-
-            except Exception as e:
-                logger.error("[清理] 清理临时文件时出错: %s", e)
-            finally:
-                self.converted_temp_file = None
-                self.converted_temp_dir = None
+        """P1-1: 只释放本窗口持有的转换或解密目录，失败由管理器重试。"""
+        directory = getattr(self, "converted_temp_dir", None)
+        if directory and not self.temp_manager.release_dir(directory):
+            logger.warning("[清理] Word 工作副本未清理，退出时重试")
+        self.converted_temp_dir = None
 
     def clamp_zoom(self, zoom, allow_below_min=False):
         """
@@ -5982,7 +5549,7 @@ sudo dnf install antiword
             try:
                 self.word_preview.page().runJavaScript(js)
             except Exception as e:
-                logger.warning("[cp81] Word 定位失败: %s", e)
+                logger.warning("[cp81] Word 定位失败: %s", type(e).__name__)
 
     def _flash_search_hit(self, rect_t):
         """cp82: 在单页画布上闪烁显示搜索命中矩形并滚动到该位置。
@@ -6009,7 +5576,7 @@ sudo dnf install antiword
             self.scroll.ensureVisible(pt.x(), pt.y(), 120,
                                       max(120, self.scroll.viewport().height() // 3))
         except Exception as e:
-            logger.warning("[cp82] 命中滚动定位失败: %s", e)
+            logger.warning("[cp82] 命中滚动定位失败: %s", type(e).__name__)
         # 定时清除（重复点击重启计时）
         self._search_flash_timer.start()
 
@@ -6032,7 +5599,7 @@ sudo dnf install antiword
                 if p and os.path.isdir(p) and p not in dirs:
                     dirs.append(p)
         except Exception as e:
-            logger.warning("[cp90] 获取 WebEngine 缓存目录失败: %s: %s", type(e).__name__, e)
+            logger.warning("[cp90] 获取 WebEngine 缓存目录失败: %s", type(e).__name__)
         return dirs
 
     def _app_log_files(self):
@@ -6137,9 +5704,9 @@ sudo dnf install antiword
             canvas.manual_replace_prompt = self.manual_replace_prompt
             return pixmap
         except RuntimeError as e:
-            logger.error("[错误] 渲染页面 %s 时出错: %s", page_idx, e)
+            logger.error("[错误] 渲染页面 %s 时出错: %s", page_idx, type(e).__name__)
         except Exception as e:
-            logger.error("[错误] 渲染页面 %s 时发生意外错误: %s", page_idx, e)
+            logger.error("[错误] 渲染页面 %s 时发生意外错误: %s", page_idx, type(e).__name__)
         return None
 
     def _render_single_page(self, canvas, page_idx):
@@ -6397,7 +5964,7 @@ sudo dnf install antiword
             img_bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
             return ("ocr", img_bgr)
         except Exception as e:
-            logger.error("[cp65] 区域文字提取失败: %s: %s", type(e).__name__, e)
+            logger.error("[cp65] 区域文字提取失败: %s", type(e).__name__)
             return ("none", "")
 
     def _start_targeted_mask_scan(self, terms, replace_text):
@@ -6624,7 +6191,7 @@ sudo dnf install antiword
             # cp60: 检测是否启用签名手印检测
             signature_detection_enabled = "__SIGNATURE_DETECTION__" in self.active_rules
             if DEBUG_MODE:
-                logger.debug("[OCR] active_rules: %s", self.active_rules)
+                logger.debug("[OCR] 启用规则数: %d", len(self.active_rules or ()))
                 logger.debug("[OCR] 印章检测启用: %s, 签名手印检测启用: %s", seal_detection_enabled, signature_detection_enabled)
             self._ocr_processed_pages = set()
             self._scan_issues = {}
@@ -6977,12 +6544,7 @@ if __name__ == "__main__":
     # v37.0.5: 全局异常钩子，防止未捕获异常导致崩溃
     def exception_hook(exc_type, exc_value, exc_traceback):
         """全局异常处理器"""
-        # 安全审计 v40.1: 完整 traceback（含源码行）只记 DEBUG；
-        # ERROR 只记类型名（exc_value 可能含文件路径，不记到持久化日志）
-        logger.error("[FATAL ERROR] 未捕获的异常: %s", exc_type.__name__)
-        logger.debug("[FATAL ERROR] 详情:\n%s",
-                     ''.join(traceback.format_exception(exc_type, exc_value, exc_traceback)))
-
+        log_unhandled(logger, "[FATAL ERROR] 未捕获的异常", exc_type, exc_traceback)
         # 尝试显示错误对话框（弹窗只在本次会话显示，不持久化）
         try:
             if QApplication.instance():
@@ -6995,18 +6557,12 @@ if __name__ == "__main__":
         except Exception:
             pass
 
-        # 调用默认异常处理器
-        sys.__excepthook__(exc_type, exc_value, exc_traceback)
-
     sys.excepthook = exception_hook
 
     # v37.0.5: 线程异常钩子
     def thread_exception_hook(args):
         """线程异常处理器"""
-        # 安全审计 v40.1: traceback 降 debug，ERROR 只记类型名
-        logger.error("[THREAD ERROR] 线程异常: %s", args.exc_type.__name__)
-        logger.debug("[THREAD ERROR] 详情:\n%s",
-                     ''.join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+        log_unhandled(logger, "[THREAD ERROR] 线程异常", args.exc_type, args.exc_traceback)
 
     threading.excepthook = thread_exception_hook
 
@@ -7038,7 +6594,7 @@ if __name__ == "__main__":
         if _cleared:
             logger.info("[cp90] 已在启动时清除上次占用的预览缓存（%s 项）", _cleared)
     except Exception as _e:
-        logger.warning("[cp90] 启动清除预览缓存跳过: %s: %s", type(_e).__name__, _e)
+        logger.warning("[cp90] 启动清除预览缓存跳过: %s", type(_e).__name__)
 
     # cp79: 全局默认字体——Qt 在 Windows 的默认字体是 "MS Shell Dlg 2"(9pt)，
     # 中文回退宋体系观感发虚，且与样式表里的雅黑混杂。统一为
@@ -7058,9 +6614,9 @@ if __name__ == "__main__":
     icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'assets', 'logo', 'export', '256', 'logo_default_256.png')
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))
-        logger.info("应用图标已加载: %s", icon_path)
+        logger.info("应用图标已加载")
     else:
-        logger.warning("应用图标未找到: %s", icon_path)
+        logger.warning("应用图标未找到")
     
     window = MainWindow()
     window.show()
