@@ -89,6 +89,14 @@ class TestSummarizeAndReport(unittest.TestCase):
         self.assertIn("加密：未启用", text)
         self.assertNotIn("逐页明细", text)
 
+    def test_shared_report_omits_document_names_and_paths(self):
+        text = build_redact_report(None, 3, self._sample_page_data(), None)
+        self.assertIn("共 3 页", text)
+        self.assertIn("共遮罩 5 处", text)
+        self.assertNotIn("源文件", text)
+        self.assertNotIn("导出文件", text)
+        self.assertNotIn("None", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,7 +30,7 @@ def glyphs(page):
                         yield c, tuple(char["origin"]), fitz.Rect(char["bbox"])
 
 
-def retained_glyphs(chars, areas):
+def retained_glyphs(chars, areas, *, centers_only=False):
     """Only exclude characters with real overlap. Limit comparisons by row."""
     bands = defaultdict(list)
     large = []
@@ -49,7 +49,8 @@ def retained_glyphs(chars, areas):
         else:
             n = math.floor(mid.y / 32)
             neighbors = large + bands[n - 1] + bands[n] + bands[n + 1]
-        if not any(area.contains(mid) or (box & area).get_area() > 0.1 * box.get_area() for area in neighbors):
+        if not any(area.contains(mid) or (not centers_only and (box & area).get_area() > 0.1 * box.get_area())
+                   for area in neighbors):
             yield char
 
 

@@ -91,7 +91,7 @@ def build_redact_report(file_name, page_count, page_data, export_path,
     """生成脱敏报告文本（纯函数）。
 
     Args:
-        file_name: 源文件名
+        file_name: 源文件名。共享报告传入 None 以省略本机文件名。
         page_count: 总页数
         page_data: {页码: {"ocr": [...], "manual": [...]}}
         export_path: 导出文件路径
@@ -102,9 +102,9 @@ def build_redact_report(file_name, page_count, page_data, export_path,
     lines = [
         "PrivacyGuard 脱敏报告",
         "─" * 26,
-        f"源文件：{file_name}（{page_count} 页）",
+        f"源文件：{file_name}（{page_count} 页）" if file_name else f"文档共 {page_count} 页",
         f"导出时间：{now_str}",
-        f"导出文件：{export_path}",
+        *([f"导出文件：{export_path}"] if export_path else []),
         f"加密：{'已启用' if encrypted else '未启用'}",
         "",
         f"共遮罩 {total} 处：" if total else "本次导出未包含任何遮罩。",

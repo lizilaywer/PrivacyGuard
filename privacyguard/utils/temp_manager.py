@@ -18,6 +18,7 @@ import os
 import threading
 import atexit
 import tempfile
+from weakref import WeakSet
 
 # cp90: 应用专属临时文件前缀（PrivacyGuard User Data），用于安全识别崩溃残留，
 # 避免“清理使用痕迹”误伤其他程序的 temp 文件
@@ -42,7 +43,7 @@ class TempFileManager:
     """
 
     # 类级别注册表，跟踪所有实例
-    _instances = []
+    _instances = WeakSet()
     _global_lock = threading.Lock()  # v36.5: 类级别锁
 
     def __init__(self):
@@ -51,7 +52,7 @@ class TempFileManager:
         self._instance_lock = threading.Lock()  # v36.5: 实例级别锁
         # 注册到类级别列表
         with TempFileManager._global_lock:
-            TempFileManager._instances.append(self)
+            TempFileManager._instances.add(self)
         # 注册 atexit 清理（只注册一次）
         self._register_atexit()
 
@@ -66,7 +67,7 @@ class TempFileManager:
     def _cleanup_all(cls):
         """清理所有实例的临时文件（atexit 回调）"""
         with cls._global_lock:
-            instances = cls._instances[:]
+            instances = list(cls._instances)
         for instance in instances:
             try:
                 instance.cleanup()
@@ -77,16 +78,15 @@ class TempFileManager:
         """创建临时文件并追踪（v36.5: 线程安全；cp90: 加应用专属前缀）"""
         temp = tempfile.NamedTemporaryFile(prefix=f"{TEMP_PREFIX}p{os.getpid()}_", suffix=suffix, delete=False)
         temp_name = temp.name
-        temp.close()  # 立即关闭文件句柄
-
-        # v36.5: 线程安全地添加到列表
         with self._instance_lock:
             self.temp_files.append(temp_name)
-
-        if content:
-            with open(temp_name, 'wb') as f:
-                f.write(content)
-
+        try:
+            with temp:
+                if content:
+                    temp.write(content)
+        except BaseException:
+            self.release_file(temp_name)
+            raise
         return temp_name
 
     def create_temp_dir(self):
@@ -135,7 +135,7 @@ class TempFileManager:
                         if f in self.temp_files:
                             self.temp_files.remove(f)
             except (OSError, IOError) as e:
-                errors.append(f"清理文件失败 {f}: {e}")
+                errors.append(f"清理文件失败（{type(e).__name__}）")
 
         # 清理目录
         for d in dirs_to_clean:
@@ -147,7 +147,7 @@ class TempFileManager:
                         if d in self.temp_dirs:
                             self.temp_dirs.remove(d)
             except (OSError, IOError) as e:
-                errors.append(f"清理目录失败 {d}: {e}")
+                errors.append(f"清理目录失败（{type(e).__name__}）")
 
         return errors
 
@@ -163,7 +163,7 @@ def active_temp_entries():
     """cp90: 当前进程所有实例正在追踪的临时文件/目录绝对路径集合。"""
     active = set()
     with TempFileManager._global_lock:
-        instances = TempFileManager._instances[:]
+        instances = list(TempFileManager._instances)
     for inst in instances:
         try:
             with inst._instance_lock:

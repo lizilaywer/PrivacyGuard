@@ -18,7 +18,8 @@ from .pdf_bounds import cropped_page
 LABELS = {
     "metadata": "文档属性", "xml": "XML 元数据", "attachments": "附件",
     "links": "链接", "annotations": "批注", "forms": "表单/签名域",
-    "actions": "脚本或自动动作", "layers": "可选图层", "structure": "结构/替代文本",
+    "actions": "脚本或自动动作", "layers": "可选图层", "structure": "文档结构",
+    "alternate": "独立替代文字",
     "crop": "裁边外可能有原文的页数",
     "objects": "多媒体/嵌入对象", "invisible": "不可见文字", "signatures": "数字签名",
 }
@@ -48,7 +49,8 @@ def inventory_pdf(doc):
         for key, pattern in (
             ("actions", r"/(?:JavaScript|JS|OpenAction|AA|Launch|SubmitForm|ImportData)\b"),
             ("layers", r"/(?:OCG|OCMD|OCProperties)\b"),
-            ("structure", r"/(?:StructTreeRoot|ActualText|Alt)\b"),
+            ("structure", r"/StructTreeRoot\b"),
+            ("alternate", r"/(?:ActualText|Alt)\b"),
             ("objects", r"/(?:RichMedia|Movie|Sound|3D|Collection|AF|XFA)\b"),
         ):
             counts[key] += int(bool(re.search(pattern, obj)))

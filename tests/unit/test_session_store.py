@@ -15,8 +15,10 @@ import shutil
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
-from privacyguard.session_store import SessionStore, build_fingerprint
+from privacyguard.session_store import SessionStore, build_fingerprint, finish_draft
 
 
 class SessionStoreTestBase(unittest.TestCase):
@@ -114,6 +116,45 @@ class TestManagement(SessionStoreTestBase):
         draft, _ = self.store.load_draft(self.pdf)
         self.assertIsNone(draft)
         self.assertIsNone(self.store.load_pdf_snap(self.pdf))
+
+    def test_cleanup_tries_both_slots_and_never_logs_source_or_error_detail(self):
+        self.store.save_draft(self.pdf, {}, pdf_modified=True, pdf_bytes=b"PRIVATE-DATA")
+        first, second = self.store._slots(self.pdf)
+        with open(second, "wb") as f:
+            f.write(b"PRIVATE-DATA")
+        window = SimpleNamespace(file_path=self.pdf, _session_store=self.store, _draft_timer=Mock())
+        remove = os.remove
+
+        def locked(path):
+            if path == first:
+                raise PermissionError("PRIVATE-LOCATION")
+            remove(path)
+
+        with patch("os.remove", side_effect=locked), self.assertLogs("privacyguard.session_store") as logs:
+            note = finish_draft(window)
+        self.assertIn("清理使用痕迹", note)
+        self.assertNotIn("PRIVATE", str(logs.output))
+        self.assertTrue(os.path.isfile(first))
+        self.assertFalse(os.path.exists(second))
+        self.assertFalse(finish_draft(window))
+        self.assertFalse(os.path.exists(first))
+
+    def test_unresolved_session_is_not_deleted_by_reset_or_save(self):
+        self.store.save_draft(self.pdf, {}, pdf_modified=True, pdf_bytes=b"PREVIOUS")
+        window = SimpleNamespace(file_path=self.pdf, _session_store=self.store, _draft_unresolved=True)
+        self.assertIn("旧草稿", finish_draft(window))
+        self.assertEqual(self.store.load_pdf_snap(self.pdf), b"PREVIOUS")
+
+    def test_discard_only_known_names_in_current_directory(self):
+        folder = os.path.join(self.tmp, "area.pgdraft.json")
+        store = SessionStore(folder)
+        store.save_draft(self.pdf, {}, pdf_modified=True, pdf_bytes=b"PREVIOUS")
+        other = os.path.join(folder, "unrelated.pgdraft.json")
+        with open(other, "wb") as f:
+            f.write(b"EXTERNAL")
+        self.assertEqual(store.clear_all(), 1)
+        self.assertTrue(os.path.exists(other))
+        self.assertFalse(any(os.path.exists(item) for item in store._slots(self.pdf)))
 
     def test_prune_keeps_recent(self):
         paths = [self._make_pdf(f"f{i}.pdf") for i in range(5)]

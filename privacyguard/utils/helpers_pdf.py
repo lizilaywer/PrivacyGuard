@@ -75,9 +75,10 @@ def _make_hit(rect, replace_text=''):
 
 
 def effective_pdf_export_masks(page_data):
-    """Use the same resolved geometry as preview, review and report."""
+    """Freeze resolved geometry before progress events or report callbacks run."""
+    from copy import deepcopy
     from .pdf_hits import effective_entry
-    return {page: effective_entry(entry) for page, entry in page_data.items()}
+    return {page: deepcopy(effective_entry(entry)) for page, entry in page_data.items()}
 
 
 def compute_replace_text_fontsize(rect_w, rect_h, text, text_length, min_size=6.0):

@@ -10,10 +10,11 @@ from PyQt6.QtWidgets import (QApplication, QDialog, QVBoxLayout, QLabel, QRadioB
 from PyQt6.QtCore import Qt
 
 from privacyguard.utils.pdf_inventory import inventory_pdf, inventory_summary
+from privacyguard.utils.pdf_exposure import raster_reason
 
 
 class PdfExportOptionsDialog(QDialog):
-    def __init__(self, counts, parent=None):
+    def __init__(self, counts, parent=None, *, require_image=""):
         super().__init__(parent)
         from privacyguard.ui.office_style import apply_office_style
         apply_office_style(self)
@@ -23,6 +24,10 @@ class PdfExportOptionsDialog(QDialog):
         label = QLabel("页面之外发现以下内容：\n" + inventory_summary(counts))
         label.setWordWrap(True)
         layout.addWidget(label)
+        if require_image:
+            reason = QLabel(require_image)
+            reason.setWordWrap(True)
+            layout.addWidget(reason)
         self.group = QButtonGroup(self)
         for i, (text, detail) in enumerate((
             ("保持版式（默认）", "会保留裁边外的原文和文档属性等附加内容。含可见批注或疑似覆盖的页面可能转为图片。"),
@@ -30,7 +35,8 @@ class PdfExportOptionsDialog(QDialog):
             ("纯图导出", "只保留遮罩后的可见页面，不能选字，体积可能增大。"),
         )):
             button = QRadioButton(text)
-            button.setChecked(i == 0)
+            button.setChecked(i == (2 if require_image else 0))
+            button.setEnabled(not require_image or i == 2)
             self.group.addButton(button, i)
             layout.addWidget(button)
             description = QLabel(detail)
@@ -72,7 +78,12 @@ def choose_pdf_export_policy(parent, document, selected_filter=""):
     # Normal exports with no extra objects keep the familiar one-dialog flow.
     if not any(counts.values()) and "更多" not in selected_filter:
         return "preserve", "隐藏部件清点（保持版式，未净化附加内容）：\n" + inventory_summary(counts)
-    dialog = PdfExportOptionsDialog(counts, parent)
+    reason = ""
+    if counts["forms"] or counts["alternate"]:
+        from privacyguard.utils.helpers_pdf import effective_pdf_export_masks
+        masks = effective_pdf_export_masks(getattr(parent, "page_data", {}))
+        reason = raster_reason(document, masks, counts)
+    dialog = PdfExportOptionsDialog(counts, parent, require_image=reason)
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return None, ""
     policy = ("preserve", "sanitize", "raster")[dialog.group.checkedId()]

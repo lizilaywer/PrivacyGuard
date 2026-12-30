@@ -17,6 +17,7 @@ from .export_validation import _hit_rect
 from .helpers_pdf import compute_replace_text_fontsize
 from .pdf_hits import reading_turn, value
 from .pdf_source_covers import cover_regions, remove_covered_links, render_visible
+from .pdf_exposure import has_inline_alternatives, require_separable, verify_structure
 from .pdf_structure import PDF_ENGINE_ERRORS
 from .pdf_text_integrity import glyphs, retained_glyphs, same_positions, remove_pdf_content
 from .pdf_vector_guard import graphics_mode, incoming_areas, rebuild_page, release_inherited_resources, verify_vectors
@@ -127,6 +128,7 @@ class PdfRedaction:
         """Never offer the temporary overlay used in raster mode as a PDF."""
         if self.policy == "raster":
             raise ValueError("纯图输出必须从独立原页渲染。")
+        checked_structure = False
         for page in document:
             number = page.number + 1
             if progress:
@@ -135,6 +137,10 @@ class PdfRedaction:
             angle = page.rotation
             covers = cover_regions(page)
             areas = [area for area, _, _ in items]
+            if not checked_structure and (areas or covers or next(incoming_areas(page), None) is not None):
+                verify_structure(document)
+                checked_structure = True
+            require_separable(page, areas)
             remove_covered_links(page, areas + covers)
             # Preserve /NoRotate appearances exactly as shown before editing
             # the disposable page in its unrotated coordinate system.
@@ -142,7 +148,8 @@ class PdfRedaction:
             try:
                 if angle:
                     page.set_rotation(0)
-                graphics = None if covers else graphics_mode(page, areas)
+                inline = areas and has_inline_alternatives(page)
+                graphics = None if covers or inline else graphics_mode(page, areas)
                 if (areas or graphics is None) and document.xref_get_key(page.xref, "Thumb")[0] != "null":
                     document.xref_set_key(page.xref, "Thumb", "null")
                 if graphics is None:
@@ -157,6 +164,12 @@ class PdfRedaction:
                 # all opaque fills before inserting any replacement labels.
                 if not remove_pdf_content(page, areas, graphics=graphics):
                     raise ExportValidationError(f"第 {number} 页未能应用遮罩，未保存文件。")
+                if areas and self._text_survived(page, areas):
+                    # No label has been added yet. An interior character can
+                    # only come from the source, even for an identical label.
+                    rebuild_page(page, items, self)
+                    self.issues[number].add("检测到遮罩下仍有原文，已按遮罩效果重建本页")
+                    continue
                 for rect, _, _ in items:
                     page.draw_rect(rect, fill=self.fill, color=None, width=0, overlay=True)
                 self._vector_labels(page, items, number)
@@ -164,6 +177,12 @@ class PdfRedaction:
                 if angle:
                     page.set_rotation(angle)
         release_inherited_resources(document, self.raster_digests)
+
+    @staticmethod
+    def _text_survived(page, areas):
+        chars = list(glyphs(page))
+        outside = retained_glyphs(chars, areas, centers_only=True)
+        return sum(1 for _ in outside) != len(chars)
 
     def paint_raster(self, page, pix, scale, *, items=None):
         """Copy only opaque mask pixels from a blank page into the rendered RGB image.
@@ -176,9 +195,12 @@ class PdfRedaction:
         items = [(rect, "", 0) for rect in incoming_areas(page)] + items
         matrix = page.rotation_matrix * fitz.Matrix(scale, scale)
         color = tuple(round(255 * c) for c in self.fill)
-        if not items:
-            self.raster_digests[page.number] = hashlib.sha256(pix.samples_mv).digest()
-            return
+        # As on the canvas and in vector output, a later graphical mask
+        # must never cover a replacement label already approved by the user.
+        for area, _, _ in items:
+            bounds = (area * matrix).irect & pix.irect
+            if bounds.is_empty or not pix.set_rect(bounds, color):
+                raise ExportValidationError("纯图遮罩写入失败，请复核页面。")
         if any(text for _, text, _ in items):
             with fitz.open() as labels:
                 size = page.rect * page.derotation_matrix
@@ -191,25 +213,18 @@ class PdfRedaction:
                 # background; no antialiased portion can contain original ink.
                 display = label_page.get_displaylist(annots=False)
                 for area, text, _ in items:
+                    if not text:
+                        continue
                     bounds = (area * matrix).irect & pix.irect
-                    if bounds.is_empty:
-                        raise ExportValidationError("纯图遮罩位置无效，请复核页面。")
-                    pix.set_rect(bounds, color)
-                    if text:
-                        patch = display.get_pixmap(
-                            matrix=fitz.Matrix(scale, scale),
-                            clip=area * page.rotation_matrix,
-                            colorspace=fitz.csRGB,
-                            alpha=False,
-                        )
-                        if not patch.width or not patch.height or patch.is_unicolor:
-                            self.issues[page.number + 1].add("纯图替换文字未显示，仅保留遮罩")
-                        pix.copy(patch, bounds)
-        else:
-            for area, _, _ in items:
-                bounds = (area * matrix).irect & pix.irect
-                if bounds.is_empty or not pix.set_rect(bounds, color):
-                    raise ExportValidationError("纯图遮罩写入失败，请复核页面。")
+                    patch = display.get_pixmap(
+                        matrix=fitz.Matrix(scale, scale),
+                        clip=area * page.rotation_matrix,
+                        colorspace=fitz.csRGB,
+                        alpha=False,
+                    )
+                    if not patch.width or not patch.height or patch.is_unicolor:
+                        self.issues[page.number + 1].add("纯图替换文字未显示，仅保留遮罩")
+                    pix.copy(patch, bounds)
         self.raster_digests[page.number] = hashlib.sha256(pix.samples_mv).digest()
 
     def check_page(self, page, areas):

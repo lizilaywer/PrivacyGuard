@@ -136,9 +136,10 @@ def render_visible(page, dpi, *, clip=None, unrotated=False):
 def copy_protected_clip(target, rect, page, visible):
     """Render only the kept region. No source XObject is grafted to the output."""
     from .pdf_vector_guard import incoming_areas
+    from .pdf_exposure import has_inline_alternatives
 
     pending = list(incoming_areas(page))
-    if not pending and not cover_regions(page):
+    if not pending and not cover_regions(page) and not has_inline_alternatives(page):
         return False
     pix, scale = render_visible(page, 180, clip=visible)
     matrix = page.rotation_matrix * fitz.Matrix(scale, scale)

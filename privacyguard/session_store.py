@@ -20,6 +20,7 @@ import logging
 import os
 import time
 import tempfile
+import re
 from functools import lru_cache
 
 logger = logging.getLogger(__name__)
@@ -76,8 +77,32 @@ def _atomic_write(path, data):
 def _discard(path):
     try:
         os.remove(path)
-    except OSError:
-        pass
+    except FileNotFoundError:
+        return True
+    except OSError as error:
+        logger.warning("[cp88] 草稿未清除: %s", type(error).__name__)
+        return False
+    return True
+
+
+def finish_draft(window):
+    """Only invoked after publication, reset or explicit rejection of this draft."""
+    timer = getattr(window, "_draft_timer", None)
+    if timer is not None:
+        timer.stop()
+    # If another mask is added later, the removed structural snapshot needs
+    # to be created from the current working copy, not an obsolete sidecar.
+    window._draft_pdf_bytes_pending = bool(getattr(window, "_pdf_modified", False))
+    if getattr(window, "_draft_unresolved", False):
+        return "旧草稿尚未恢复，仍保存在本机。"
+    if not getattr(window, "file_path", None) or not hasattr(window, "_session_store"):
+        return ""
+    try:
+        if window._session_store.delete_draft(window.file_path) is not False:
+            return ""
+    except (OSError, ValueError, RuntimeError) as error:
+        logger.warning("[cp88] 草稿清理异常: %s", type(error).__name__)
+    return "本机草稿未完全清除，可能含有原文。请关闭占用程序后使用“清理使用痕迹”。"
 
 
 def _draft_key(pdf_path):
@@ -224,8 +249,8 @@ class SessionStore:
             return None
 
     def delete_draft(self, pdf_path):
-        for p in (self._draft_path(pdf_path), *self._slots(pdf_path)):
-            _discard(p)
+        # Always attempt both snapshot slots even when the first file is locked.
+        return all([_discard(p) for p in (self._draft_path(pdf_path), *self._slots(pdf_path))])
 
     def list_drafts(self):
         """返回 [(草稿路径, saved_at)]，按时间降序；目录不存在返回空。"""
@@ -235,7 +260,7 @@ class SessionStore:
             return []
         out = []
         for name in names:
-            if not name.endswith(".pgdraft.json"):
+            if not re.fullmatch(r"[a-f0-9]{16}\.pgdraft\.json", name):
                 continue
             full = os.path.join(self.base_dir, name)
             try:
@@ -252,7 +277,7 @@ class SessionStore:
         """LRU 淘汰：保留最近 keep 份，删除更旧的（含其 pdfsnap 旁文件）。"""
         removed = 0
         for full, _saved in self.list_drafts()[keep:]:
-            snap = full.replace(".pgdraft.json", ".pdfsnap")
+            snap = full.removesuffix(".pgdraft.json") + ".pdfsnap"
             for p in (full, snap, snap[:-8] + ".next.pdfsnap"):
                 try:
                     os.remove(p)
@@ -265,11 +290,7 @@ class SessionStore:
         """清空全部草稿，返回删除的草稿份数。"""
         count = 0
         for full, _saved in self.list_drafts():
-            snap = full.replace(".pgdraft.json", ".pdfsnap")
-            for p in (full, snap, snap[:-8] + ".next.pdfsnap"):
-                try:
-                    os.remove(p)
-                except OSError:
-                    pass
-            count += 1
+            snap = full.removesuffix(".pgdraft.json") + ".pdfsnap"
+            if all([_discard(p) for p in (full, snap, snap[:-8] + ".next.pdfsnap")]):
+                count += 1
         return count

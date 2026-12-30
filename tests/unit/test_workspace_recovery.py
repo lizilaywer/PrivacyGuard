@@ -67,6 +67,38 @@ class WorkspaceRecovery(unittest.TestCase):
             self.assertTrue(confirm_output_permissions(w))
             ask.assert_called_once()
 
+    def test_next_mask_recreates_structural_draft_after_publication(self):
+        from privacyguard.session_store import finish_draft
+        w = self.w
+        w.doc[0].set_rotation(90)
+        w._pdf_modified = True
+        w._draft_pdf_bytes_pending = True
+        w._flush_session_draft()
+        self.assertTrue(w._session_store.has_draft(w.file_path))
+        self.assertFalse(finish_draft(w))
+        self.assertFalse(w._session_store.has_draft(w.file_path))
+        self.assertFalse(any(Path(w._session_store.base_dir).glob("*.pdfsnap")))
+        w.page_data[0]["manual"].append(self.hit)
+        w._flush_session_draft()
+        draft, match = w._session_store.load_draft(w.file_path)
+        self.assertEqual(match, "exact")
+        self.assertIsNotNone(draft)
+        with fitz.open(stream=w._session_store.load_pdf_snap(w.file_path, draft)) as saved:
+            self.assertEqual(saved[0].rotation, 90)
+        self.assertEqual(restore_page_data(draft["page_data"])[0]["manual"], [self.hit])
+
+    def test_capture_freezes_even_one_unmerged_rectangle(self):
+        from privacyguard.utils.helpers_pdf import effective_pdf_export_masks
+        original = self.hit["rect"].getRect()
+        self.w.page_data[0]["manual"].append(self.hit)
+        data = effective_pdf_export_masks(self.w.page_data)
+        self.hit["rect"].translate(35, 0)
+        self.hit["replace_text"] = "CHANGED"
+        self.w.page_data[0]["manual"].clear()
+        hit, = data[0]["manual"]
+        self.assertEqual(hit["rect"].getRect(), original)
+        self.assertEqual(hit["replace_text"], "乙")
+
     def test_metadata_only_still_shows_choice(self):
         from privacyguard.ui.dialogs import pdf_export_options_dialog as dialog
         self.w.doc.set_metadata({"author": "example"})

@@ -52,7 +52,7 @@ from privacyguard.workers.word_worker import WordWorker as _ModularWordWorker
 from privacyguard.workers.ocr_worker import OCRWorker as _ModularOCRWorker
 from privacyguard.utils.doc_converter import convert_doc_to_docx as _shared_convert_doc_to_docx
 from privacyguard.report import build_redact_report  # cp87: 脱敏报告纯函数
-from privacyguard.session_store import SessionStore  # cp88: 会话草稿存储
+from privacyguard.session_store import SessionStore, finish_draft  # cp88: 会话草稿存储
 
 from docx.opc.exceptions import PackageNotFoundError
 from zipfile import BadZipFile  # cp113: 加密 docx（OLE2 容器）被 python-docx 当 ZIP 解析时抛此
@@ -8184,7 +8184,7 @@ sudo dnf install antiword
             try:
                 new_bytes = prepared if prepared is not None else self.doc.tobytes(encryption=fitz.PDF_ENCRYPT_KEEP)
             except Exception as e:
-                logger.error("[cp83] doc.tobytes 失败: %s: %s", type(e).__name__, e)
+                logger.error("[cp83] doc.tobytes 失败: %s", type(e).__name__)
                 new_bytes = None
             # P2 内存优化：若与栈顶快照字节流完全相同（长度预检 O(1) 后才 memcmp），
             # 复用同一引用，避免大 PDF 下最多 20 份重复字节流驻留。
@@ -8449,9 +8449,7 @@ sudo dnf install antiword
         baseline = getattr(self, "_undo_baseline", None) or self._undo_stack[0]
         if not self._apply_snapshot(baseline):
             return
-        self._draft_timer.stop()
-        self._draft_pdf_bytes_pending = False
-        self._draft_unresolved = False
+        draft_note = finish_draft(self)
 
         # 重新 seed：基线成为唯一快照，清空 redo
         self._undo_stack = [baseline]
@@ -8474,12 +8472,7 @@ sudo dnf install antiword
         # （否则崩溃恢复会把已重置掉的遮罩/结构草稿又带回来）
         if hasattr(self, "btn_save"):
             self.btn_save.setEnabled(False)
-        try:
-            if getattr(self, "file_path", None):
-                self._session_store.delete_draft(self.file_path)
-        except Exception:
-            pass
-        self._set_info_bar_message("↺ 已重置到初始状态")
+        self._set_info_bar_message("↺ 已重置到初始状态" + (" · " + draft_note if draft_note else ""))
 
     def _refresh_undo_redo_buttons(self):
         if document_busy(self):
@@ -8536,7 +8529,8 @@ sudo dnf install antiword
             self._session_store.prune_drafts(keep=20)
         except Exception as e:
             # 草稿保存失败不影响主流程
-            logger.warning("[cp88] 草稿保存异常: %s: %s", type(e).__name__, e)
+            logger.warning("[cp88] 草稿保存异常: %s", type(e).__name__)
+            self._set_info_bar_message("草稿未能更新，请另存当前文档。")
 
     def _maybe_restore_session_draft(self):
         """cp88: 打开 PDF 后检查草稿，提示恢复/放弃。
@@ -8546,7 +8540,9 @@ sudo dnf install antiword
         try:
             draft, match = self._session_store.load_draft(self.file_path)
         except Exception as e:
-            logger.warning("[cp88] 草稿读取异常: %s: %s", type(e).__name__, e)
+            logger.warning("[cp88] 草稿读取异常: %s", type(e).__name__)
+            self._draft_unresolved = True
+            self._set_info_bar_message("未能读取旧草稿，已保留原记录。")
             return False
         if not draft:
             if hasattr(self._session_store, "has_draft") and self._session_store.has_draft(self.file_path):
@@ -8575,7 +8571,9 @@ sudo dnf install antiword
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes)
         if reply != QMessageBox.StandardButton.Yes:
-            self._session_store.delete_draft(self.file_path)
+            draft_note = finish_draft(self)
+            if draft_note:
+                self._set_info_bar_message(draft_note)
             return False
         # 结构快照：先换 doc
         data = self._session_store.load_pdf_snap(self.file_path, draft) if draft.get("pdf_snap") else None
@@ -8648,7 +8646,8 @@ sudo dnf install antiword
             # 当前文档草稿已随目录被清，停掉待写计时器避免重建
             if getattr(self, "_draft_timer", None) is not None:
                 self._draft_timer.stop()
-            self._draft_pdf_bytes_pending = False
+            self._draft_pdf_bytes_pending = bool(getattr(self, "_pdf_modified", False))
+            self._draft_unresolved = False
 
     def render_view(self):
         if not self.doc: return
@@ -9699,14 +9698,7 @@ sudo dnf install antiword
 
                     # 安全审计 v40.1: 导出成功后删除该文件的会话草稿（含未脱敏原文 pdfsnap）。
                     # 用户已完成脱敏导出，草稿（崩溃恢复用）不再需要，及时清理避免原文残留。
-                    if self.file_path and hasattr(self, "_session_store"):
-                        try:
-                            if self._draft_timer.isActive():
-                                self._draft_timer.stop()
-                            if not getattr(self, "_draft_unresolved", False):
-                                self._session_store.delete_draft(self.file_path)
-                        except Exception:
-                            pass  # 草稿删除失败不影响导出成功
+                    draft_note = finish_draft(self)
 
                     QApplication.restoreOverrideCursor()
                     enc_note = ""
@@ -9730,12 +9722,15 @@ sudo dnf install antiword
                         body += f"\n\n有 {len(warned_pages)} 页的遮罩或文字需要复核。"
                     if pending:
                         body += "\n\n" + pending
+                    if draft_note:
+                        body += "\n\n" + draft_note
+                        title = "已保存，请核对本机草稿"
                     # cp87: 弹窗附脱敏报告（“显示详细信息”原地展开）+ 导出报告按钮
                     report_text = build_redact_report(
-                        os.path.basename(self.file_path or ""),
+                        None,
                         total_pages,
                         export_masks,
-                        fname,
+                        None,
                         encrypted=encrypted,
                         now_str=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                     )

@@ -45,7 +45,7 @@ def prepare_pdf_output(doc, policy="preserve", dpi=180, *, progress=None, redact
             result.close()
             raise
     counts = inventory_pdf(doc)
-    if any(counts[k] for k in ("forms", "layers", "structure", "objects", "invisible", "signatures")):
+    if any(counts[k] for k in ("forms", "layers", "structure", "alternate", "objects", "invisible", "signatures")):
         raise ExportValidationError("存在表单、图层、隐藏文字、结构或签名等复杂内容，无法可靠执行保留文字净化。请选择纯图导出，或保留版式后自行复核附加内容。")
     toc = doc.get_toc(simple=True)
     if counts["crop"]:

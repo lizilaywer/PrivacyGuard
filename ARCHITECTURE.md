@@ -130,6 +130,7 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `ocr/enhanced_read` | 仅增强待补读行，防止极淡独立文字的整行遮罩收窄 |
 | `utils/pdf_vector_guard` | 矢量相交检查、单页重建、继承资源处理与成品复验 |
 | `utils/pdf_source_covers` | 检查已有覆盖与绘制顺序，按屏幕方向保留批注外观，统一裁剪和提取的安全渲染 |
+| `utils/pdf_exposure` | 字形之外的可填写表单与替代文字。导出前提示需要纯图的情况，在副本上再次独立核验 |
 | `utils/pdf_paint`、`utils/watermark_overlay`、`utils/watermark_table` | 只读采集显示方向上的绘制顺序，区分单元格字段、分隔线和独立水印。首屏抽查不渲染扫描图 |
 | `ink_diagnostics` | 便携包自检，包括原图确认、撤销、重做、导出和线条残留检查 |
 
