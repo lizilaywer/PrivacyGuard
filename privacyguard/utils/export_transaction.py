@@ -12,6 +12,7 @@ There is deliberately no delete-first or non-atomic copy fallback.
 
 import os
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -65,17 +66,37 @@ class AtomicExport:
         self.path = Path(name)
         return self
 
-    def commit(self):
+    def _verify_target(self):
         self._check_source()
         info = self.destination.parent.stat()
         if (info.st_dev, info.st_ino) != self._parent_identity:
             raise ExportValidationError("导出文件夹已改变，请重新选择保存位置。")
         if _file_identity(self.destination) != self._original_identity:
             raise ExportValidationError("目标文件刚被其他程序修改，请重新保存。")
+
+    def commit(self, *, source_revision=None, verified_identity=None):
+        """Allow transient Windows locks without relaxing any identity check."""
+        self._verify_target()
+        identity = verified_identity or _file_identity(self.path)
         with self.path.open("r+b") as handle:
             os.fsync(handle.fileno())
-        os.replace(self.path, self.destination)
-        self.path = None
+        attempts = (0, .025, .06, .12)
+        for attempt, delay in enumerate(attempts, start=1):
+            if delay:
+                time.sleep(delay)
+                if source_revision is not None:
+                    source_revision.verify()
+            self._verify_target()
+            if _file_identity(self.path) != identity:
+                raise ExportValidationError("临时导出结果已改变，请重新导出。")
+            try:
+                os.replace(self.path, self.destination)
+            except PermissionError as error:
+                if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == len(attempts):
+                    raise
+            else:
+                self.path = None
+                return
 
     def __exit__(self, *_args):
         if self.path is not None:
@@ -139,7 +160,7 @@ def save_verified_pdf(document, destination, save_kwargs, page_data, source_path
             raise ExportValidationError("临时导出结果已改变，请重新导出。")
         if source_revision is not None:
             source_revision.verify()
-        output.commit()
+        output.commit(source_revision=source_revision, verified_identity=verified_identity)
         return checked
 
 
@@ -161,5 +182,5 @@ def save_verified_docx(document, destination, source_path=None, *, source_revisi
             raise ExportValidationError("临时文件在核对期间发生变化，未保存。")
         if source_revision is not None:
             source_revision.verify()
-        output.commit()
+        output.commit(source_revision=source_revision, verified_identity=verified_identity)
         return checked

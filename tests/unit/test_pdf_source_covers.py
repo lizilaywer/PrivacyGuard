@@ -9,6 +9,7 @@ from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch as patch_method
 
 import fitz
 from PyQt6.QtCore import QRectF
@@ -183,3 +184,12 @@ class SourceCoverTests(unittest.TestCase):
                 self.assertEqual(max(clip_rgb(page, roi)), 0)
                 self.assertFalse(page.get_text().strip() or page.get_fonts())
                 self.assertIn("HIDDEN", src[0].get_text())
+
+    def test_extract_rotated_page_does_not_dirty_the_source(self):
+        with fitz.open() as doc, fitz.open() as target:
+            sheet(doc, "native", 270)
+            with fitz.open(stream=doc.tobytes(), filetype="pdf") as src:
+                page = target.new_page()
+                with patch_method.object(fitz.Page, "set_rotation", side_effect=AssertionError):
+                    copy_visible_pdf_region(page, page.rect, src, 0, src[0].rect)
+                self.assertFalse(src.is_dirty)

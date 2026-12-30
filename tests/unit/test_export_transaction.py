@@ -61,6 +61,37 @@ class TestAtomicExport(unittest.TestCase):
             export.path.write_bytes(b'NEW')
             export.commit()
         self.assertEqual(self.destination.read_bytes(), b'NEW')
+
+    def test_transient_windows_lock_rechecks_every_file(self):
+        replace = os.replace
+        for changed in ("source", "output", "temporary", None):
+            with self.subTest(changed=changed):
+                source = self.root / "original.pdf"
+                source.write_bytes(b"source")
+                revision = SourceRevision.capture(source)
+                self.destination.write_bytes(b"old")
+                locked = PermissionError("temporarily locked")
+                locked.winerror = 5
+                with AtomicExport(self.destination, source) as out:
+                    out.path.write_bytes(b"verified")
+
+                    def first_attempt(tmp, destination):
+                        if changed:
+                            {"source": source, "output": destination, "temporary": tmp}[changed].write_bytes(b"changed")
+                        if action.call_count == 1:
+                            raise locked
+                        replace(tmp, destination)
+
+                    with patch("os.replace", side_effect=first_attempt) as action:
+                        if changed:
+                            with self.assertRaises(ExportValidationError):
+                                out.commit(source_revision=revision)
+                            self.assertEqual(action.call_count, 1)
+                        else:
+                            out.commit(source_revision=revision)
+                            self.assertEqual(action.call_count, 2)
+                expect = b"changed" if changed == "output" else b"old" if changed else b"verified"
+                self.assertEqual(self.destination.read_bytes(), expect)
         self.assertEqual(list(self.root.glob('.pg-export-*')), [])
 
     def test_source_cannot_be_overwritten(self):

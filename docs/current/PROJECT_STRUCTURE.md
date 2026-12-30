@@ -100,6 +100,7 @@ privacyguard/                    # 147 个 .py / 32,118 行（as of v40.4.6）
 │   ├── doc_converter.py / document_import.py / document_source.py
 │   ├── watermark_proposals.py   # 补读位置去重与替换内容更新
 │   ├── watermark.py / watermark_tiles.py / watermark_stream.py / watermark_edit.py
+│   ├── pdf_paint.py / watermark_overlay.py / watermark_table.py
 │   ├── toolbar_geometry.py / license_notice.py
 │   └── __init__.py
 └── workers/

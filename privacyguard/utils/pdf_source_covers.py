@@ -13,6 +13,7 @@ its geometry must be made opaque even when it has no visible appearance.
 import fitz
 
 from .export_transaction import ExportValidationError
+from .pdf_paint import display_drawings, native_page, paint_log
 
 
 def visible_annotations(page):
@@ -41,14 +42,14 @@ def _opaque_path(path):
 def _native_covers(page):
     # A white page background drawn BEFORE text must stay selectable. Check
     # paint order as well as geometry. Do not request image or font payloads.
-    log = page.get_bboxlog()
+    log = paint_log(page, annotations=True)
     paths = any(kind in ("fill-path", "stroke-path") for kind, _ in log)
     if not paths and not any(kind == "fill-image" for kind, _ in log[1:]):
         return
     # A pasted opaque patch can itself be an image. Keep a separate list of
     # visible text so that the ordinary hidden OCR layer of a scan is not
     # mistaken for printed content that was later obscured by its scan.
-    by_seq = {p["seqno"]: p for p in page.get_cdrawings()} if paths else {}
+    by_seq = {p["seqno"]: p for p in display_drawings(page)} if paths else {}
     earlier, printed = [], []
     budget = 2_000_000
     for seq, (kind, bounds) in enumerate(log):
@@ -77,7 +78,7 @@ def _native_covers(page):
         margin = 1 if kind == "fill-image" else 0
         if any(x0 < box.x1 - margin and x1 > box.x0 + margin
                and y0 < box.y1 - margin and y1 > box.y0 + margin for x0, y0, x1, y1 in targets):
-            yield box
+            yield box * page.derotation_matrix
         if kind == "fill-image":
             printed.append(bounds)
 
@@ -124,7 +125,7 @@ def render_visible(page, dpi, *, clip=None, unrotated=False):
     display = fitz.DisplayList(mu.FzRect(*page.rect))
     dev = mu.fz_new_list_device(display.this)
     try:
-        mu.fz_run_page_contents(page.this, dev, mu.FzMatrix(), mu.FzCookie())
+        mu.fz_run_page_contents(native_page(page), dev, mu.FzMatrix(), mu.FzCookie())
         for annot in visible_annotations(page):
             mu.pdf_run_annot(annot.this, dev, mu.FzMatrix(), mu.FzCookie())
     finally:

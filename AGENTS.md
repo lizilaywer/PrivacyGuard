@@ -270,6 +270,7 @@ image clip extraction validity, OCR box offset back to page coordinates, dedup a
 ## Main Files
 
 - `privacyguard/utils/pdf_source_covers.py` 在导出、裁剪和提取时保护原有覆盖效果，保留可见像素，排除表单值。改动须重跑 `tests/unit/test_pdf_source_covers.py`。
+- `privacyguard/utils/pdf_paint.py` 只读采集显示坐标。`watermark_overlay.py`、`watermark_table.py` 核对表格、排版与绘制层次。首屏不取像素，全文检查只对疑似单元格的扫描页取限量灰度图。
 
 - `privacyguard/ocr/{ink_candidates,mark_review,enhanced_read}.py` 提供签字与淡章候选和原图优先补读。`privacyguard/utils/pdf_vector_guard.py` 处理相交图形及保存后复查。`privacyguard/ink_diagnostics.py` 负责打包时的虚构样例复测。
 

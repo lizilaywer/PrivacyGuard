@@ -7,8 +7,8 @@
 
 """电子卷宗 PDF 水印识别与去除（v37.7.11 cp40，v40.1.4 自 MainWindow 迁出为纯函数）。
 
-Opening samples a few pages with a text-only device. Editing checks the actual
-document again. No OCR, pixmap, page rewrite, or user text in notifications.
+Opening samples a few pages without pixels. Full checks can inspect compact
+table rules on scans. No OCR, page rewrite, or user text in notifications.
 """
 
 from collections import defaultdict
@@ -318,17 +318,17 @@ def classify(lines, rect, *, manual=False, rotation=0):
     return {i: kind for i, kind in found.items() if styles[i] not in ordinary}
 
 
-def _page_targets(page, lines, manual):
+def _page_targets(page, lines, manual, *, quick=False):
     targets = classify(lines, page.rect, manual=manual, rotation=page.rotation)
     return watermark_overlay.select(
         page, lines, targets, span_text=_span_text, key=_key, visible=_visible_spans,
-        light=_light, stamp_ink=_stamp_ink, field=_FIELD)
+        light=_light, stamp_ink=_stamp_ink, field=_FIELD, quick=quick)
 
 
-def detect_watermark_spans(page, *, manual=True):
+def detect_watermark_spans(page, *, manual=True, quick=False):
     """One entry per visible mark. Duplicate overprints are still verified at edit time."""
     lines = page_lines(page)
-    return _visible_marks(lines, _page_targets(page, lines, manual))
+    return _visible_marks(lines, _page_targets(page, lines, manual, quick=quick))
 
 
 def _visible_marks(lines, targets):
@@ -372,7 +372,7 @@ def inspect_page(page, *, quick=False, manual=False):
     if quick and (annotations or not _cheap_page(page)):
         return PageMarks(annotation_refs=annotations)
     if quick:
-        return PageMarks(len(detect_watermark_spans(page, manual=manual)), annotations)
+        return PageMarks(len(detect_watermark_spans(page, manual=manual, quick=True)), annotations)
     return plan_text(page, page_lines(page), annotations, manual=manual)[0]
 
 

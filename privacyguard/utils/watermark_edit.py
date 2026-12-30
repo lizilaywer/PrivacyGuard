@@ -20,6 +20,7 @@ import re
 import fitz
 
 from .watermark import _span_text, annotation_refs, page_lines, plan_text
+from .pdf_paint import paint_log
 from .watermark_stream import UnsupportedStream, invoked_forms, text_sites
 from .watermark_tiles import PROTECTED_RUNS
 
@@ -39,7 +40,7 @@ def _line_key(line):
 def _graphics(page):
     # Keep hidden OCR runs along with paths and images. Only painted target
     # text is permitted to change.
-    return tuple((kind, box) for kind, box in page.get_bboxlog()
+    return tuple((kind, box) for kind, box in paint_log(page, annotations=True)
                  if kind not in ("fill-text", "stroke-text"))
 
 
@@ -341,11 +342,26 @@ def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended, ove
         labels = Counter("".join(map(_span_text, lines[i]["spans"])) for i in targets)
         counts = sorted(labels.values())
     runs = _tile_runs(data, sites, len(targets), counts)
-    if len(runs) == 1:
+    expected = tuple(_line_key(line) for i, line in enumerate(lines) if i not in targets)
+
+    def verified():
+        return (tuple(map(_line_key, page_lines(page, detailed=True))) == expected
+                and _graphics(page) == graphics)
+
+    if len(runs) == 1 or (overlay and 1 < len(runs) <= min(4, _MAX_TRIALS)):
         _check_form_paths(doc, page, invoked, len(data))
-        stream = _Stream(0, data, runs[0], tuple(page.get_contents()))
-        cut = {(0, site) for site in stream.sites}
-        page.set_contents(_new_stream(doc, stream.patched(cut)))
+        # A table field and a real overlay can repeat equally often. Try
+        # complete independent runs against the original, never combinations.
+        # Commit only the one preserving every non-target glyph and drawing.
+        sources = tuple(page.get_contents())
+        for sites in runs:
+            stream = _Stream(0, data, sites, sources)
+            cut = {(0, site) for site in sites}
+            page.set_contents(_new_stream(doc, stream.patched(cut)))
+            if verified():
+                break
+        else:
+            return False
     elif extended and not runs and invoked and not any(s.angled for s in sites):
         # A merge can wrap an entire stamped page in a Form. Keep the same
         # one-stream requirement and prove the private graph before editing.
@@ -363,11 +379,9 @@ def _remove_tiles(doc, page, lines, targets, graphics, retired, *, extended, ove
         stream, run = candidates[0]
         cut = {(stream.ref, site) for site in run}
         stream.patch(doc, cut)
+        if not verified():
+            return False
     else:
-        return False
-    expected = tuple(_line_key(line) for i, line in enumerate(lines) if i not in targets)
-    if (tuple(map(_line_key, page_lines(page, detailed=True))) != expected
-            or _graphics(page) != graphics):
         return False
     if retired is not None:
         retired.update(stream.replaced(doc, cut))

@@ -17,6 +17,8 @@ import re
 
 import fitz
 
+from .pdf_paint import paint_log as _paint_log
+from .watermark_table import cell_labels
 from .watermark_tiles import appearance, identity, is_record
 
 _MAX_LINES = 8192
@@ -97,21 +99,6 @@ def _layout(boxes, rect, size):
     return None
 
 
-def _paint_log(page):
-    """Use the displayed frame and page contents only. Do not write /Rotate."""
-    mu = fitz.mupdf
-    source = page.this
-    if isinstance(source, mu.PdfPage):
-        source = source.super()
-    ops = []
-    device = fitz.JM_new_bbox_device(ops, False)
-    try:
-        mu.fz_run_page_contents(source, device, mu.FzMatrix(), mu.FzCookie())
-    finally:
-        mu.fz_close_device(device)
-    return ops
-
-
 def _matches(a, b):
     # Glyph ink and font metric boxes differ, particularly for CJK fonts.
     w = min(a[2], b[2]) - max(a[0], b[0])
@@ -164,6 +151,25 @@ def _crosses_body(lines, boxes):
     return False
 
 
+def _paired_captions(body, boxes, rect):
+    """A borderless form may repeat a status at a fixed offset from each field."""
+    if len(body) < 3 or len(boxes) < 3 or len(body) * len(boxes) > 500_000:
+        return False
+    offsets = Counter()
+    for x0, y0, x1, y1 in set(map(tuple, boxes)):
+        nearby = set()
+        for line in body:
+            a, b, c, d = line["bbox"]
+            dx, dy = a - x0, b - y0
+            if abs(dx) > rect.width * .28 or abs(dy) > rect.height * .28:
+                continue
+            if a < x1 and c > x0 and b < y1 and d > y0:
+                continue
+            nearby.add((round(dx / 4), round(dy / 4)))
+        offsets.update(nearby)
+    return max(offsets.values(), default=0) >= max(3, len(boxes) * .75)
+
+
 def _scan_area(rect, images):
     """Recognize scans stored as bands. Repeated logos never add area twice."""
     area = rect.get_area() * .5
@@ -181,9 +187,9 @@ def _scan_area(rect, images):
     return covered >= area
 
 
-def _table_or_dividers(rect, ops, boxes):
-    """Separate a ruled grid or boxed captions from page fills and section dividers."""
-    rows, columns, cells = set(), set(), set()
+def _many_dividers(rect, ops):
+    """Single-axis section dividers give weak evidence for a stripe of text."""
+    rows, columns = set(), set()
     for kind, box in ops:
         if kind not in ("stroke-path", "fill-path"):
             continue
@@ -193,14 +199,7 @@ def _table_or_dividers(rect, ops, boxes):
             rows.add(round((y0+y1)/2))
         elif height >= .20 and width <= .018:
             columns.add(round((x0+x1)/2))
-        elif .04 <= width <= .65 and .03 <= height <= .5:
-            for j, (left, top, right, bottom) in enumerate(boxes):
-                if x0 <= (left+right)/2 <= x1 and y0 <= (top+bottom)/2 <= y1:
-                    cells.add(j)
-                    break
-        if (len(rows) >= 2 and len(columns) >= 2) or len(cells) >= 3:
-            return True, False
-    return False, max(len(rows), len(columns)) >= 6
+    return max(len(rows), len(columns)) >= 6
 
 
 def _separate(lines, group, boxes, rect, ops, layout, faint, body):
@@ -223,12 +222,12 @@ def _separate(lines, group, boxes, rect, ops, layout, faint, body):
     if same and same >= len(other):
         return False
     if scan:
+        if not faint and _paired_captions(other, boxes, rect) and not _crosses_body(other, boxes):
+            return False
         return faint or (layout == "grid" and len(boxes) >= 6)
     if not other:
         return False
-    table, dividers = _table_or_dividers(rect, ops, boxes)
-    if table:
-        return False
+    dividers = _many_dividers(rect, ops)
     if layout == "stripe":
         return faint and not dividers and _crosses_body(other, boxes)
     if not faint:
@@ -277,10 +276,14 @@ def _passes(candidates, lines):
             yield sorted(combined), combined, boxes, layout, faint
 
 
-def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, field):
+def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, field, quick=False):
     """Review known tiles and add independent on-sheet overlays. Always verify off-sheet later."""
-    if not 3 <= len(lines) <= _MAX_LINES:
+    if len(lines) < 2:
         return existing
+    if len(lines) > _MAX_LINES:
+        # Do not bypass the same cell check through the legacy classifier
+        # when a page exceeds the evidence budget.
+        return existing if len(existing) <= 1 else {}
     groups = defaultdict(list)
     rect = page.rect
     for i, line in enumerate(lines):
@@ -288,7 +291,7 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
             continue
         spans = line["spans"]
         size = max(s["size"] for s in spans)
-        if not math.isfinite(size) or size < max(8., min(16., min(rect.width, rect.height)*.014)):
+        if not math.isfinite(size) or (i not in existing and size < max(8., min(16., min(rect.width, rect.height)*.014))):
             continue
         signature = appearance(line, span_text)
         groups[signature].append(i)
@@ -312,7 +315,8 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
         if not layout:
             continue
         if len(candidates) >= _MAX_GROUPS:
-            return existing
+            candidates.clear()
+            break  # keep checking pre-classified runs against table evidence
         # Ordinary content in exactly the same slanted style makes the
         # interpretation ambiguous, even if one caption repeats.
         sample = lines[indices[0]]
@@ -325,7 +329,8 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
         candidates.append((indices, inside, boxes, layout, all(light(s) for s in spans)))
     candidates = list(_passes(candidates, lines))
     tiled = {lines[i]["dir"] for i, kind in existing.items() if kind == "tiled"}
-    if not candidates and not tiled:
+    repeated = {i for indices in groups.values() if len(indices) >= 2 for i in indices if i in existing}
+    if not candidates and not tiled and not repeated:
         return existing
     # Do not let two overlays count as each other's ordinary body text.
     excluded = set()
@@ -358,9 +363,9 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
     try:
         ops = _paint_log(page)
     except Exception:
-        return result
+        return {i: kind for i, kind in result.items() if i not in repeated}
     if len(ops) > _MAX_LINES:
-        return result
+        return {i: kind for i, kind in result.items() if i not in repeated}
     if tiled and any(kind == "fill-image" for kind, _ in ops):
         for indices in groups.values():
             if not any(i in result and lines[i]["dir"] in tiled for i in indices):
@@ -370,8 +375,11 @@ def select(page, lines, existing, *, span_text, key, visible, light, stamp_ink, 
                                           if kind == "fill-image"]):
                 for i in indices:
                     result.pop(i, None)
-    body = [line for i, line in ordinary if i not in excluded]
+    protected = cell_labels(page, lines, groups, ops, quick=quick)
+    # A run confined to separate form cells is not evidence that the body
+    # shares the angle of an independent overlay crossing the table.
+    body = [line for i, line in ordinary if i not in excluded and i not in protected]
     for indices, inside, boxes, layout, faint in candidates:
-        if _separate(lines, indices, boxes, rect, ops, layout, faint, body):
+        if protected.isdisjoint(indices) and _separate(lines, indices, boxes, rect, ops, layout, faint, body):
             result.update(dict.fromkeys(inside, "overlay"))
-    return result
+    return {i: kind for i, kind in result.items() if i not in protected}
