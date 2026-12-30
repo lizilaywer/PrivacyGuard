@@ -129,10 +129,34 @@ class TestToolbarStructure(unittest.TestCase):
 
     def test_group_spacing_floor(self):
         # cp84: 组内间距下限 >= 6
-        with open(os.path.join(os.path.dirname(app_main.__file__), "main.py"),
-                  encoding="utf-8") as f:
-            src = f.read()
-        self.assertIn("group_spacing = max(6,", src)
+        from privacyguard.ui import workbench_layout
+
+        names = ("primary", "word", "pdf", "edit", "utility")
+        groups = {"toolbar_" + key + "_layout": QHBoxLayout() for key in names}
+        window = SimpleNamespace(toolbar=QWidget(), toolbar_layout=QHBoxLayout(), **groups)
+        for dpi in (1, 1.25, 1.5, 2):
+            for mode in ("idle", "pdf", "word", "batch", "image_merge"):
+                for density in ("wide", "compact", "narrow"):
+                    for height in (720, 850, 1024):
+                        with self.subTest(dpi=dpi, mode=mode, density=density, height=height):
+                            metrics = workbench_layout._measure(dpi, density, 1420, height, mode)
+                            workbench_layout._toolbar(window, metrics)
+                            for group in groups.values():
+                                self.assertEqual(group.spacing(), max(6, metrics.spacing - 2))
+
+    def test_card_grid_switches_without_duplicates(self):
+        from PyQt6.QtWidgets import QGridLayout
+        from privacyguard.ui.workbench_layout import layout_cards
+
+        for count in (3, 4):
+            cards = [QWidget() for _ in range(count)]
+            layout = QGridLayout()
+            for density, cols in (("wide", count), ("compact", 2), ("narrow", 1), ("wide", count)):
+                layout_cards(layout, iter(cards), density, wide_columns=count)
+                self.assertEqual(layout.count(), count)
+                for i, card in enumerate(cards):
+                    self.assertIs(layout.itemAtPosition(*divmod(i, cols)).widget(), card)
+                    self.assertEqual(layout.columnStretch(i), int(i < cols))
 
 
 if __name__ == "__main__":

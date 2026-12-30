@@ -5,8 +5,8 @@
 > [CONTRIBUTING.md](CONTRIBUTING.md)（贡献流程）与
 > [docs/AI_COLLABORATION.md](docs/AI_COLLABORATION.md)（多 AI / 多机协作规程）。
 
-架构基线为 v40.4.6，2026-12-29 核对。
-`main.py` 9,994 行，`privacyguard/` 147 个 Python 文件，共 32,118 行。
+正式基线为 v40.4.6。以下数量含 2026-12-30 的[本地试用改动](docs/current/SAFETY_SLIM_AUDIT_20261230.md)。
+`main.py` 7,069 行，`privacyguard/` 157 个 Python 文件，共 36,173 行。
 
 ---
 
@@ -16,20 +16,20 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│  main.py — MainWindow 协调器（9,994 行，v40.4.6）      │
+│  main.py — MainWindow 协调器（7,069 行，v40.4.6）      │
 │  ┌─────────────┬──────────────┬───────────────────────────┐ │
 │  │ UI 构建/布局  │ 文件/模式协调  │ OCR 编排/撤销重做/会话草稿  │ │
 │  └─────────────┴──────────────┴───────────────────────────┘ │
 │         │ Mixin 接入            │ 实例化 + 信号接线           │
 │         ▼                      ▼                            │
 │  ┌──────────────────────┐   ┌──────────────┐                │
-│  │ 8 个 MainWindow Mixin │   │ WebViewBridge│ JS-Python 桥接  │
+│  │ 9 个 MainWindow Mixin │   │ WebViewBridge│ JS-Python 桥接  │
 │  └──────────────────────┘   └──────────────┘                │
 └─────────────────────────────────────────────────────────────┘
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│  privacyguard/ — 共享模块包（147 文件 / 32,118 行）             │
+│  privacyguard/ — 共享模块包（157 文件 / 36,173 行）             │
 │  ┌────────┬────────┬──────────┬──────────┬───────────────┐  │
 │  │ utils  │   ui   │ workers  │   ocr    │ report/session │  │
 │  │ 纯函数  │widgets │ QThread  │ 引擎+算法 │ trace_cleaner  │  │
@@ -67,7 +67,7 @@ PrivacyGuard 是单进程桌面应用，采用**协调器 + 共享模块包**的
 | `OCRWorker(_ModularOCRWorker)` | 薄兼容包装，算法在 `privacyguard/ocr/` |
 | `_RegionOCRWorker(QThread)` | 局部区域 OCR（框选后识别） |
 | `WordWorker(_ModularWordWorker)` | 薄兼容包装，算法在 `workers/word_worker.py` |
-| `MainWindow(...)` | 主窗口协调器，继承 8 个 Mixin + `QMainWindow` |
+| `MainWindow(...)` | 主窗口协调器，继承 9 个 Mixin + `QMainWindow` |
 
 `MainWindow` 的职责域：
 
@@ -90,6 +90,7 @@ Mixin 仅用于“与宿主窗口状态深度耦合、无法用信号解耦”�
 
 | Mixin | 行数 | 宿主 | 职责 |
 |---|---|---|---|
+| `PdfHistoryMixin` | 455 | MainWindow | 历史版本、撤销重做、重置与草稿 |
 | `PageViewMixin` | 762 | MainWindow | PDF 页面视图、网格、旋转/插页/删页、缩放 |
 | `WordPreviewMixin` | 835 | MainWindow | Word 双栏预览、高亮、增量刷新 |
 | `ReviewMixin` | 426 | MainWindow | 复核栏、按位置复核、草稿、页内补查 |
@@ -197,6 +198,8 @@ v40.4.5 的印章与手写复核新增以下模块。未改变 OCR 引擎、打�
 | `direction_review.py` / `dialogs/direction_review_dialog.py` | 只渲染当前预览。用户明确选定旋转后才通过 `PageEdit` 改动工作副本，批量操作只采用方向明确的整页建议 |
 | `dialogs/`（as of v40.4.6，16 个模块） | Settings / TraceClean / WordReplaceRules / ImageList / Feedback / Donate / ManualRegion / Encrypt / PasswordOpen / PdfExportOptions / PdfExportProgress / BatchFilePlan / WordCoverage / WrapReview / DirectionReview / WatermarkProgress |
 | `panels/` | `ExtractSidePanel`、`BookmarkSidePanel`、`RedactionReviewPanel`、`WatermarkPrompt`（独立 QWidget，信号解耦） |
+| `workbench_layout.py`、`workbench_styles.py` | 工作台 DPI、控件布局和局部样式 |
+| `document_export.py` | 保存范围和权限确认，成功反馈与释放资源。PDF 交给 `utils/pdf_export.py` 的独立工作副本 |
 | `mixins/` | 见 §2.2 |
 | `office_style.py` | 补充弹窗的共享浅色样式 |
 | `word_preview_resources.py` | Word 预览的私有 WebEngine scheme、请求拦截、导航限制、页面就绪核对与单次恢复 |
@@ -340,7 +343,7 @@ CI 校验四处一致；禁止硬编码版本号、禁止手改 `version_info.tx
 
 ```
 tests/
-├── unit/          # 111 个 test_*.py，1,316 项（as of v40.4.6），参与 discover
+├── unit/          # 117 个 test_*.py，1,380 项（as of v40.4.6），参与 discover
 ├── integration/   # 3 文件，桌面集成 33 项，含真实 MainWindow
 └── legacy/        # 2 文件 / 34 项，归档不参与 discover
 ```
@@ -376,7 +379,7 @@ tests/
 - 默认保留版式时，文档属性或裁边外内容仍可能存在，交付前核对隐藏信息。清理模式只处理支持的部件。
 - 同栏相邻行、同源图块、同一阅读方向才考虑拼接。显式关键词在左边对齐、旁行支持的情况下可以补查长短不一的行尾，仅生成待确认候选。分栏、表格、旋转排版和扫描模糊可能漏检。校验位失败的疑似号码不能假设已遮。
 - OCR 不增加模型。红印、密排和笔画相接时可能盖到旁字。Word 图片需另行处理。
-- 主窗口只编排工作台，部分保存流程和长页渲染仍占用界面线程。源码仍约一万行。主题、依赖升级和更长期的工程任务见[改进清单](docs/current/IMPROVEMENT_PLAN_20261212.md)。
+- 主窗口只编排工作台，部分保存流程和长页渲染仍占用界面线程。布局与导出、撤销分开维护。主题、依赖升级和更长期的工程任务见[改进清单](docs/current/IMPROVEMENT_PLAN_20261212.md)。
 - 变更已有对应回归。验收范围见[当前状态](docs/current/STATUS.md)，历史缺陷可对照[原始审查](docs/current/INDEPENDENT_AUDIT_20261226.md)。
 
 ---

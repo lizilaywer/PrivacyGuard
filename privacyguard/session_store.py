@@ -85,6 +85,14 @@ def _discard(path):
     return True
 
 
+def flush_pending_draft(window):
+    """cp88: 打开下一份或退出前，只提交还在等待自动保存的变更。"""
+    timer = getattr(window, "_draft_timer", None)
+    if timer is not None and timer.isActive():
+        timer.stop()
+        window._flush_session_draft()
+
+
 def finish_draft(window):
     """Only invoked after publication, reset or explicit rejection of this draft."""
     timer = getattr(window, "_draft_timer", None)

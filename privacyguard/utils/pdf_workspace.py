@@ -18,6 +18,24 @@ from .helpers_pdf import restore_page_data
 from .helpers_bookmark import redact_toc_titles
 
 
+def history_snapshots(window):
+    """按引用迭代存活快照。被栈淘汰的初始版本仍用于重置。"""
+    baseline = getattr(window, "_undo_baseline", None)
+    if baseline is not None:
+        yield baseline
+    yield from window._undo_stack
+    yield from window._redo_stack
+
+
+def reset_history(window, baseline=None):
+    """cp83: 关闭或重置时统一撤销栈、重做栈和独立基线。"""
+    window._undo_baseline = baseline
+    window._undo_stack = [] if baseline is None else [baseline]
+    window._redo_stack = []
+    window._refresh_undo_redo_buttons()
+    window._sweep_undo_spill_files()  # v40.1.4（F2）：清理已失去引用的落盘快照
+
+
 def bookmark_state(window, *, disk=False):
     """Keep the actual approved titles. Never persist temporary search strings."""
     edited = bool(getattr(window, "toc_edited", False))
@@ -119,19 +137,27 @@ def remap_bookmarks(window, *, document, insert_at=None, count=0, deleted=()):
     return original, current, edited
 
 
-def write_bookmarks(window, destination):
-    """Write the visible result once. Replacement text is never searched again."""
+def export_bookmarks(window, document):
+    """cp_bookmark: 在任何进度回调前固定已核对的书签，避免重复替换。"""
     if getattr(window, "toc_edited", False):
         current = window.bookmark_panel.collect_toc()
     elif getattr(window, "_bookmark_redact_applied", False):
         current = getattr(window, "_toc_effective", None)
     else:
         current = None
-    before = destination.get_toc(simple=True)
     if current is None and getattr(window, "bookmark_redact_enabled", False):
-        current = redact_toc_titles(before, window._collect_active_toc_rules())
-    if current is not None and current != before:
-        destination.set_toc(current)
+        current = redact_toc_titles(document.get_toc(simple=True), window._collect_active_toc_rules())
+    return copy.deepcopy(current)
+
+
+def apply_bookmarks(destination, approved):
+    """None 保留原书签，空列表表示明确删除全部书签。"""
+    if approved is not None and approved != destination.get_toc(simple=True):
+        destination.set_toc(approved)
+
+
+def write_bookmarks(window, destination):
+    apply_bookmarks(destination, export_bookmarks(window, destination))
 
 
 def validate_restore(window, snap, *, disk=False, data=None):

@@ -73,20 +73,27 @@ def confirm_output_permissions(parent):
     return answer == QMessageBox.StandardButton.Yes
 
 
-def choose_pdf_export_policy(parent, document, selected_filter=""):
+def choose_pdf_export_policy(parent, document, selected_filter="", *, masks=None):
     counts = inventory_pdf(document)
     # Normal exports with no extra objects keep the familiar one-dialog flow.
     if not any(counts.values()) and "更多" not in selected_filter:
         return "preserve", "隐藏部件清点（保持版式，未净化附加内容）：\n" + inventory_summary(counts)
     reason = ""
     if counts["forms"] or counts["alternate"]:
-        from privacyguard.utils.helpers_pdf import effective_pdf_export_masks
-        masks = effective_pdf_export_masks(getattr(parent, "page_data", {}))
+        if masks is None:
+            from privacyguard.utils.helpers_pdf import effective_pdf_export_masks
+            masks = effective_pdf_export_masks(getattr(parent, "page_data", {}))
         reason = raster_reason(document, masks, counts)
     dialog = PdfExportOptionsDialog(counts, parent, require_image=reason)
-    if dialog.exec() != QDialog.DialogCode.Accepted:
-        return None, ""
-    policy = ("preserve", "sanitize", "raster")[dialog.group.checkedId()]
+    try:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None, ""
+        choice = dialog.group.checkedId()
+        if choice not in (0, 1, 2) or (reason and choice != 2):
+            return None, ""
+        policy = ("preserve", "sanitize", "raster")[choice]
+    finally:
+        dialog.deleteLater()
     if policy == "raster" and counts["forms"]:
         reply = QMessageBox.question(parent, "纯图输出不含表单值", "表单值未纳入原页面脱敏，纯图输出将不保留这些值。是否继续？",
                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -110,12 +117,17 @@ def confirm_pdf_text_warnings(parent, pages, accepted_pages):
     proceed = dialog.addButton("仍然导出", QMessageBox.ButtonRole.AcceptRole)
     dialog.setDefaultButton(go_back)
     dialog.setEscapeButton(go_back)
-    QApplication.restoreOverrideCursor()
+    cursor = QApplication.overrideCursor()
+    waiting = cursor is not None and cursor.shape() == Qt.CursorShape.WaitCursor
+    if waiting:
+        QApplication.restoreOverrideCursor()
     try:
         dialog.exec()
+        if dialog.clickedButton() is proceed:
+            accepted_pages.extend(pages)
+            return True
+        return False
     finally:
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-    if dialog.clickedButton() is proceed:
-        accepted_pages.extend(pages)
-        return True
-    return False
+        if waiting:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        dialog.deleteLater()
