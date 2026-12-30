@@ -12,7 +12,7 @@ Built by a practicing lawyer in China, with AI assistance, for everyday document
 [![Version](https://img.shields.io/badge/release-v40.4.7-167d89)](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
-[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
+[Website (Chinese)](https://lizilaywer.github.io/privacyguard-site/) · [中文](README.md) · [Downloads](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic) · [Version history (Chinese)](https://lizilaywer.github.io/privacyguard-site/updates.html) · [Report an issue](https://github.com/lizilaywer/PrivacyGuard/issues) · [Contribute](CONTRIBUTING.md)
 
 </div>
 
@@ -26,7 +26,7 @@ Sharing case materials, preparing training documents, and using AI assistance of
 
 ![PDF workspace with thumbnails and review panel](assets/showcase/pdf-v40.4.7.webp)
 
-Choose the default blue workspace or the [Classic edition](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic). Both use the same v40.4.7 recognition, redaction and export logic. Extract them into separate folders. The [original pre-redesign snapshot](https://github.com/lizilaywer/PrivacyGuard/tree/pre-ui-40.4.7) is archived for comparison and predates several interaction fixes.
+This branch ships the [Classic edition](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic). It and the [default blue workspace](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7) use the same v40.4.7 recognition, redaction and export logic. Extract them into separate folders. The [original pre-redesign snapshot](https://github.com/lizilaywer/PrivacyGuard/tree/pre-ui-40.4.7) is archived for comparison and predates several interaction fixes.
 
 | Extract original sections | Remove a band and check the join |
 | --- | --- |
@@ -144,8 +144,8 @@ The following screenshots show v40.4.7 running from source on Windows with entir
 
 | Platform | Portable download | Checksum | Launch |
 |---|---|---|---|
-| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
-| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
+| Windows 10 / 11 x64 | [Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-v40.4.7-Classic-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-v40.4.7-Classic-Windows-Portable.zip.sha256) | Extract the folder and run `PrivacyGuard\PrivacyGuard.exe`. Unsigned. |
+| Apple Silicon, macOS 14+ | [macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-40.4.7-Classic-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-40.4.7-Classic-macOS-arm64-portable.zip.sha256) | Open `PrivacyGuard.app`. Ad-hoc signed, without Apple notarization. |
 
 Python is bundled. Extract each release to a separate folder. To roll back, keep the originals, export your reviewed work and download [v40.4.6](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.6), [v40.4.5](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.5), [v40.4.4](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.4), [v40.4.3](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.3) or [v40.4.2 for Windows or macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.2). [v40.4.1](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.1) and [v40.4.0](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.0) remain available as well. Earlier v40.3.7 builds for [Windows](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7-windows) and [macOS](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.3.7) are also available. **The historical v40.2.3 Windows artifact must not be distributed.**
 

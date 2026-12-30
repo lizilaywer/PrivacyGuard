@@ -5,7 +5,7 @@
 # This file is part of PrivacyGuard 脱敏卫士, licensed under GPL-3.0-only; see NOTICE for additional terms.
 
 """Start screen. The main window owns all file validation and dispatch."""
-from PyQt6.QtCore import QEvent, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon, QPainter
 from PyQt6.QtWidgets import (
     QBoxLayout, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
@@ -22,14 +22,13 @@ _CENTER = Qt.AlignmentFlag.AlignCenter
 _HORIZONTAL = QBoxLayout.Direction.LeftToRight
 _VERTICAL = QBoxLayout.Direction.TopToBottom
 _ROUTES = (
-    ("pdf", "PDF 脱敏", "自动识别或手动遮罩", Theme.LIGHT["danger_soft"], "PDF 文档 (*.pdf)"),
-    ("word", "Word 替换", "替换文字并对比预览", Theme.LIGHT["hover"], "Word 文档 (*.docx *.doc)"),
-    ("batch", "批量 Word", "多份文档统一替换", "#f1edff", ""),
-    ("images", "图片合并 PDF", "调整图片顺序后合并", Theme.LIGHT["hover"], "图片 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff)"),
+    ("pdf", "PDF 脱敏", "自动识别或手动遮罩", "PDF 文档 (*.pdf)"),
+    ("word", "Word 替换", "替换文字并对比预览", "Word 文档 (*.docx *.doc)"),
+    ("batch", "批量 Word", "多份文档统一替换", ""),
+    ("images", "图片合并 PDF", "调整图片顺序后合并", "图片 (*.jpg *.jpeg *.png *.bmp *.tif *.tiff)"),
 )
 _SUB = Theme.LIGHT["text_secondary"]
 _DARK = Theme.LIGHT["text"]
-_WARM = Theme.LIGHT["warning"]
 
 
 def _icon(name):
@@ -70,16 +69,13 @@ def _stack(layout, spacing=0):
     return layout
 
 
-def _button(name, title, icon=None):
-    button = QPushButton(title if icon else "")
+def _button(name, title):
+    button = QPushButton(title)
     button.setObjectName(name)
     button.setAccessibleName(title)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoDefault(False)
     button.setMinimumHeight(38)
-    if icon:
-        button.setIcon(_icon(icon))
-        button.setIconSize(QSize(19, 19))
     return button
 
 
@@ -95,98 +91,186 @@ class HomePage(QFrame):
         super().__init__()
         # Keep the original Qt object names for existing automation.
         self.setObjectName("mintHome")
-        self.setStyleSheet(button_rules("QFrame#mintHome > QPushButton", "quiet") +
+        self.setStyleSheet(button_rules("QPushButton#mintManual") +
+                           button_rules("QPushButton#mintFeedback", "primary") +
                            button_rules("QPushButton#mintOpen", "primary") + """
-            QFrame#mintHome { background:%(surface)s; border:none; }
-            QFrame#mintHero { background:%(hover)s; border-radius:16px; }
-            QFrame#mintGift { background:%(warning_soft)s; border-radius:15px; }
-            QFrame#mintLine { background:%(border)s; border:none; }
-            QFrame#mintHome > QPushButton { padding:3px 7px; font-size:14px; font-weight:400; }
-            QPushButton#mintOpen { padding:3px 7px; font-size:16px; }
-        """ % Theme.LIGHT)
+            QFrame#mintHome { background:#FFF; border:1px solid #E2E8F0; border-radius:16px; }
+            QFrame#mintHero { background:#EEF4FB; border:2px solid #0F6CBD; border-radius:15px; }
+            QFrame#mintGift { background:#F9FBFD; border:1px solid #E2E8F0; border-radius:14px; }
+            QFrame#mintLine { background:#E2E8F0; border:none; }
+            QPushButton { font-size:13px; padding:0 10px; font-weight:600; }
+            QPushButton#mintOpen { font-size:15px; }
+        """)
         self.body = _stack(QVBoxLayout(self))
+        self.body.addStretch(1)
         self._header()
+        self.pair = _stack(QHBoxLayout(), 14)
+        self.body.addLayout(self.pair)
         self._hero()
+        self._support(license_link, attribution)
+        self.body.addStretch(1)
+        self._flow()
+        self.body.addStretch(1)
+        self.body.addWidget(_label("四大功能", 16, _DARK, 700))
         self._tools()
-        self._support()
-        self._footer(license_link, attribution)
+        self.body.addStretch(1)
         self._viewport = viewport
         self._layout_key = None
         viewport.installEventFilter(self)
         self._fit()
 
     def _header(self):
-        self.header = _stack(QHBoxLayout(), 9)
-        identity = _stack(QHBoxLayout(), 9)
-        identity.addWidget(_Art("logo", 36))
-        identity.addWidget(_label("脱敏卫士", 21, _DARK, 700))
-        self.brand = _label("PrivacyGuard", 14, _SUB, 600)
-        identity.addWidget(self.brand)
-        self.lock = QWidget()
-        row = _stack(QHBoxLayout(self.lock), 6)
-        row.setContentsMargins(10, 0, 0, 0)
-        row.addWidget(_Art("shield", 18))
-        row.addWidget(_label("本地处理，文件不上传", 13, Theme.LIGHT["primary_pressed"]))
-        identity.addWidget(self.lock)
-        identity.addStretch()
-        self.header.addLayout(identity)
-        self.manual = _button("mintManual", "使用手册", "book")
-        self.feedback = _button("mintFeedback", "反馈建议", "feedback")
-        self.manual.clicked.connect(self.manualRequested)
-        self.feedback.clicked.connect(self.feedbackRequested)
-        actions = _stack(QHBoxLayout(), 9)
-        actions.addWidget(self.manual)
-        actions.addWidget(self.feedback)
-        self.header.addLayout(actions)
-        self.body.addLayout(self.header)
+        self.body.addWidget(_label("选择开始方式", 22, _DARK, 700))
+        self.subtitle = _label("打开或拖拽文件，系统会自动进入对应模式。所有处理本地完成，文档不出本机。", 13)
+        self.subtitle.setWordWrap(True)
+        self.body.addWidget(self.subtitle)
+        self.tags = QWidget()
+        tags = _stack(QHBoxLayout(self.tags), 8)
+        for caption in ("本地离线", "智能 ＋ 手动"):
+            tag = _label(caption)
+            tag.setStyleSheet("background:#E9F2FB; color:#0F6CBD; border-radius:8px;"
+                              "padding:4px 12px; font-size:11px; font-weight:600;")
+            tags.addWidget(tag)
+        tags.addStretch()
+        self.body.addWidget(self.tags)
 
     def _hero(self):
         hero = QFrame()
         hero.setObjectName("mintHero")
-        self.hero_row = _stack(QHBoxLayout(hero))
-        column = _stack(QVBoxLayout(), 9)
-        column.addStretch()
-        self.headline = _label("从一份文件开始", 34, _DARK, 700)
-        self.subtitle = _label("将 PDF、Word 或图片拖到这里")
-        self.open_button = _button("mintOpen", "选择文件", "open")
-        self.open_button.setIconSize(QSize(22, 22))
+        self.hero_row = _stack(QHBoxLayout(hero), 14)
+        badge = QFrame()
+        badge.setStyleSheet("background:#0F6CBD;border-radius:26px;")
+        self.art = _Art("open", 52, 12)
+        _stack(QHBoxLayout(badge)).addWidget(self.art)
+        self.hero_row.addWidget(badge, alignment=_CENTER)
+        copy = _stack(QVBoxLayout(), 6)
+        self.action = _label("把文件拖到这里，或点击选择", 15, _DARK, 700)
+        self.action.setWordWrap(True)
+        self.prompt = _label("支持 PDF、Word 和图片", 12)
+        copy.addStretch()
+        copy.addWidget(self.action)
+        copy.addWidget(self.prompt)
+        copy.addStretch()
+        self.hero_row.addLayout(copy, 1)
+        self.open_button = _button("mintOpen", "选择文件")
         self.open_button.setToolTip("打开 PDF、Word 或图片，可多选 Word 文档或图片")
-        column.addWidget(self.headline)
-        column.addWidget(self.subtitle)
-        column.addSpacing(6)
-        column.addWidget(self.open_button)
-        column.addStretch()
-        self.hero_row.addLayout(column)
-        self.hero_row.addStretch()
-        self.art = _Art("folder", 0)
-        self.hero_row.addWidget(self.art)
-        self.body.addWidget(hero, 1)
+        self.hero_row.addWidget(self.open_button, alignment=_CENTER)
+        self.pair.addWidget(hero, 46)
+
+    def _support(self, link, copyright_label):
+        frame = QFrame()
+        frame.setObjectName("mintGift")
+        self.support = _stack(QHBoxLayout(frame), 12)
+        self.support.setContentsMargins(15, 12, 15, 12)
+        bio = _stack(QVBoxLayout(), 5)
+        bio.addWidget(_label("开发者与支持", 15, _DARK, 700))
+        self.author = _label("汪立 · 安徽始信律师事务所执业律师", 12, _DARK, 600)
+        self.author.setWordWrap(True)
+        bio.addWidget(self.author)
+        self.intro = _label("全栈律师｜前教师｜退伍军人", 12)
+        bio.addWidget(self.intro)
+        bio.addWidget(_link("mailto:491445490@qq.com", "491445490@qq.com"))
+        self.rights = _stack(QHBoxLayout(), 6)
+        link.setStyleSheet("font-size:12px;")
+        copyright_label.setStyleSheet(f"font-size:12px;color:{_SUB};")
+        self.rights.addWidget(link)
+        self.rights.addWidget(copyright_label)
+        self.rights.addStretch()
+        bio.addLayout(self.rights)
+        self.feedback = _button("mintFeedback", "反馈建议")
+        self.manual = _button("mintManual", "使用手册")
+        self.feedback.clicked.connect(self.feedbackRequested)
+        self.manual.clicked.connect(self.manualRequested)
+        self.actions = _stack(QHBoxLayout(), 7)
+        for button in (self.feedback, self.manual):
+            button.setMinimumHeight(32)
+            self.actions.addWidget(button)
+        bio.addLayout(self.actions)
+        self.support.addLayout(bio, 1)
+        self.codes = _stack(QHBoxLayout(), 10)
+        self.account = HomeQrButton("wx")
+        self.account.setObjectName("mintAccount")
+        self.donate = HomeQrButton("donate")
+        self.donate.setObjectName("mintDonation")
+        self.reward = _button("classicGift", "打赏支持")
+        self.reward.setMinimumHeight(32)
+        self.reward.setStyleSheet("""
+            QPushButton { color:white;background:#0B8555;border:1px solid #0B8555;border-radius:9px; }
+            QPushButton:hover, QPushButton:focus { background:#087548; border-color:#104936; }
+        """)
+        self.reward.clicked.connect(self.donate.click)
+        self.actions.addWidget(self.reward)
+        for code, text, color in ((self.account, "池州有个汪律师", _SUB), (self.donate, "打赏支持", "#087748")):
+            column = _stack(QVBoxLayout(), 3)
+            column.addWidget(code, alignment=_CENTER)
+            column.addWidget(_label(text, 12, color, 600), alignment=_CENTER)
+            self.codes.addLayout(column)
+        self.support.addLayout(self.codes)
+        self.pair.addWidget(frame, 54)
+
+    def _flow(self):
+        self.flow = QWidget()
+        row = _stack(QHBoxLayout(self.flow), 12)
+        self.lines = []
+        row.addWidget(_label("推荐流程", 13, _SUB, 600))
+        for i, (title, hint) in enumerate((("导入文件", "打开或拖拽，自动分流"),
+                                            ("脱敏处理", "智能识别、手动框选或规则替换"),
+                                            ("导出结果", "复核、加密与脱敏报告"))):
+            line = QFrame(self.flow)
+            line.setObjectName("mintLine")
+            line.setFixedSize(1, 32)
+            self.lines.append(line)
+            row.addWidget(line)
+            step = _label(str(i+1), 13, "#FFFFFF" if i == 0 else _SUB, 600)
+            step.setAlignment(_CENTER)
+            step.setFixedSize(30, 30)
+            step.setStyleSheet(step.styleSheet() + f"border-radius:15px;background:{'#0F6CBD' if not i else '#EFF2F6'};")
+            row.addWidget(step)
+            text = _stack(QVBoxLayout(), 2)
+            text.addWidget(_label(title, 13, _DARK, 600))
+            text.addWidget(_label(hint, 12))
+            row.addLayout(text)
+        row.addStretch()
+        self.body.addWidget(self.flow)
 
     def _tools(self):
-        self.grid = _stack(QGridLayout())
+        self.grid = _stack(QGridLayout(), 12)
         self._columns = 0
-        self.tools, self.hints = [], []
-        for key, title, hint, tint, file_filter in _ROUTES:
+        self.tools, self.hints, self.types = [], [], []
+        tones = (("PDF", "#D64545", "#F6FAFF", "#D7E7F8"), ("W", "#2563EB", "#F5FBF8", "#D8EFE3"),
+                 ("批", "#B54708", "#FFF9F2", "#FAE3C8"), ("图", "#15803D", "#F8FAFC", "#E2E8F0"))
+        for (key, title, hint, file_filter), (mark, ink, bg, edge) in zip(_ROUTES, tones):
             button = _button("mint" + key.title(), title)
-            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            button.setMinimumHeight(54)
+            button.setText("")
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+            button.setMinimumHeight(60)
             button.setToolTip(hint)
-            row = _stack(QHBoxLayout(button), 11)
-            row.setContentsMargins(3, 5, 3, 5)
-            row.addStretch()
-            tile = QFrame()
-            tile.setStyleSheet(f"background:{tint};border:none;border-radius:11px;")
-            tile.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            _stack(QHBoxLayout(tile)).addWidget(_Art(key, 42, 8))
-            row.addWidget(tile)
+            button.setStyleSheet(f"""
+                QPushButton {{ background:{bg};border:1px solid {edge};border-radius:14px;padding:0; }}
+                QPushButton:focus, QPushButton:hover {{ border: 2px solid {ink}; }}
+                QPushButton:pressed {{ background:{edge}; }}
+            """)
+            row = _stack(QHBoxLayout(button), 10)
+            row.setContentsMargins(13, 7, 13, 7)
+            badge = _label(mark, 13, "#FFFFFF", 700)
+            badge.setFixedSize(40, 40)
+            badge.setStyleSheet(badge.styleSheet() + f"background:{ink};border-radius:10px;")
+            badge.setAlignment(_CENTER)
+            row.addWidget(badge)
             column = _stack(QVBoxLayout(), 4)
+            column.addStretch()
             detail = _label(hint, 12)
             self.hints.append(detail)
-            for label in (_label(title, 15, _DARK, 600), detail):
+            column.addWidget(_label(title, 15, _DARK, 600))
+            column.addWidget(detail)
+            column.addStretch()
+            row.addLayout(column, 1)
+            kind = _label({"images": "图片转 PDF", "batch": "批量处理"}.get(key, "单文档"), 11, _SUB, 600)
+            kind.setStyleSheet(kind.styleSheet() + f"padding:4px 12px;background:{edge};border-radius:8px;")
+            row.addWidget(kind, alignment=_CENTER)
+            self.types.append(kind)
+            for label in button.findChildren(QLabel):
                 label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-                column.addWidget(label)
-            row.addLayout(column)
-            row.addStretch()
             if key == "batch":
                 button.clicked.connect(self.batchRequested)
             else:
@@ -194,9 +278,7 @@ class HomePage(QFrame):
                     lambda _, t=title, f=file_filter, multi=key == "images": self._pick(t, f, multi)
                 )
             self.tools.append(button)
-        self.lines = [_line(self, vertical=True) for _ in range(3)]
-        self.body.addLayout(self.grid)
-        self.body.addWidget(_line(self, vertical=False))
+        self.body.addLayout(self.grid, 6)
 
     def _pick(self, title, file_filter, multiple):
         if multiple:
@@ -207,126 +289,47 @@ class HomePage(QFrame):
         if paths:
             self.filesChosen.emit(paths)
 
-    def _support(self):
-        self.support = _stack(QHBoxLayout(), 18)
-        self.account = HomeQrButton("wx")
-        self.account.setObjectName("mintAccount")
-        self.donate = HomeQrButton("donate")
-        self.donate.setObjectName("mintDonation")
-        self.follow = _stack(QHBoxLayout(), 14)
-        self.follow.addWidget(self.account, alignment=_CENTER)
-        details = _stack(QVBoxLayout(), 5)
-        details.addStretch()
-        details.addWidget(_label("微信公众号", 13, Theme.LIGHT["primary"]))
-        details.addWidget(_label("池州有个汪律师", 19, _DARK, 700))
-        self.follow_tip = _label("扫码关注，了解新功能与办案技巧", 13)
-        details.addWidget(self.follow_tip)
-        details.addStretch()
-        self.follow.addLayout(details, 1)
-        self.support.addLayout(self.follow, 45)
-        gift = QFrame()
-        gift.setObjectName("mintGift")
-        self.gift_row = _stack(QHBoxLayout(gift), 7)
-        note = _stack(QVBoxLayout(), 7)
-        heading = _stack(QHBoxLayout(), 7)
-        heading.addWidget(_Art("heart", 22))
-        heading.addWidget(_label("支持免费开发", 19, _WARM, 700))
-        heading.addStretch()
-        note.addStretch()
-        note.addLayout(heading)
-        self.tip = _label("", 13, _WARM)
-        note.addWidget(self.tip)
-        note.addStretch()
-        self.gift_row.addLayout(note, 1)
-        self.gift_row.addWidget(self.donate, alignment=_CENTER)
-        self.support.addWidget(gift, 55)
-        self.body.addLayout(self.support)
-
-    def _footer(self, link, copyright_label):
-        self.footer = _stack(QHBoxLayout(), 5)
-        self.author = _label("汪立律师  ·  安徽始信律师事务所", 12)
-        self.author.setToolTip("全栈律师｜前教师｜退伍军人")
-        contact = _stack(QHBoxLayout(), 12)
-        contact.addWidget(self.author)
-        self.email = _link("mailto:491445490@qq.com", "491445490@qq.com")
-        contact.addWidget(self.email)
-        contact.addStretch()
-        self.footer.addLayout(contact)
-        self.rights = _stack(QHBoxLayout(), 8)
-        link.setStyleSheet("font-size:12px;")
-        copyright_label.setStyleSheet(f"font-size:12px;color:{_SUB};")
-        self.rights.addStretch()
-        self.rights.addWidget(link)
-        self.rights.addWidget(copyright_label)
-        self.footer.addLayout(self.rights)
-        self.body.addLayout(self.footer)
-
-    def _arrange_tools(self, cols):
-        while self.grid.count():
-            self.grid.takeAt(0)
-        for index in range(7):
-            self.grid.setColumnStretch(index, int(index % 2 == 0 and index < 2 * cols))
-        for i, button in enumerate(self.tools):
-            self.grid.addWidget(button, i // cols, 2 * (i % cols))
-        for i, line in enumerate(self.lines):
-            visible = i < len(self.tools) - len(self.tools) // cols
-            if visible:
-                row, col = divmod(i, cols - 1)
-                self.grid.addWidget(line, row, 2 * col + 1, _CENTER)
-            line.setVisible(visible)
-
     def _fit(self):
         width, height = self._viewport.width(), self._viewport.height()
-        tight, narrow = height < 600, width < 730
-        columns = 4 if width >= 806 else (2 if width >= 416 else 1)
-        # Leave room for three physical pixels per QR module at 100% scaling.
-        side = 100 if tight or narrow else (138 if height < 680 or width < 930 else 150)
-        pad = max(12, width // 31, (width - 1480) // 2)
-        trim = max(0, (height - 1040) // 2)
-        full, small, tiny = width >= 940, width < 600, width < 470
-        short_header, stacked = width < 780, width < 320
-        v = 7 if tight else max(15, min(32, (height - 490) // 16))
-        key = (pad, columns, side, tight, narrow, full, small, tiny, short_header, stacked, v, trim)
+        pad = max(9, min(30, width // 42))
+        tight = height < 660
+        side = 100 if tight or width < 980 else (118 if width < 1320 else 140)
+        wide = width >= 1100
+        cols = 2 if width >= 775 else 1
+        tiny, small = width < 400, width < 590
+        key = (pad, tight, side, wide, cols, tiny, small, width >= 900, width < 350, width < 465, width < 650)
         if self._layout_key == key:
             return
         self._layout_key = key
-        self.body.setContentsMargins(pad, v + trim, pad, v + trim)
-        self.body.setSpacing(v)
-        self.brand.setVisible(not small)
-        self.lock.setVisible(not short_header)
-        self.header.setSpacing(3 if tiny else 9)
-        # At very high zoom the viewport can be narrower than a QR and its caption.
-        for row in (self.header, self.follow, self.gift_row, self.rights):
-            row.setDirection(_VERTICAL if stacked else _HORIZONTAL)
-        self.subtitle.setWordWrap(stacked)
-        self.author.setWordWrap(stacked)
-        for button in (self.manual, self.feedback):
-            button.setIconSize(QSize(0, 0) if tiny else QSize(19, 19))
-        self.art.setVisible(not small)
-        inset = max(10, min(102, pad * 2)) if not small else 14
-        self.art.setFixedWidth(min(420, pad * 9))
-        self.hero_row.setContentsMargins(inset, v, inset, v)
-        font = 24 if narrow or tight else 38 if full else 30
-        self.headline.setStyleSheet(f"font-size:{font}px;font-weight:700;color:{_DARK};")
-        self.open_button.setFixedSize(156 if narrow else 164, 42 if tight else 46)
-        if columns != self._columns:
-            self._columns = columns
-            self._arrange_tools(columns)
-        for hint in self.hints:
-            hint.setVisible(full)
-        self.grid.setContentsMargins(0, 0 if tight else 9, 0, 0 if tight else 9)
+        self.body.setContentsMargins(pad, 12 if tight else pad, pad, 12 if tight else pad)
+        self.body.setSpacing(7 if tight else 13)
+        self.pair.setSpacing(8 if tight else 14)
+        self.pair.setDirection(_HORIZONTAL if wide else _VERTICAL)
+        self.support.setContentsMargins(5 if tiny else 15, 12, 5 if tiny else 15, 12)
+        self.support.setDirection(_VERTICAL if small else _HORIZONTAL)
+        self.codes.setDirection(_VERTICAL if width < 350 else _HORIZONTAL)
+        self.actions.setDirection(_VERTICAL if width < 400 else _HORIZONTAL)
+        self.rights.setDirection(_VERTICAL if width < 350 else _HORIZONTAL)
+        self.hero_row.setDirection(_VERTICAL if width < 465 else _HORIZONTAL)
+        self.prompt.setVisible(not tiny)
+        self.hero_row.setContentsMargins(18, 8 if tight else 16, 18, 8 if tight else 16)
+        self.open_button.setFixedSize(126 if small else 164, 40)
+        self.flow.setVisible(not tight and width >= 900)
+        self.tags.setVisible(not tight)
+        self.intro.setVisible(not tight)
         self.account.setFixedSize(side, side)
         self.donate.setFixedSize(side, side)
-        self.support.setDirection(_VERTICAL if narrow else _HORIZONTAL)
-        self.support.setSpacing(8 if narrow else 18)
-        self.follow_tip.setText("点击二维码放大" if not full else "扫码关注，了解新功能与办案技巧")
-        self.tip.setText("每次更新都离不开你的支持。\n如果用得顺手，欢迎微信扫码打赏。"
-                         if full else "软件免费使用。\n欢迎微信扫码打赏。")
-        margin = 9 if tight or narrow else 15
-        edge = min(34, pad // 2)
-        self.gift_row.setContentsMargins(edge, margin, edge, margin)
-        self.footer.setDirection(_VERTICAL if short_header else _HORIZONTAL)
-        self.email.setVisible(not tiny)
+        for kind, hint in zip(self.types, self.hints):
+            kind.setVisible(not tiny)
+            hint.setVisible(not tiny)
+        if cols != self._columns:
+            self._columns = cols
+            while self.grid.count():
+                self.grid.takeAt(0)
+            self.grid.setColumnStretch(0, 1)
+            self.grid.setColumnStretch(1, int(cols == 2))
+            for i, button in enumerate(self.tools):
+                self.grid.addWidget(button, i // cols, i % cols)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -336,16 +339,6 @@ class HomePage(QFrame):
         if obj is self._viewport and event.type() == QEvent.Type.Resize and self.isVisible():
             self._fit()
         return super().eventFilter(obj, event)
-
-
-def _line(parent, vertical):
-    line = QFrame(parent)
-    line.setObjectName("mintLine")
-    if vertical:
-        line.setFixedSize(1, 45)
-    else:
-        line.setFixedHeight(1)
-    return line
 
 
 def _link(url, text):

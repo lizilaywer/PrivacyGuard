@@ -82,13 +82,12 @@ class DocumentBar(QFrame):
         self.source.setVisible(light)
         self.row.setStretch(0, 0 if light else 1)
         self.row.setStretch(2, 0 if light else 1)
-        ink = "#203754" if light else "white"
-        bg = "white" if light else "#18355D"
-        canvas = "white" if light else "#E9EFF8"
-        hover = "#EAF1FF" if light else "#335782"
+        ink = "#18212F"
+        bg = "white" if light else "#F6F8FB"
+        hover = "#E2E8F0"
         self.setStyleSheet(f"""
-            QFrame#docBottomBar {{ background:{canvas}; }}
-            QFrame#navPanel {{ background:{bg}; border-radius:{17 if state[1] else 23}px; }}
+            QFrame#docBottomBar {{ background:{bg}; }}
+            QFrame#navPanel {{ background:{bg}; }}
             QLabel {{ font-size:12px; font-weight:600; color:{ink}; background:transparent; }}
             QPushButton {{ background:transparent; border:1px solid transparent; border-radius:6px; padding:0; }}
             QPushButton:focus {{ border-color:#8CADFF; }}

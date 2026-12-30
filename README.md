@@ -2,7 +2,7 @@
 
 ![PrivacyGuard：先脱敏，再上传](assets/showcase/banner.svg)
 
-# PrivacyGuard · 脱敏卫士
+# PrivacyGuard · 脱敏卫士 · 经典外观版
 
 **先脱敏，再上传。让 PDF / Word 的隐私处理在本机完成。**
 
@@ -16,9 +16,9 @@
 
 [官网](https://lizilaywer.github.io/privacyguard-site/) · [下载与运行](#下载与运行) · [更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html) · [功能一览](#功能一览) · [使用手册](user-guides/用户使用手册.md) · [English](README_EN.md) · [反馈问题](https://github.com/lizilaywer/PrivacyGuard/issues)
 
-**[下载 Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip)　·　[下载 macOS 苹果芯片版](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip)**
+**[下载 Windows x64](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-v40.4.7-Classic-Windows-Portable.zip)　·　[下载 macOS 苹果芯片版](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-40.4.7-Classic-macOS-arm64-portable.zip)**
 
-[喜欢旧布局？下载经典外观版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)　·　[版本说明与校验文件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)　·　[新手指南](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)
+[切换到清风蓝](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)　·　[版本说明与校验文件](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)　·　[新手指南](https://lizilaywer.github.io/privacyguard-site/download.html#first-run)
 
 </div>
 
@@ -32,9 +32,9 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 ## 看看实际界面
 
-### v40.4.7 · 清风蓝工作台
+### v40.4.7 · 经典工作台
 
-![清风蓝工作台左侧为页缩略图，中间为虚构的授权委托书，右侧为逐项复核区](assets/showcase/pdf-v40.4.7.webp)
+![经典工作台左侧为页缩略图，中间为虚构的授权委托书，右侧为逐项复核区](assets/showcase/pdf-v40.4.7.webp)
 
 从左侧缩略图选页，在中间查看遮罩，点右边的复核项检查原文。缩小窗口后，**提取**和**截去**仍在 PDF 顶栏。以下为 Windows 实机截图，材料均为虚构示例。
 
@@ -49,7 +49,7 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 | --- | --- | --- |
 | ![拖入文件或选模式](assets/showcase/home-v40.4.7.webp) | ![Word 双栏](assets/showcase/word-v40.4.7.webp) | ![规则与设置](assets/showcase/settings-v40.4.7.webp) |
 
-**选择外观**　默认下载清风蓝。[经典外观版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)保留熟悉的视觉布局，两版共用 v40.4.7 的文档处理、识别、遮罩和导出逻辑。请分别解压到独立目录。原始[改版前源码快照](https://github.com/lizilaywer/PrivacyGuard/tree/pre-ui-40.4.7)供对照，缺少后续交互修复。只想换外观时请选择同版本的经典版。
+**选择外观**　本页为经典外观。[经典外观版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)保留熟悉的视觉布局，两版共用 v40.4.7 的文档处理、识别、遮罩和导出逻辑。请分别解压到独立目录。原始[改版前源码快照](https://github.com/lizilaywer/PrivacyGuard/tree/pre-ui-40.4.7)供对照，缺少后续交互修复。只想换外观时请选择同版本的经典版。
 
 [分步操作](user-guides/用户使用手册.md#desktop407) · [复验范围](docs/current/RELEASE_AUDIT_20261230_V4047.md) · [更新记录](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-7)
 
@@ -189,12 +189,12 @@ PrivacyGuard 把**智能扫描、手动补充、预览检查和导出**放进同
 
 ### 直接使用
 
-**[v40.4.7 正式版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7)**　请下载对应平台的 ZIP 并完整解压，无需另装 Python。打开前可对照同名的 SHA-256 文件核验。
+**[v40.4.7 经典外观版](https://github.com/lizilaywer/PrivacyGuard/releases/tag/v40.4.7-classic)**　请下载对应平台的 ZIP 并完整解压，无需另装 Python。打开前可对照同名的 SHA-256 文件核验。
 
 | 平台 | 便携包 | 校验文件 | 如何运行 |
 |---|---|---|---|
-| Windows 10 / 11，64 位 | [下载 Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-v40.4.7-Windows-Portable.zip.sha256) | 运行 `PrivacyGuard\PrivacyGuard.exe`，程序未签名 |
-| macOS 14 及以上，Apple Silicon | [下载 macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7/PrivacyGuard-40.4.7-macOS-arm64-portable.zip.sha256) | 打开 `PrivacyGuard.app`，临时签名，未公证，不支持 Intel Mac |
+| Windows 10 / 11，64 位 | [下载 Windows ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-v40.4.7-Classic-Windows-Portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-v40.4.7-Classic-Windows-Portable.zip.sha256) | 运行 `PrivacyGuard\PrivacyGuard.exe`，程序未签名 |
+| macOS 14 及以上，Apple Silicon | [下载 macOS ZIP](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-40.4.7-Classic-macOS-arm64-portable.zip) | [SHA-256](https://github.com/lizilaywer/PrivacyGuard/releases/download/v40.4.7-classic/PrivacyGuard-40.4.7-Classic-macOS-arm64-portable.zip.sha256) | 打开 `PrivacyGuard.app`，临时签名，未公证，不支持 Intel Mac |
 
 首次使用请看[官网下载页](https://lizilaywer.github.io/privacyguard-site/download.html)和[跨行复核示例](https://lizilaywer.github.io/privacyguard-site/updates.html#v40-4-1)。升级时建议保留原文件夹，新版解压到新目录。
 
